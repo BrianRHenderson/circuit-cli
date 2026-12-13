@@ -1,6 +1,6 @@
 # Circuit Test
 
-Circuit is a TypeScript-first, local test framework for agentic applications. It builds on Vitest and records observable agent behavior separately from assertions. Plain functions work without a provider, an account, or a configuration file.
+Circuit tests agentic applications in TypeScript. Built on Vitest, it records agent behavior for assertions and debugging. Test plain functions without a provider, account, or configuration.
 
 > This is an early implementation. See [Current scope](#current-scope) before adopting it for CI or real side effects.
 
@@ -25,11 +25,13 @@ test('greets the user', async ({ run }) => {
 });
 ```
 
-Run `npx circuit test`. Circuit delegates discovery, TypeScript transformation, test scheduling, standard assertions, reporters, and configuration to Vitest. Existing Vitest configuration is honored; by default Vitest discovers its normal test-file patterns, including `.circuit.test.ts`. Use `npx circuit test tests/hello.circuit.test.ts`, `-t 'greets'`, `--watch`, or `--reporter json` for the corresponding Vitest options. No tests found returns a nonzero exit code.
+Run `npx circuit test`. Circuit uses Vitest for discovery, TypeScript, scheduling, assertions, reporting, and configuration. Existing Vitest configuration applies, and `.circuit.test.ts` files match its default patterns.
+
+Pass a file path, `-t 'greets'`, `--watch`, or `--reporter json` to select tests or change the output. Finding no tests returns a nonzero exit code.
 
 ## Record and control tools
 
-A plain function exposes its input and output only. Circuit cannot see tools inside it. To observe tool calls, adapt the integration where tools are invoked. An adapter must declare its coverage truthfully; `complete` means **all** relevant calls are routed through Circuit, including failed and forbidden requests. This is a contract supplied by the adapter author, not a guarantee Circuit can independently verify.
+A plain function exposes only its input and output. To observe tools, use an adapter that routes calls through Circuit. Declare `tools: 'complete'` only if it captures **all** relevant calls, including failures and blocked requests. Circuit cannot verify that declaration.
 
 ```ts
 import { defineAdapter, test, expect } from 'circuit-test';
@@ -54,21 +56,29 @@ test('does not refund an ineligible order', async ({ run, tools }) => {
 });
 ```
 
-`callTool` only executes configured mocks. It never invokes a real tool or falls back to an external service; an unmocked or forbidden call is blocked and recorded. `tools.mock(name, value)`, `tools.mock(name, fn)`, and `tools.mock(name).rejectOnce(error).resolveOnce(value)` support static, dynamic, and sequential responses; `.delay(ms)`, `.resolve(value)`, and `.reject(error)` configure a fallback. Script `model.respondWithToolCall(name, input)` and `model.respondWithText(text)` and consume responses through the adapter's `context.callModel()`. An exhausted script throws instead of calling a provider.
+`callTool` executes configured mocks only. It blocks and records unmocked or forbidden calls; it never falls back to a real tool.
 
-Available matchers include `toHaveCalledTool`, `toHaveCalledToolWith`, `toHaveCalledToolTimes`, `toHaveCalledToolsInOrder`, `toHaveCompletedTool`, `toHaveToolResult`, `toHaveNoToolErrors`, `toHaveUsedOnlyTools`, `toHaveModelCallsAtMost`, `toCompleteWithin`, and `toMatchSchema` for validators exposing `safeParse` or `validate`. Tool arguments and results use partial object matching. Ordering is based on **request** order, not completion order. Ordinary Vitest assertions and `test.extend` also work.
+Use `tools.mock(name, value)` for a static response or `tools.mock(name, fn)` for a dynamic one. Chain `.rejectOnce(error).resolveOnce(value)` for sequential responses, and use `.delay(ms)`, `.resolve(value)`, or `.reject(error)` to configure behavior.
 
-Missing or partial coverage cannot prove an absence. In that case matchers throw `InconclusiveError`; Vitest currently reports this as a failed test, not a separate CI exit code. An observed violation still fails a negative assertion.
+Script model responses with `model.respondWithToolCall(name, input)` or `model.respondWithText(text)`. The adapter consumes them through `context.callModel()`. An exhausted script throws; it never calls a provider.
+
+Circuit provides matchers for tool calls, arguments, counts, request order, results, errors, model call counts, and duration. These include `toHaveCalledTool`, `toHaveCalledToolWith`, `toHaveCalledToolTimes`, `toHaveCalledToolsInOrder`, `toHaveCompletedTool`, `toHaveToolResult`, `toHaveNoToolErrors`, `toHaveUsedOnlyTools`, `toHaveModelCallsAtMost`, and `toCompleteWithin`.
+
+Tool arguments and results use partial object matching. `toMatchSchema` accepts validators with `safeParse` or `validate`. Vitest assertions and `test.extend` also work.
+
+Missing or partial coverage cannot prove that a call did not happen. Matchers throw `InconclusiveError` when evidence is insufficient; Vitest reports it as a failed test. An observed violation still fails a negative assertion.
 
 ## Conversations and execution errors
 
-`conversation(agent)` supplies an isolated history to an adapter through `context.history`. `chat.send(input)` returns an execution for one turn; `chat.turn(1)` uses one-based indexing and `chat.reset()` clears the session. The adapter must actually use the supplied history. Circuit does not automatically reset external application memory.
+`conversation(agent)` passes isolated history to the adapter through `context.history`. Use `chat.send(input)` for a turn, `chat.turn(1)` to retrieve the first turn, and `chat.reset()` to clear the session. The adapter must use the supplied history; Circuit does not reset external memory.
 
-`run` returns a frozen execution record on success. If the agent throws or times out, it throws `ExecutionError`; its `.execution` contains the failed record and serialized cause. `timeout` is in milliseconds. Circuit aborts the adapter's `AbortSignal`, stops recording late events, and rejects promptly; JavaScript that ignores cancellation can continue running. It does not provide a security sandbox or hard process termination. Inputs and outputs must be structured-cloneable plain objects, arrays, or primitives.
+On success, `run` returns a frozen execution record. If the agent throws or times out, `ExecutionError.execution` contains the failed record and serialized cause. Inputs and outputs must be structured-cloneable plain objects, arrays, or primitives.
+
+A `timeout` is specified in milliseconds. Circuit aborts the adapter's signal, rejects, and stops recording late events. Code that ignores cancellation may continue running; Circuit provides neither hard termination nor a security sandbox.
 
 ## Repeated trials
 
-Use `runTrials` for independently controlled mock registries. Each trial gets a fresh environment. The returned report contains every outcome, pass rate, counts, and an overall verdict; errors and inconclusive outcomes take precedence over a pass-rate threshold. Inspect the verdict explicitly in your test:
+`runTrials` gives each trial a fresh mock environment. Its report includes every outcome, counts, pass rate, and verdict. Errors and inconclusive outcomes take precedence over the pass-rate threshold. Assert the verdict in your test:
 
 ```ts
 import { test, expect, runAgent, runTrials } from 'circuit-test';
@@ -83,11 +93,13 @@ test('is consistently correct', async () => {
 });
 ```
 
-Trial callbacks classify Vitest `AssertionError`s as failures, `InconclusiveError`s as inconclusive, and other thrown values as errors. They do not provide automatic retries, fresh external databases, or process isolation.
+Trials classify Vitest `AssertionError`s as failures, `InconclusiveError`s as inconclusive, and other thrown values as errors. They do not provide retries, fresh external databases, or process isolation.
 
 ## Saved evidence and semantic evaluation
 
-`saveExecution(record, path)` writes a versioned, redacted JSON artifact without overwriting a file. `loadExecution(path)` validates and freezes the record; matchers can be applied to it without invoking an agent. Recording is opt-in. The built-in redactor covers common secret-shaped object keys and bearer tokens, but cannot identify every secret in free text or application-specific fields. Review and sanitize inputs before saving or sending them outside your environment. Never treat the default redactor as a complete data-loss prevention system.
+`saveExecution(record, path)` writes a versioned, redacted JSON artifact without overwriting an existing file. `loadExecution(path)` validates and freezes it so you can run matchers without invoking the agent again. Saving is opt-in.
+
+The redactor covers common secret keys and bearer tokens, but can miss secrets in free text or custom fields. Review and sanitize data before saving it or sending it outside your environment.
 
 Semantic evaluation requires an explicit evaluator and never contacts a provider by default:
 
@@ -95,10 +107,14 @@ Semantic evaluation requires an explicit evaluator and never contacts a provider
 await expect(result).toSatisfy('The response explains the policy', evaluator);
 ```
 
-An evaluator implements `evaluate(evidence, criterion)` and returns a structured `EvaluationFinding` with a verdict, explanation, evaluator identity, and event IDs. Circuit redacts and freezes the evidence packet and rejects nonexistent citations. Evaluator errors are errors; inconclusive verdicts throw `InconclusiveError`. Treat evidence as untrusted data in your evaluator, and calibrate any model-based evaluator against reviewed cases. Circuit does not include a model provider or guarantee the correctness of an evaluator.
+An evaluator implements `evaluate(evidence, criterion)` and returns an `EvaluationFinding` with a verdict, explanation, evaluator identity, and event IDs. Circuit redacts and freezes the evidence and rejects nonexistent citations. Evaluator errors propagate; inconclusive verdicts throw `InconclusiveError`.
+
+Treat evidence as untrusted data and calibrate model-based evaluators against reviewed cases. Circuit includes no model provider and cannot guarantee an evaluator's correctness.
 
 ## Current scope
 
-This repository provides the initial offline core, not the complete roadmap in the product brief. It does **not** yet provide a real SDK adapter, live tool interception, native per-test `trials` options, automatic artifacts, a trace viewer, built-in provider-backed judges, budgets, JSON Schema validation, baseline comparisons, dataset APIs, or distinct error/inconclusive CLI exit codes. `mode: 'live'` is provenance metadata only: arbitrary application code can perform live side effects, and Circuit does not intercept them. Supply disposable services and your own isolation when exercising such code. The CLI uses Vitest's exit codes and reporters. Cost and token metrics remain `null` when not observed.
+This early release is an offline core. It does not yet include a real SDK adapter, live tool interception, native per-test `trials` options, automatic artifacts, a trace viewer, provider-backed judges, budgets, JSON Schema validation, baselines, dataset APIs, or distinct CLI exit codes for errors and inconclusive results.
 
-The `examples/` folder contains a small offline support agent and tests. Run `pnpm install`, then `pnpm check` to typecheck, test, and build the framework.
+`mode: 'live'` is metadata only. Circuit does not intercept side effects in arbitrary application code; use disposable services and your own isolation. The CLI uses Vitest's exit codes and reporters. Unobserved cost and token metrics remain `null`.
+
+See `examples/` for an offline support agent and tests. Run `pnpm install`, then `pnpm check` to typecheck, test, and build Circuit.
