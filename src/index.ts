@@ -1,93 +1,235 @@
-import { expect, test as base } from 'vitest';
-import { createEnvironment, runAgent, type Agent, type AgentEvent, type CompletedExecution, type Environment, type Execution, type Message, type RunOptions } from './core.js';
+import { test as base, type TestContext, type TestAPI } from 'vitest';
+import { readFile, unlink } from 'node:fs/promises';
+import { relative } from 'node:path';
+import {
+  BudgetLedger,
+  createEnvironment,
+  ExecutionError,
+  fingerprint,
+  runAgent,
+  type Execution,
+  type MaybePromise,
+  type Metadata,
+} from './core.js';
+import { conversations, type Run } from './conversation.js';
+import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence.js';
+import { assertionScope, InconclusiveError } from './matchers.js';
+import { resolveConfig, type CircuitConfig } from './config.js';
+import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
+export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
 export * from './trials.js';
-import { evaluate, type Criterion, type Evaluator } from './evidence.js';
+export * from './config.js';
+export * from './conversation.js';
+export * from './datasets.js';
+export * from './isolation.js';
 
-export class InconclusiveError extends Error {
-  constructor(message: string) { super(`INCONCLUSIVE: ${message}`); this.name = 'InconclusiveError'; }
+export interface CircuitFixtures extends TrialEnvironment {
+  run: Run;
+  conversation: ReturnType<typeof conversations>;
+  soft(check: () => MaybePromise<void>): Promise<void>;
 }
-export interface Conversation<I, O> {
-  readonly turns: CompletedExecution<I, O>[];
-  send(input: I): Promise<CompletedExecution<I, O>>;
-  turn(number: number): CompletedExecution<I, O>;
-  reset(history?: Message[]): void;
-}
-export interface CircuitFixtures {
-  run<I, O>(agent: Agent<I, O>, options: RunOptions<I>): Promise<CompletedExecution<I, O>>;
-  tools: Environment['tools']; model: Environment['model'];
-  conversation<I, O>(agent: Agent<I, O>, options?: { history?: Message[]; timeout?: number }): Conversation<I, O>;
-}
-export const test = base.extend<CircuitFixtures>({
-  tools: async ({}, use) => { await use(createEnvironment().tools); },
-  model: async ({}, use) => { await use(createEnvironment().model); },
-  run: async ({ tools, model, task }, use) => { await use((agent, options) => runAgent(agent, { testId: task.id, ...options }, { tools, model })); },
-  conversation: async ({ run }, use) => {
-    function makeConversation<I, O>(agent: Agent<I, O>, options: { history?: Message[]; timeout?: number } = {}): Conversation<I, O> {
-      let history: Message[] = [...(options.history ?? [])]; const turns: CompletedExecution<I, O>[] = [];
-      return {
-        turns,
-        async send(input: I) { const result = await run(agent, { input, history, timeout: options.timeout }); turns.push(result); history = [...history, { role: 'user', content: input }, { role: 'assistant', content: result.output }]; return result; },
-        turn(number: number) { const turn = turns[number - 1]; if (!turn) throw new Error(`Conversation has no turn ${number} (turns are numbered from 1).`); return turn; },
-        reset(seed: Message[] = []) { turns.length = 0; history = [...seed]; },
-      };
-    }
-    await use(makeConversation);
-  },
-});
-
-type Subject = Execution | Conversation<unknown, unknown>;
-function executions(value: Subject): readonly Execution[] {
-  if (value && 'schemaVersion' in value && value.schemaVersion === 1) return [value];
-  if (value && 'turns' in value && Array.isArray(value.turns)) return value.turns;
-  throw new Error('Expected a Circuit execution or conversation.');
-}
-function toolEvents(value: Subject): { events: AgentEvent[]; complete: boolean } {
-  const runs = executions(value);
-  return { events: runs.flatMap(r => r.events.filter(e => e.type.startsWith('tool.'))), complete: runs.length > 0 && runs.every(r => r.coverage.tools === 'complete') };
-}
-function outcome(found: boolean, complete: boolean, isNot: boolean, expectation: string, actual: unknown) {
-  // Observed evidence proves presence; absence requires complete coverage.
-  if (!found && !complete) throw new InconclusiveError(`Cannot establish ${expectation}: tool observation is incomplete or unavailable.`);
-  return { pass: found, message: () => `Expected ${isNot ? 'not ' : ''}${expectation}. Observed: ${JSON.stringify(actual)}` };
-}
-function subset(actual: unknown, expected: unknown): boolean {
-  if (Object.is(actual, expected)) return true;
-  if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length && expected.every((v, i) => subset(actual[i], v));
-  if (expected && typeof expected === 'object') return !!actual && typeof actual === 'object' && Object.entries(expected).every(([key, value]) => key in actual && subset((actual as Record<string, unknown>)[key], value));
-  return false;
-}
-const matchers = {
-  async toSatisfy(this: { isNot: boolean }, subject: Execution, criterion: string | Criterion, evaluator: Evaluator) {
-    const finding = await evaluate(subject, criterion, evaluator);
-    if (finding.verdict === 'inconclusive') throw new InconclusiveError(finding.explanation);
-    return { pass: finding.verdict === 'pass', message: () => `Expected semantic criterion ${this.isNot ? 'not ' : ''}to pass: ${finding.criterion}. ${finding.explanation} Evidence: ${finding.evidence.map(e => e.eventId).join(', ')}` };
-  },
-  toHaveCalledTool(this: { isNot: boolean }, subject: Subject, name: string) { const { events, complete } = toolEvents(subject); const calls = events.filter(e => e.type === 'tool.requested'); return outcome(calls.some(e => e.name === name), complete, this.isNot, `tool ${name} to have been called`, calls.map(e => e.name)); },
-  toHaveCalledToolWith(this: { isNot: boolean }, subject: Subject, name: string, args: unknown) { const { events, complete } = toolEvents(subject); const calls = events.filter(e => e.type === 'tool.requested' && e.name === name); return outcome(calls.some(e => subset(e.input, args)), complete, this.isNot, `tool ${name} to have been called with ${JSON.stringify(args)}`, calls.map(e => e.input)); },
-  toHaveCalledToolTimes(this: { isNot: boolean }, subject: Subject, name: string, count: number) { const { events, complete } = toolEvents(subject); const actual = events.filter(e => e.type === 'tool.requested' && e.name === name).length; if (!complete && !(this.isNot && actual === count) && actual <= count) throw new InconclusiveError(`Cannot establish the number of ${name} calls with incomplete tool observation.`); return { pass: actual === count, message: () => `Expected ${name} ${this.isNot ? 'not ' : ''}to be called ${count} times; observed ${actual}.` }; },
-  toHaveCalledToolsInOrder(this: { isNot: boolean }, subject: Subject, names: string[]) { const { events, complete } = toolEvents(subject); const calls = events.filter(e => e.type === 'tool.requested').map(e => e.name); let i = 0; for (const name of calls) if (name === names[i]) i++; return outcome(i === names.length, complete, this.isNot, `tools in order ${JSON.stringify(names)}`, calls); },
-  toHaveCompletedTool(this: { isNot: boolean }, subject: Subject, name: string) { const { events, complete } = toolEvents(subject); return outcome(events.some(e => e.type === 'tool.succeeded' && e.name === name), complete, this.isNot, `tool ${name} to have completed`, events.filter(e => e.name === name)); },
-  toHaveToolResult(this: { isNot: boolean }, subject: Subject, name: string, result: unknown) { const { events, complete } = toolEvents(subject); const successes = events.filter(e => e.type === 'tool.succeeded' && e.name === name); return outcome(successes.some(e => subset(e.result, result)), complete, this.isNot, `tool ${name} to return ${JSON.stringify(result)}`, successes.map(e => e.result)); },
-  toHaveNoToolErrors(this: { isNot: boolean }, subject: Subject) { const { events, complete } = toolEvents(subject); const errors = events.filter(e => e.type === 'tool.failed' || e.type === 'tool.blocked'); if (!errors.length && !complete) throw new InconclusiveError('Cannot establish absence of tool errors with incomplete observation.'); return { pass: errors.length === 0, message: () => `Expected ${this.isNot ? 'some' : 'no'} tool errors; observed ${JSON.stringify(errors)}.` }; },
-  toHaveUsedOnlyTools(this: { isNot: boolean }, subject: Subject, names: string[]) { const { events, complete } = toolEvents(subject); const unexpected = events.filter(e => e.type === 'tool.requested' && !names.includes(e.name ?? '')); if (!unexpected.length && !complete) throw new InconclusiveError('Cannot establish the complete set of tools used.'); return { pass: unexpected.length === 0, message: () => `Expected ${this.isNot ? 'other tools than' : 'only tools'} ${JSON.stringify(names)}; unexpected calls: ${JSON.stringify(unexpected.map(e => e.name))}.` }; },
-  toHaveModelCallsAtMost(this: { isNot: boolean }, subject: Execution, limit: number) { const actual = subject.metrics.modelCalls; if (actual === null) throw new InconclusiveError('Model call observation is unavailable.'); return { pass: actual <= limit, message: () => `Expected model calls ${this.isNot ? 'not ' : ''}at most ${limit}; observed ${actual}.` }; },
-  toCompleteWithin(this: { isNot: boolean }, subject: Execution, ms: number) { return { pass: subject.metrics.durationMs <= ms, message: () => `Expected execution ${this.isNot ? 'not ' : ''}within ${ms}ms; observed ${subject.metrics.durationMs.toFixed(1)}ms.` }; },
-  toMatchSchema(this: { isNot: boolean }, value: unknown, schema: { safeParse?: (v: unknown) => { success: boolean; error?: unknown }; validate?: (v: unknown) => boolean }) {
-    if (typeof schema?.safeParse !== 'function' && typeof schema?.validate !== 'function') throw new Error('Schema must provide safeParse(value) or validate(value).');
-    const result = schema.safeParse?.(value); const pass = result ? result.success : schema.validate!(value);
-    return { pass, message: () => `Expected value ${this.isNot ? 'not ' : ''}to match schema${result?.error ? `: ${String(result.error)}` : '.'}` };
-  },
+export type CircuitTestOptions = CircuitConfig & {
+  caseId?: string;
+  fixture?: unknown;
+  metadata?: Partial<Metadata>;
+  evaluator?: Evaluator;
+  setup?: (env: TrialEnvironment) => MaybePromise<void>;
 };
-expect.extend(matchers);
-declare module 'vitest' {
-  interface Assertion<T = any> {
-    toHaveCalledTool(name: string): void; toHaveCalledToolWith(name: string, input: unknown): void; toHaveCalledToolTimes(name: string, count: number): void;
-    toHaveCalledToolsInOrder(names: string[]): void; toHaveCompletedTool(name: string): void; toHaveToolResult(name: string, result: unknown): void;
-    toHaveNoToolErrors(): void; toHaveUsedOnlyTools(names: string[]): void; toHaveModelCallsAtMost(limit: number): void; toCompleteWithin(ms: number): void;
-    toSatisfy(criterion: string | Criterion, evaluator: Evaluator): Promise<void>;
-    toMatchSchema(schema: { safeParse?: (value: unknown) => { success: boolean; error?: unknown }; validate?: (value: unknown) => boolean }): void;
-  }
+type Callback = (ctx: CircuitFixtures & TestContext) => MaybePromise<void>;
+export interface TestReport extends TrialReport {
+  testId: string;
+  fixtureHash: string | null;
+  configHash: string;
 }
-export { expect };
+export interface CircuitTest {
+  (name: string, callback: Callback, timeout?: number): void;
+  (name: string, options: CircuitTestOptions, callback: Callback): void;
+  each<T>(
+    rows: readonly T[],
+  ): (name: string, callback: (row: T, ctx: CircuitFixtures & TestContext) => MaybePromise<void>) => void;
+}
+function settings() {
+  return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}') as {
+    project?: CircuitConfig;
+    cli?: CircuitConfig;
+    metadata?: Partial<Metadata>;
+  };
+}
+function stableId(ctx: TestContext, caseId?: string) {
+  const names: string[] = [];
+  let suite = ctx.task.suite;
+  while (suite && suite !== ctx.task.file) {
+    names.unshift(suite.name);
+    suite = suite.suite;
+  }
+  return fingerprint([
+    ctx.task.file.projectName ?? '',
+    relative(process.cwd(), ctx.task.file.filepath).replaceAll('\\', '/'),
+    ...names,
+    caseId ?? ctx.task.name,
+  ]);
+}
+function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
+  function prepare(options: CircuitTestOptions) {
+    const { caseId, fixture, metadata, evaluator, setup, ...local } = options;
+    const { project, cli, metadata: projectMeta } = settings();
+    const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
+    const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
+    const timeout = Math.min(
+      2147483647,
+      config.timeout * Math.ceil(config.trials / config.concurrency) * (1 + config.retries) + 5000,
+    );
+    async function execute(ctx: TestContext, fn: Callback) {
+      const testId = stableId(ctx, caseId),
+        ledger = new BudgetLedger(config.testBudget);
+      const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
+      const report = await runTrials(
+        async (env) => {
+          env.budgets = [ledger];
+          const softErrors: unknown[] = [];
+          async function capture(record: Execution) {
+            env.records.push(record);
+            if (config.artifacts !== 'never')
+              env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
+          }
+          const run: Run = async (agent, opts) => {
+            const limits = resolveConfig(
+              config,
+              { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
+              cli ?? {},
+            );
+            const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
+            try {
+              const result = await runAgent(
+                agent,
+                {
+                  ...opts,
+                  mode: limits.mode,
+                  signal,
+                  timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
+                  budget: limits.budget,
+                  testId,
+                  trial: env.trial,
+                  trialId: env.trialId,
+                  metadata: { ...projectMeta, ...metadata, ...opts.metadata, testHash, fixtureHash },
+                },
+                env,
+              );
+              await capture(result);
+              return result;
+            } catch (error) {
+              if (error instanceof ExecutionError) await capture(error.execution);
+              throw error;
+            }
+          };
+          const context = Object.assign(Object.create(ctx), env, {
+            run,
+            conversation: conversations(run),
+            async soft(check: () => MaybePromise<void>) {
+              try {
+                await check();
+              } catch (error) {
+                softErrors.push(error);
+              }
+            },
+          });
+          await assertionScope.run(
+            {
+              findings: env.findings,
+              redaction: config.redaction,
+              evaluator,
+              evaluationEnabled: config.evaluation,
+            },
+            async () => fn(context),
+          );
+          for (const verdict of ['error', 'fail', 'inconclusive'])
+            if (softErrors.some((error) => classify(error) === verdict))
+              throw softErrors.find((error) => classify(error) === verdict);
+        },
+        {
+          ...config,
+          timeout: Math.min(2147483647, config.timeout + 500),
+          signal: ctx.signal,
+          setup,
+          async finalize(result) {
+            if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
+              await Promise.all(result.artifacts.map((file) => unlink(file)));
+              result.artifacts.length = 0;
+            }
+            result.records = result.records.map((record) => safeEvidence(record, config.redaction));
+          },
+        },
+      );
+      const summary: TestReport = {
+        ...report,
+        testId,
+        fixtureHash,
+        configHash: fingerprint({ ...config, redaction: { keys: config.redaction.keys ?? [] } }),
+      };
+      Object.assign(ctx.task.meta, { circuit: redact(summary, config.redaction) });
+      if (report.verdict === 'pass') return;
+      const details = report.trials
+        .filter((t) => t.verdict !== 'pass')
+        .map((t) => 'Trial ' + t.trial + ' ' + [t.error, ...t.cleanupErrors].filter(Boolean).join(' | '))
+        .join('\n');
+      const message = String(
+        redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
+      );
+      if (report.verdict === 'inconclusive') throw new InconclusiveError(message);
+      const error = Error(message);
+      error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
+      throw error;
+    }
+    return { timeout, execute };
+  }
+  const api = (name: string, second: CircuitTestOptions | Callback, third?: Callback | number) => {
+    const fn = typeof second === 'function' ? second : (third as Callback);
+    const { timeout, execute } = prepare(
+      typeof second === 'function' ? (typeof third === 'number' ? { timeout: third } : {}) : second,
+    );
+    return register(name, { timeout }, async (ctx) => execute(ctx, fn));
+  };
+  function each<T>(rows: readonly T[]) {
+    return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>) => {
+      const { timeout } = prepare({});
+      return register.for(rows)(name, { timeout }, async (row, ctx) => {
+        const caseId =
+          row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
+            ? name + ' ' + row.id
+            : undefined;
+        return prepare({ fixture: row, caseId }).execute(ctx, (context) => fn(row, context));
+      });
+    };
+  }
+  return Object.assign(api, { each });
+}
+type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
+const native = base.extend<Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>>({
+  tools: async ({}, use) => use(createEnvironment().tools),
+  model: async ({}, use) => use(createEnvironment().model),
+  run: async ({ tools, model, task }, use) =>
+    use((agent, opts) => runAgent(agent, { ...opts, testId: task.id }, { tools, model })),
+  conversation: async ({ run }, use) => use(conversations(run)),
+});
+export type TestRegistration = CircuitTest & {
+  skip: CircuitTest;
+  only: CircuitTest;
+  concurrent: CircuitTest;
+  extend: TestAPI<NativeFixtures>['extend'];
+  for: TestAPI<NativeFixtures>['for'];
+  todo: typeof base.todo;
+};
+export function suiteTest(options: CircuitConfig = {}): TestRegistration {
+  const api = configured(options, base);
+  return Object.assign(api, {
+    skip: configured(options, base.skip),
+    only: configured(options, base.only),
+    concurrent: configured(options, base.concurrent),
+    extend: native.extend,
+    for: native.for,
+    todo: base.todo,
+  });
+}
+export const test = suiteTest();

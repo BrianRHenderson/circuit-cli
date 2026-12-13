@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Run through npm so its bundled npm and npx entry points are available on both platforms.
+const npm = process.env.npm_execpath;
+if (!npm || !npm.endsWith('npm-cli.js')) throw new Error('Run this check with npm run test:package.');
+const npx = join(dirname(npm), 'npx-cli.js');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+// npm interprets '#' in a local package path as a URL fragment on Windows.
+const dir = await mkdtemp(join(tmpdir().includes('#') ? root : tmpdir(), '.circuit consumer-'));
+function run(entry, args, cwd, expected = 0) {
+  const result = spawnSync(process.execPath, [entry, ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, CI: 'true', NO_COLOR: '1' },
+  });
+  if (result.error || result.status !== expected)
+    throw new Error(
+      `${entry} ${args.join(' ')}: expected exit ${expected}, got ${result.status}\n${result.stdout}\n${result.stderr}`,
+      { cause: result.error },
+    );
+  return `${result.stdout}\n${result.stderr}`;
+}
+try {
+  run(npm, ['pack', '--pack-destination', dir], root);
+  const tarball = (await readdir(dir)).find((name) => name.endsWith('.tgz'));
+  if (!tarball) throw new Error('npm pack did not create a tarball.');
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({ name: 'circuit-consumer', private: true, type: 'module' }),
+  );
+  run(
+    npm,
+    [
+      'install',
+      '--no-audit',
+      '--no-fund',
+      '--no-package-lock',
+      '--fetch-retries=0',
+      '--fetch-timeout=10000',
+      `./${tarball}`,
+      'typescript@^5.7.2',
+    ],
+    dir,
+  );
+  await writeFile(
+    join(dir, 'vitest.config.ts'),
+    `import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: ['consumer.check.ts'] } });\n`,
+  );
+  await writeFile(
+    join(dir, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        strict: true,
+        skipLibCheck: true,
+        noEmit: true,
+      },
+      include: ['consumer.check.ts'],
+    }),
+  );
+  await writeFile(
+    join(dir, 'consumer.check.ts'),
+    `import { test, expect, defineAdapter } from '${packageName}';
+const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
+test('installed package passes', async ({ run, conversation }) => {
+  const sync = await run((value: string) => value.length, { input: 'ok' });
+  const asyncResult = await run(async (value: number) => ({ value }), { input: 2 });
+  const adapted = await run(adapter, { input: 3 });
+  const turn = await conversation(adapter).send(4);
+  expect(adapted.output).toMatchSchema(value => value.value === 3);
+  // @ts-expect-error predicates receive the inferred output
+  if (false) expect(adapted.output).toMatchSchema(value => value.missing === 1);
+  const number: number = sync.output;
+  const object: { value: number } = asyncResult.output;
+  const adaptedValue: number = adapted.output.value + turn.output.value;
+  // @ts-expect-error input and output inference must reject a mismatched type
+  const wrong: string = sync.output;
+  if (false) {
+    // @ts-expect-error adapters must receive the declared input type
+    await run(adapter, { input: 'wrong' });
+    // @ts-expect-error conversation inputs retain the adapter's declared type
+    await conversation(adapter).send('wrong');
+  }
+  expect([number, object.value, adaptedValue]).toEqual([2, 2, 7]);
+});
+test('installed package fails', () => { expect(1).toBe(2); });
+test('insufficient coverage', async ({run}) => { expect(await run(()=>'yes',{input:null})).not.toHaveCalledTool('missing'); });
+test('application error', async ({run}) => { await run(()=>{throw Error('Bearer hidden-secret')},{input:null}); });
+test('soft checks', async ({run,soft}) => {
+ const record=await run(()=>true,{input:null});
+ await soft(()=>expect(record).toCompleteWithin(0));
+ await soft(()=>expect(record).toCompleteWithin(0));
+});
+test.skip('skipped case',()=>{});
+test('trial override', async ({run}) => {
+ const record=await run((x:number)=>x,{input:1});expect(record.output).toBe(1);
+});
+`,
+  );
+  const tsc = join(dir, 'node_modules', 'typescript', 'bin', 'tsc');
+  run(tsc, ['-p', 'tsconfig.json'], dir);
+  const passed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package passes'], dir);
+  if (!passed.includes('installed package passes') && !passed.includes('1 passed'))
+    throw new Error(`Passing test was not reported:\n${passed}`);
+  const failed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package fails'], dir, 1);
+  if (!failed.includes('installed package fails'))
+    throw new Error(`Failing assertion was not reported:\n${failed}`);
+  const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
+  const invoke = (args, code = 0) => run(cli, args, dir, code);
+  assert.match(invoke(['init']), /Created/);
+  assert.match(invoke(['init'], 2), /EEXIST/);
+  assert.match(invoke(['list', 'consumer.check.ts', '-t', 'passes']), /installed package passes/);
+  assert.match(invoke(['test', '-t', 'no matching name'], 2), /No tests/);
+  assert.match(invoke(['test', 'absent-file'], 2), /No tests/);
+  const unknown = invoke(['test', '-t', 'insufficient coverage', '--reporter', 'json'], 3);
+  const inconclusive = JSON.parse(unknown).cases.find((c) => c.verdict === 'inconclusive');
+  const artifact = inconclusive.report.trials[0].artifacts[0];
+  assert.match(invoke(['inspect', artifact]), /agent.completed/);
+  await writeFile(
+    join(dir, 'check.mjs'),
+    "export default record => record.mode === 'replay' && record.output === 'yes';",
+  );
+  assert.match(invoke(['replay', artifact, '--check', 'check.mjs']), /"verdict":"pass"/);
+  const failure = invoke(['test', '-t', 'soft checks|insufficient coverage', '--reporter', 'json'], 1);
+  const failedTrial = JSON.parse(failure).cases.find((c) => c.name === 'soft checks').report.trials[0];
+  assert.equal(failedTrial.findings.length, 2);
+  assert.equal(failedTrial.verdict, 'fail');
+  const mixed = invoke(['test', '--reporter', 'junit'], 2);
+  assert.match(mixed, /type="inconclusive"/);
+  assert.match(mixed, /type="fail"/);
+  assert.match(mixed, /type="error"/);
+  assert.match(mixed, /type="skip"/);
+  assert.doesNotMatch(mixed, /hidden-secret/);
+  const baseline = ['test', '-t', 'trial override', '--trials', '2', '--reporter', 'json'];
+  const data = JSON.parse(invoke([...baseline, '--save-baseline', 'original']));
+  assert.equal(data.cases.find((c) => c.verdict === 'pass').report.trials.length, 2);
+  const comparison = JSON.parse(invoke([...baseline, '--compare', 'original']));
+  assert.equal(comparison.comparison[0].state, 'matched');
+  await writeFile(
+    join(dir, 'vitest.config.ts'),
+    "export default {test:{projects:[{test:{name:'existing',include:['consumer.check.ts']}}]}}",
+  );
+  assert.match(invoke(['test', '--project', 'existing', '-t', 'trial override']), /PASS trial override/);
+  await new Promise((resolveWatch, rejectWatch) => {
+    const worker = spawn(process.execPath, [cli, 'test', '--watch', '-t', 'trial override'], {
+      cwd: dir,
+      env: { ...process.env, NO_COLOR: '1' },
+      stdio: 'pipe',
+    });
+    let log = '',
+      stopping = false;
+    const timeout = setTimeout(() => {
+      worker.kill();
+      rejectWatch(Error('Watch did not stop: ' + log));
+    }, 25000);
+    worker.stdout.on('data', (chunk) => {
+      log += chunk;
+      if (!stopping && log.includes('PASS trial override')) {
+        stopping = true;
+        worker.stdin.write('q\n');
+      }
+    });
+    worker.stderr.on('data', (chunk) => {
+      log += chunk;
+    });
+    worker.on('error', rejectWatch);
+    worker.on('exit', (code) => {
+      clearTimeout(timeout);
+      if (code === 0 && stopping) resolveWatch();
+      else rejectWatch(Error('Watch exited ' + code + ' ' + log));
+    });
+  });
+  const pkg = JSON.parse(await readFile(join(dir, 'node_modules', packageName, 'package.json'), 'utf8'));
+  if (pkg.name !== packageName) throw new Error('Unexpected installed package name.');
+  console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');
+} finally {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+}

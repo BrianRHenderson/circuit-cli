@@ -1,0 +1,427 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { expect } from 'vitest';
+import { Ajv } from 'ajv';
+import { serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
+import {
+  evaluate,
+  redact,
+  type Redaction,
+  type EvaluationFinding,
+  type Criterion,
+  type Evaluator,
+} from './evidence.js';
+export { expect };
+export type Schema<T = unknown> =
+  | boolean
+  | Record<string, unknown>
+  | ((value: T) => boolean)
+  | { safeParse(value: unknown): { success: boolean; error?: unknown } }
+  | { validate(value: unknown): boolean };
+export class InconclusiveError extends Error {
+  constructor(message: string) {
+    super('INCONCLUSIVE: ' + message);
+    this.name = 'InconclusiveError';
+  }
+}
+export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'error';
+export interface Finding {
+  matcher: string;
+  verdict: Verdict;
+  negated: boolean;
+  expected: unknown;
+  actual: unknown;
+  explanation: string;
+  evidenceIds: string[];
+  durationMs: number;
+  evaluation?: EvaluationFinding;
+}
+export interface AssertionScope {
+  findings: Finding[];
+  redaction?: Redaction;
+  evaluator?: Evaluator;
+  evaluationEnabled?: boolean;
+}
+export const assertionScope = new AsyncLocalStorage<AssertionScope>();
+const bySubject = new WeakMap<object, Finding[]>();
+export function findingsFor(subject: object): readonly Finding[] {
+  return Object.freeze([...(bySubject.get(subject) ?? [])]);
+}
+type Subject = Execution | { readonly turns: readonly Execution[] };
+function runs(value: Subject): readonly Execution[] {
+  if (value && 'schemaVersion' in value && value.schemaVersion === 2) return [value];
+  if (value && 'turns' in value && Array.isArray(value.turns)) return value.turns;
+  throw Error('Expected a Circuit execution or conversation.');
+}
+function tools(value: Subject) {
+  const records = runs(value),
+    events = records.flatMap((r) => r.events);
+  return {
+    events,
+    calls: events.filter((e) => e.type === 'tool.requested'),
+    successes: events.filter((e) => e.type === 'tool.succeeded'),
+    complete: records.length > 0 && records.every((r) => r.coverage.tools === 'complete'),
+    redacted: records.some((r) => r.provenance.redacted),
+  };
+}
+function subset(actual: unknown, expected: unknown): boolean {
+  if (Object.is(actual, expected)) return true;
+  if (Array.isArray(expected))
+    return (
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((v, i) => subset(actual[i], v))
+    );
+  if (expected && typeof expected === 'object')
+    return (
+      !!actual &&
+      typeof actual === 'object' &&
+      !Array.isArray(actual) &&
+      Object.entries(expected).every(
+        ([key, v]) => Object.hasOwn(actual, key) && subset((actual as Record<string, unknown>)[key], v),
+      )
+    );
+  return false;
+}
+function matchSchema(value: unknown, schema: Schema<any>) {
+  let pass: unknown;
+  let details = '';
+  if (typeof schema === 'function') pass = schema(value);
+  else if (
+    schema &&
+    typeof schema === 'object' &&
+    'safeParse' in schema &&
+    typeof schema.safeParse === 'function'
+  ) {
+    const result = schema.safeParse(value);
+    if (!result || typeof result.success !== 'boolean')
+      throw new Error('safeParse must return an object with a boolean success property.');
+    pass = result.success;
+    details = result.error ? String(result.error) : '';
+  } else if (
+    schema &&
+    typeof schema === 'object' &&
+    'validate' in schema &&
+    typeof schema.validate === 'function'
+  )
+    pass = schema.validate(value);
+  else if (
+    typeof schema === 'boolean' ||
+    (schema !== null && typeof schema === 'object' && !Array.isArray(schema))
+  ) {
+    const validate = new Ajv({ allErrors: true, strict: true }).compile(schema);
+    pass = validate(value);
+    details =
+      validate.errors
+        ?.map((error) => `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`)
+        .join('; ') ?? '';
+  } else
+    throw new Error(
+      'Expected a JSON Schema, predicate, or validator with safeParse(value) or validate(value).',
+    );
+  if (typeof pass !== 'boolean') throw new Error('Schema validator must return a boolean result.');
+  return {
+    pass,
+    actual: value,
+    expected: typeof schema === 'function' ? 'predicate' : 'schema',
+    explanation: 'to match schema' + (details ? ': ' + details : '.'),
+  };
+}
+export interface MatchResult {
+  pass: boolean | null;
+  explanation: string;
+  actual: unknown;
+  expected: unknown;
+  evidenceIds?: string[];
+  evaluation?: EvaluationFinding;
+}
+function outcome(
+  pass: boolean,
+  decisive: boolean,
+  explanation: string,
+  expected: unknown,
+  actual: unknown,
+  events: AgentEvent[],
+): MatchResult {
+  return {
+    pass: decisive ? pass : null,
+    explanation: decisive ? explanation : 'Incomplete observation for ' + explanation,
+    expected,
+    actual,
+    evidenceIds: events.map((e) => e.id),
+  };
+}
+function metric(key: keyof Execution['metrics']) {
+  return (subject: Execution, limit: number) => {
+    if (
+      !Number.isFinite(limit) ||
+      limit < 0 ||
+      (!['cost', 'durationMs'].includes(key) && !Number.isSafeInteger(limit))
+    )
+      throw Error('Invalid ' + key + ' limit.');
+    const actual = subject.metrics[key];
+    return outcome(
+      actual !== null && actual <= limit,
+      actual !== null,
+      key + ' at most ' + limit,
+      limit,
+      actual,
+      subject.events.filter((e) => e.type.startsWith(key === 'toolCalls' ? 'tool.' : 'model.')),
+    );
+  };
+}
+const builtins = {
+  toMatchSchema: matchSchema,
+  toHaveCalledTool(value: Subject, name: string) {
+    const { calls, complete } = tools(value),
+      found = calls.some((e) => e.name === name);
+    return outcome(
+      found,
+      found || complete,
+      'tool ' + name + ' to have been called',
+      name,
+      calls.map((e) => e.name),
+      calls,
+    );
+  },
+  toHaveCalledToolWith(value: Subject, name: string, args: unknown) {
+    const { calls, complete, redacted } = tools(value),
+      matching = calls.filter((e) => e.name === name),
+      found = matching.some((e) => subset(e.input, args));
+    return outcome(
+      found,
+      !redacted && (found || complete),
+      name + ' arguments',
+      args,
+      matching.map((e) => e.input),
+      matching,
+    );
+  },
+  toHaveCalledToolTimes(value: Subject, name: string, count: number) {
+    if (!Number.isSafeInteger(count) || count < 0)
+      throw Error('Tool call count must be a nonnegative safe integer.');
+    const { calls, complete } = tools(value),
+      matching = calls.filter((e) => e.name === name);
+    return outcome(
+      matching.length === count,
+      complete || matching.length > count,
+      name + ' call count',
+      count,
+      matching.length,
+      matching,
+    );
+  },
+  toHaveCalledToolsInOrder(
+    value: Subject,
+    names: readonly string[],
+    order: 'request' | 'completion' = 'request',
+  ) {
+    const { events, complete, calls } = tools(value);
+    const relevant =
+      order === 'request'
+        ? calls
+        : events.filter(
+            (e) => e.type === 'tool.succeeded' || e.type === 'tool.failed' || e.type === 'tool.cancelled',
+          );
+    const observed = relevant.map((e) => ('name' in e ? e.name : ''));
+    let i = 0;
+    for (const name of observed) if (name === names[i]) i++;
+    return outcome(
+      i === names.length,
+      complete || i === names.length,
+      'tool ' + order + ' order',
+      names,
+      observed,
+      relevant,
+    );
+  },
+  toHaveCompletedTool(value: Subject, name: string) {
+    const { successes, complete } = tools(value),
+      found = successes.some((e) => e.name === name);
+    return outcome(
+      found,
+      found || complete,
+      'completed tool',
+      name,
+      successes.map((e) => e.name),
+      successes,
+    );
+  },
+  toHaveToolResult(value: Subject, name: string, result: unknown) {
+    const { successes, complete, redacted } = tools(value),
+      matching = successes.filter((e) => e.name === name),
+      found = matching.some((e) => subset(e.result, result));
+    return outcome(
+      found,
+      !redacted && (found || complete),
+      name + ' result',
+      result,
+      matching.map((e) => e.result),
+      matching,
+    );
+  },
+  toHaveNoToolErrors(value: Subject) {
+    const { events, complete } = tools(value),
+      errors = events.filter((e) => ['tool.failed', 'tool.cancelled', 'tool.blocked'].includes(e.type));
+    return outcome(!errors.length, complete || !!errors.length, 'no tool errors', [], errors, errors);
+  },
+  toHaveUsedOnlyTools(value: Subject, names: readonly string[]) {
+    const { calls, complete } = tools(value),
+      unexpected = calls.filter((e) => !names.includes(e.name));
+    return outcome(
+      !unexpected.length,
+      complete || !!unexpected.length,
+      'allowed tools',
+      names,
+      calls.map((e) => e.name),
+      calls,
+    );
+  },
+  toHaveModelCallsAtMost: metric('modelCalls'),
+  toHaveToolCallsAtMost: metric('toolCalls'),
+  toHaveStepsAtMost: metric('steps'),
+  toHaveTotalTokensAtMost: metric('tokens'),
+  toHaveTokensAtMost: metric('tokens'),
+  toHaveCostAtMost: metric('cost'),
+  toCostAtMost: metric('cost'),
+  toCompleteWithin: metric('durationMs'),
+  async toSatisfy(
+    value: Execution,
+    criterion: string | Criterion,
+    evaluator?: Evaluator,
+  ): Promise<MatchResult> {
+    const scope = assertionScope.getStore();
+    if (scope?.evaluationEnabled === false) throw Error('Evaluation is disabled.');
+    const selected = evaluator ?? scope?.evaluator;
+    if (!selected) throw Error('An explicit evaluator is required.');
+    const result = await evaluate(value, criterion, selected, scope?.redaction);
+    return {
+      pass: result.verdict === 'inconclusive' ? null : result.verdict === 'pass',
+      expected: criterion,
+      actual: result.verdict,
+      explanation: result.explanation,
+      evidenceIds: result.evidence.map((e) => e.eventId),
+      evaluation: result,
+    };
+  },
+};
+type Check = (subject: any, ...args: any[]) => MaybePromise<MatchResult>;
+function wrap(matcher: string, check: Check) {
+  return function (this: { isNot: boolean }, subject: unknown, ...args: unknown[]) {
+    const start = performance.now(),
+      negated = !!this.isNot,
+      scope = assertionScope.getStore();
+    function publish(verdict: Verdict, result: MatchResult) {
+      const finding = snapshot(
+        redact(
+          {
+            matcher,
+            negated,
+            verdict,
+            expected: result.expected ?? null,
+            actual: result.actual ?? null,
+            explanation: result.explanation,
+            evidenceIds: result.evidenceIds ?? [],
+            durationMs: performance.now() - start,
+            ...(result.evaluation ? { evaluation: result.evaluation } : {}),
+          },
+          scope?.redaction,
+        ) as Finding,
+      );
+      scope?.findings.push(finding);
+      if (subject && typeof subject === 'object') {
+        const entries = bySubject.get(subject) ?? [];
+        entries.push(finding);
+        bySubject.set(subject, entries);
+      }
+      return finding;
+    }
+    function fail(error: unknown): never {
+      publish('error', {
+        pass: null,
+        expected: null,
+        actual: null,
+        explanation: serializeError(error).message,
+      });
+      throw error;
+    }
+    function finish(result: MatchResult) {
+      if (!result || ![true, false, null].includes(result.pass) || typeof result.explanation !== 'string')
+        return fail(Error('Invalid matcher result.'));
+      if (result.evidenceIds?.length) {
+        const seen = new Set(runs(subject as Subject).flatMap((r) => r.events.map((e) => e.id)));
+        if (result.evidenceIds.some((id) => !seen.has(id)))
+          return fail(Error('Unknown matcher evidence ID.'));
+      }
+      const f = publish(
+        result.pass === null ? 'inconclusive' : result.pass !== negated ? 'pass' : 'fail',
+        result,
+      );
+      if (result.pass === null) throw new InconclusiveError(f.explanation);
+      return {
+        pass: result.pass,
+        expected: f.expected,
+        actual: f.actual,
+        message: () =>
+          'Expected ' +
+          (negated ? 'not ' : '') +
+          f.explanation +
+          ' Expected ' +
+          JSON.stringify(f.expected) +
+          ', observed ' +
+          JSON.stringify(f.actual),
+      };
+    }
+    let result;
+    try {
+      result = check(subject, ...args);
+    } catch (error) {
+      return fail(error);
+    }
+    return result instanceof Promise ? result.then(finish, fail) : finish(result);
+  };
+}
+expect.extend(Object.fromEntries(Object.entries(builtins).map(([name, fn]) => [name, wrap(name, fn)])));
+export function defineMatcher<A extends unknown[]>(
+  name: string,
+  definition: {
+    requires?: (keyof Execution['coverage'])[];
+    check: (record: Execution, ...args: A) => MaybePromise<MatchResult>;
+  },
+) {
+  if (name in builtins) throw Error('Cannot replace built-in matcher ' + name);
+  expect.extend({
+    [name]: wrap(name, (record: Execution, ...args: A) => {
+      const missing = definition.requires?.filter((key) => record.coverage[key] !== 'complete');
+      return missing?.length
+        ? {
+            pass: null,
+            expected: missing,
+            actual: record.coverage,
+            explanation: 'Missing telemetry: ' + missing.join(', '),
+          }
+        : definition.check(record, ...args);
+    }),
+  });
+}
+declare module 'vitest' {
+  interface Assertion<T = any> {
+    toHaveCalledTool(name: string): void;
+    toHaveCalledToolWith(name: string, input: unknown): void;
+    toHaveCalledToolTimes(name: string, count: number): void;
+    toHaveCalledToolsInOrder(names: readonly string[], order?: 'request' | 'completion'): void;
+    toHaveCompletedTool(name: string): void;
+    toHaveToolResult(name: string, result: unknown): void;
+    toHaveNoToolErrors(): void;
+    toHaveUsedOnlyTools(names: string[]): void;
+    toHaveModelCallsAtMost(limit: number): void;
+    toCompleteWithin(ms: number): void;
+    toHaveStepsAtMost(limit: number): void;
+    toHaveToolCallsAtMost(limit: number): void;
+    toHaveTotalTokensAtMost(limit: number): void;
+    toHaveTokensAtMost(limit: number): void;
+    toHaveCostAtMost(limit: number): void;
+    toCostAtMost(limit: number): void;
+    toSatisfy(criterion: string | Criterion, evaluator?: Evaluator): Promise<void>;
+    toMatchSchema(schema: Schema<T>): void;
+  }
+}

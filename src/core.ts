@@ -1,152 +1,357 @@
+import { manifest } from './package.js';
+import { eventSchema } from './records.js';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import {
+  BudgetLedger,
+  createEnvironment,
+  responseSchema,
+  type Budget,
+  type Environment,
+  type MaybePromise,
+  type ModelReply,
+  type ModelResponse,
+} from './controllers.js';
+import {
+  capabilitySchema,
+  metadataSchema,
+  messageSchema,
+  metrics,
+  serializeError,
+  snapshot,
+  unknownMetadata,
+  usageSchema,
+  validateExecution,
+  type AgentEvent,
+  type Capabilities,
+  type CompletedExecution,
+  type Execution,
+  type Message,
+  type Metadata,
+  type Observation,
+} from './records.js';
+export * from './records.js';
+export * from './controllers.js';
 
-export type Coverage = 'complete' | 'partial' | 'unavailable';
-export interface Capabilities {
-  tools: Coverage;
-  models: Coverage;
-  usage?: Coverage;
-  conversation?: boolean;
-  cancellation?: boolean;
-}
-export type EventType = 'agent.started' | 'agent.completed' | 'agent.failed' | 'tool.requested' | 'tool.started' | 'tool.succeeded' | 'tool.failed' | 'tool.blocked' | 'model.requested' | 'model.responded' | 'model.failed';
-export interface AgentEvent {
-  readonly id: string; readonly runId: string; readonly sequence: number; readonly timestamp: string;
-  readonly type: EventType; readonly operationId?: string; readonly name?: string;
-  readonly input?: unknown; readonly result?: unknown; readonly error?: SerializedError;
-}
-export interface SerializedError { name: string; message: string; stack?: string }
-export interface Execution<I = unknown, O = unknown> {
-  readonly schemaVersion: 1; readonly id: string; readonly testId: string; readonly trial: number;
-  readonly mode: 'mock' | 'live'; readonly input: I; readonly output?: O;
-  readonly status: 'completed' | 'failed' | 'timed_out'; readonly events: readonly AgentEvent[];
-  readonly coverage: { readonly output: Coverage; readonly tools: Coverage; readonly models: Coverage; readonly memory: Coverage; readonly usage: Coverage };
-  readonly metrics: { readonly durationMs: number; readonly modelCalls: number | null; readonly tokens: number | null; readonly cost: number | null };
-  readonly provenance: { readonly adapter: string; readonly framework: string; readonly gitCommit: string | null };
-  readonly error?: SerializedError; readonly startedAt: string; readonly finishedAt: string;
-}
-export type MaybePromise<T> = T | Promise<T>;
 export interface Adapter<I, O> {
-  name: string; capabilities: Capabilities;
+  name: string;
+  capabilities: Capabilities;
+  metadata?: Partial<Metadata>;
   execute(input: I, context: ExecutionContext): MaybePromise<O>;
 }
 export type Agent<I, O> = ((input: I) => MaybePromise<O>) | Adapter<I, O>;
 export interface ExecutionContext {
   readonly signal: AbortSignal;
   readonly history: readonly Message[];
-  callTool<T = unknown>(name: string, input: unknown): Promise<T>;
-  callModel(): Promise<ModelResponse>;
+  readonly mode: 'mock' | 'live';
+  callTool<T = unknown>(name: string, input: unknown, parentId?: string): Promise<T>;
+  callModel(input?: unknown, provider?: (signal: AbortSignal) => Promise<ModelReply>): Promise<ModelResponse>;
+  observe(
+    event: Extract<Observation, { type: 'message' | 'memory.read' | 'memory.write' | 'output' }>,
+  ): string;
+  readonly lastModelEventId: string | undefined;
 }
-export interface Message { role: 'user' | 'assistant'; content: unknown }
-export type ModelResponse = { type: 'text'; text: string } | { type: 'tool_call'; name: string; input: unknown };
-
-type MockAction = { kind: 'resolve'; value: unknown } | { kind: 'reject'; value: unknown } | { kind: 'dynamic'; value: (input: unknown) => unknown };
-interface MockEntry { queue: MockAction[]; fallback?: MockAction; delayMs: number; forbidden: boolean }
-export class ToolController {
-  private entries = new Map<string, MockEntry>();
-  mock(name: string, value?: unknown): ToolMock {
-    const entry: MockEntry = { queue: [], delayMs: 0, forbidden: false };
-    if (arguments.length > 1) entry.fallback = typeof value === 'function' ? { kind: 'dynamic', value: value as (input: unknown) => unknown } : { kind: 'resolve', value };
-    this.entries.set(name, entry);
-    return new ToolMock(entry);
-  }
-  forbid(name: string): void { this.entries.set(name, { queue: [], delayMs: 0, forbidden: true }); }
-  async invoke(name: string, input: unknown, signal: AbortSignal): Promise<unknown> {
-    const entry = this.entries.get(name);
-    if (!entry) throw new Error(`Unmocked tool "${name}" was blocked. Configure tools.mock() first.`);
-    if (entry.forbidden) throw new ForbiddenToolError(name);
-    if (entry.delayMs) await delay(entry.delayMs, signal);
-    const action = entry.queue.shift() ?? entry.fallback;
-    if (!action) throw new Error(`No scripted response remains for tool "${name}".`);
-    if (action.kind === 'reject') throw action.value;
-    return action.kind === 'dynamic' ? await action.value(input) : action.value;
-  }
-  blockedReason(name: string): Error | undefined {
-    const entry = this.entries.get(name);
-    if (!entry) return new Error(`Unmocked tool "${name}" was blocked. Configure tools.mock() first.`);
-    return entry.forbidden ? new ForbiddenToolError(name) : undefined;
-  }
+export interface RunOptions<I> {
+  input: I;
+  timeout?: number;
+  mode?: 'mock' | 'live';
+  history?: readonly Message[];
+  testId?: string;
+  trial?: number;
+  trialId?: string;
+  turnId?: string;
+  metadata?: Partial<Metadata>;
+  signal?: AbortSignal;
+  budget?: Budget;
 }
-export class ToolMock {
-  constructor(private entry: MockEntry) {}
-  resolve(value: unknown): this { this.entry.fallback = { kind: 'resolve', value }; return this; }
-  reject(error: unknown): this { this.entry.fallback = { kind: 'reject', value: error }; return this; }
-  resolveOnce(value: unknown): this { this.entry.queue.push({ kind: 'resolve', value }); return this; }
-  rejectOnce(error: unknown): this { this.entry.queue.push({ kind: 'reject', value: error }); return this; }
-  delay(ms: number): this { if (!Number.isFinite(ms) || ms < 0) throw new Error('Delay must be nonnegative'); this.entry.delayMs = ms; return this; }
-}
-export class ForbiddenToolError extends Error { constructor(name: string) { super(`Forbidden tool "${name}" was blocked before execution.`); this.name = 'ForbiddenToolError'; } }
-export class ModelController {
-  private queue: ModelResponse[] = [];
-  respondWithText(text: string): this { this.queue.push({ type: 'text', text }); return this; }
-  respondWithToolCall(name: string, input: unknown): this { this.queue.push({ type: 'tool_call', name, input }); return this; }
-  next(): ModelResponse { const response = this.queue.shift(); if (!response) throw new Error('No scripted model response remains; live fallback is disabled.'); return response; }
-}
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(signal.reason); return; }
-    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
-    function onAbort() { clearTimeout(timer); reject(signal.reason); }
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-export function serializeError(value: unknown): SerializedError {
-  return value instanceof Error ? { name: value.name, message: value.message, stack: value.stack } : { name: 'ThrownValue', message: String(value) };
-}
-function snapshot<T>(value: T): T {
-  let copy: T;
-  try { copy = structuredClone(value); } catch { throw new Error('Execution evidence must be structured-cloneable.'); }
-  const seen = new WeakSet<object>();
-  function freeze(v: unknown): void { if (!v || typeof v !== 'object' || seen.has(v)) return; seen.add(v); if (!Array.isArray(v) && Object.getPrototypeOf(v) !== Object.prototype) throw new Error('Execution evidence supports only plain objects, arrays, and primitives.'); for (const child of Object.values(v)) freeze(child); Object.freeze(v); }
-  freeze(copy); return copy;
-}
-export type CompletedExecution<I = unknown, O = unknown> = Execution<I, O> & { readonly status: 'completed'; readonly output: O };
 export class ExecutionError extends Error {
-  constructor(message: string, readonly execution: Execution) { super(message); this.name = 'ExecutionError'; }
+  constructor(
+    message: string,
+    readonly execution: Execution,
+  ) {
+    super(message);
+    this.name = 'ExecutionError';
+  }
 }
-export interface RunOptions<I> { input: I; timeout?: number; mode?: 'mock' | 'live'; history?: readonly Message[]; testId?: string; trial?: number }
-export interface Environment { tools: ToolController; model: ModelController }
-export function createEnvironment(): Environment { return { tools: new ToolController(), model: new ModelController() }; }
-export async function runAgent<I, O>(agent: Agent<I, O>, options: RunOptions<I>, env: Environment = createEnvironment()): Promise<CompletedExecution<I, O>> {
-  const adapter: Adapter<I, O> = typeof agent === 'function' ? { name: 'function', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: agent } : agent;
-  const id = randomUUID(); const startedAt = new Date().toISOString(); const start = performance.now();
-  const controller = new AbortController(); const events: AgentEvent[] = []; let finalized = false;
-  const record = (event: Omit<AgentEvent, 'id' | 'runId' | 'sequence' | 'timestamp'>) => {
-    if (!finalized) events.push({ ...snapshot(event), id: randomUUID(), runId: id, sequence: events.length + 1, timestamp: new Date().toISOString() });
+export function defineAdapter<I, O>(adapter: Adapter<I, O>): Adapter<I, O> {
+  return adapter;
+}
+export function functionAdapter<I, O>(execute: (input: I) => MaybePromise<O>): Adapter<I, O> {
+  return {
+    name: 'function',
+    capabilities: { tools: 'unavailable', models: 'unavailable' },
+    execute: (input) => execute(input),
   };
-  record({ type: 'agent.started', input: options.input });
+}
+export async function runAgent<I, O>(
+  agent: Agent<I, O>,
+  options: RunOptions<I>,
+  env: Environment = createEnvironment(),
+): Promise<CompletedExecution<I, O>> {
+  const id = randomUUID(),
+    start = performance.now(),
+    startedAt = new Date().toISOString();
+  const controller = new AbortController(),
+    { signal } = controller,
+    events: AgentEvent[] = [];
+  let testId = 'standalone',
+    trialId: string = randomUUID(),
+    trial = 1,
+    turnId: string | null = null,
+    mode: 'mock' | 'live' = 'mock';
+  let name = 'invalid',
+    caps: Capabilities = { tools: 'unavailable', models: 'unavailable' },
+    meta = unknownMetadata;
+  let history: readonly Message[] = [],
+    started: string | null = null,
+    lastModel: string | undefined,
+    closed = false;
+  let status: Execution['status'] = 'completed',
+    inputAvailable = false,
+    input: I | undefined,
+    output: O | undefined,
+    failure: ReturnType<typeof serializeError> | undefined;
+  let timer: NodeJS.Timeout | undefined,
+    timedOut = false,
+    external: AbortSignal | undefined;
+  let fatal: Error | undefined;
+  const pending = new Map<string, (error: unknown) => void>();
+  const ledgers = [...(env.budgets ?? [])];
+  const now = () =>
+    new Date(Math.max(Date.now(), Date.parse(events.at(-1)?.timestamp ?? startedAt))).toISOString();
+  function record(event: Observation, parentId: string | null = started) {
+    if (closed) throw Error('Execution has ended.');
+    const eventId = randomUUID();
+    try {
+      if (parentId && !events.some((e) => e.id === parentId)) throw Error('Unknown event parent');
+      const captured = snapshot({
+        ...event,
+        id: eventId,
+        runId: id,
+        sequence: events.length + 1,
+        timestamp: now(),
+        turnId,
+        parentId,
+      });
+      eventSchema.parse(captured);
+      events.push(captured);
+      return eventId;
+    } catch (error) {
+      fatal = Error(serializeError(error).message);
+      throw fatal;
+    }
+  }
+  function cancel() {
+    controller.abort(external?.reason);
+  }
+  function finishPending(error: unknown) {
+    for (const end of pending.values()) end(error);
+    pending.clear();
+  }
   const context: ExecutionContext = {
-    signal: controller.signal, history: snapshot(options.history ?? []),
-    async callTool<T>(name: string, input: unknown): Promise<T> {
-      if (controller.signal.aborted) throw controller.signal.reason;
-      const operationId = randomUUID(); record({ type: 'tool.requested', name, input, operationId });
-      const blocked = env.tools.blockedReason(name);
-      if (blocked) { record({ type: 'tool.blocked', name, operationId, error: serializeError(blocked) }); throw blocked; }
-      record({ type: 'tool.started', name, operationId });
-      try { const result = await env.tools.invoke(name, input, controller.signal); record({ type: 'tool.succeeded', name, result, operationId }); return result as T; }
-      catch (error) { record({ type: 'tool.failed', name, operationId, error: serializeError(error) }); throw error; }
+    signal,
+    get history() {
+      return history;
     },
-    async callModel() {
-      if (controller.signal.aborted) throw controller.signal.reason;
-      const operationId = randomUUID(); record({ type: 'model.requested', operationId });
-      try { const result = env.model.next(); record({ type: 'model.responded', operationId, result }); return result; }
-      catch (error) { record({ type: 'model.failed', operationId, error: serializeError(error) }); throw error; }
+    get mode() {
+      return mode;
+    },
+    get lastModelEventId() {
+      return lastModel;
+    },
+    observe(event) {
+      signal.throwIfAborted();
+      if (event.type === 'message') {
+        messageSchema.parse(event.message);
+        if (!caps.messages || caps.messages === 'unavailable') caps = { ...caps, messages: 'partial' };
+      } else if (event.type === 'memory.read' || event.type === 'memory.write') {
+        z.string().trim().min(1).parse(event.name);
+        if (!caps.memory || caps.memory === 'unavailable') caps = { ...caps, memory: 'partial' };
+      } else if (event.type !== 'output') throw Error('Unsupported event type');
+      return record(event);
+    },
+    async callTool<T>(toolName: string, args: unknown, parentId?: string) {
+      signal.throwIfAborted();
+      if (caps.tools === 'unavailable') caps = { ...caps, tools: 'partial' };
+      const name = z.string().trim().min(1).parse(toolName),
+        operationId = randomUUID();
+      const request = record({ type: 'tool.requested', operationId, name, input: args }, parentId);
+      const blocked = env.tools.blockedReason(name, mode);
+      if (blocked) {
+        record({ type: 'tool.blocked', operationId, name, error: serializeError(blocked) }, request);
+        throw blocked;
+      }
+      const begin = record({ type: 'tool.started', operationId, name }, request);
+      pending.set(operationId, (error) =>
+        record({ type: 'tool.cancelled', operationId, name, error: serializeError(error) }, begin),
+      );
+      try {
+        const result = await env.tools.invoke(name, args, signal, mode);
+        signal.throwIfAborted();
+        record({ type: 'tool.succeeded', operationId, name, result }, begin);
+        return result as T;
+      } catch (error) {
+        if (!closed)
+          record(
+            {
+              type: signal.aborted ? 'tool.cancelled' : 'tool.failed',
+              operationId,
+              name,
+              error: serializeError(error),
+            },
+            begin,
+          );
+        throw error;
+      } finally {
+        pending.delete(operationId);
+      }
+    },
+    async callModel(prompt: unknown = null, provider?: (signal: AbortSignal) => Promise<ModelReply>) {
+      signal.throwIfAborted();
+      if (caps.models === 'unavailable') caps = { ...caps, models: 'partial' };
+      const operationId = randomUUID(),
+        request = record({ type: 'model.requested', operationId, input: prompt });
+      pending.set(operationId, (error) =>
+        record({ type: 'model.failed', operationId, error: serializeError(error) }, request),
+      );
+      let responded = false;
+      try {
+        for (const ledger of ledgers)
+          try {
+            ledger.attempt();
+          } catch (error) {
+            fatal = error as Error;
+          }
+        if (fatal) throw fatal;
+        for (const ledger of ledgers) ledger.dispatch();
+        const reply = await (mode === 'live' && provider
+          ? provider(signal)
+          : env.model.invoke(prompt, signal, mode));
+        signal.throwIfAborted();
+        const result = responseSchema.parse(snapshot(reply.result)),
+          usage = usageSchema.parse(snapshot(reply.usage ?? {}));
+        lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
+        responded = true;
+        for (const ledger of ledgers)
+          try {
+            ledger.charge(usage.cost);
+          } catch (error) {
+            fatal = error as Error;
+          }
+        if (fatal) throw fatal;
+        return result;
+      } catch (error) {
+        if (!closed && !responded)
+          record({ type: 'model.failed', operationId, error: serializeError(error) }, request);
+        throw error;
+      } finally {
+        pending.delete(operationId);
+      }
     },
   };
-  let timer: ReturnType<typeof setTimeout> | undefined; let status: Execution<I, O>['status'] = 'completed'; let output: O | undefined; let failure: unknown;
   try {
-    const work = Promise.resolve().then(() => adapter.execute(options.input, context));
-    if (options.timeout !== undefined) {
-      if (!Number.isFinite(options.timeout) || options.timeout <= 0) throw new Error('Timeout must be a positive number of milliseconds.');
-      output = await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => { const error = new Error(`Execution timed out after ${options.timeout}ms`); controller.abort(error); reject(error); }, options.timeout); })]);
-    } else output = await work;
-    record({ type: 'agent.completed', result: output });
-  } catch (error) { failure = error; status = controller.signal.aborted ? 'timed_out' : 'failed'; record({ type: 'agent.failed', error: serializeError(error) }); }
-  finally { if (timer) clearTimeout(timer); finalized = true; }
-  const execution = snapshot<Execution<I, O>>({ schemaVersion: 1, id, testId: options.testId ?? 'unknown', trial: options.trial ?? 1, mode: options.mode ?? 'mock', input: options.input, ...(status === 'completed' ? { output } : {}), status, events,
-    coverage: { output: status === 'completed' ? 'complete' : 'unavailable', tools: adapter.capabilities.tools, models: adapter.capabilities.models, memory: 'unavailable', usage: adapter.capabilities.usage ?? 'unavailable' },
-    metrics: { durationMs: performance.now() - start, modelCalls: adapter.capabilities.models === 'complete' ? events.filter(e => e.type === 'model.requested').length : null, tokens: null, cost: null },
-    provenance: { adapter: adapter.name, framework: '0.1.0', gitCommit: null }, ...(status !== 'completed' ? { error: serializeError(failure) } : {}), startedAt, finishedAt: new Date().toISOString() });
-  if (status !== 'completed') throw new ExecutionError(`Agent ${status}: ${serializeError(failure).message}`, execution);
+    const adapter = typeof agent === 'function' ? functionAdapter(agent) : agent;
+    name = z.string().trim().min(1).parse(adapter.name);
+    const identifier = z.string().trim().min(1);
+    testId = identifier.parse(options.testId ?? name);
+    trialId = identifier.parse(options.trialId ?? trialId);
+    trial = z
+      .int()
+      .positive()
+      .parse(options.trial ?? 1);
+    turnId = identifier.nullable().parse(options.turnId ?? null);
+    mode = z.enum(['mock', 'live']).parse(options.mode ?? 'mock');
+    meta = metadataSchema.parse(snapshot({ ...unknownMetadata, ...adapter.metadata, ...options.metadata }));
+    const original = options.input;
+    input = snapshot(original);
+    inputAvailable = true;
+    started = record({ type: 'agent.started', input });
+    history = snapshot(z.array(messageSchema).parse(snapshot(options.history ?? [])));
+    if (
+      options.timeout !== undefined &&
+      (!Number.isFinite(options.timeout) || options.timeout <= 0 || options.timeout > 2147483647)
+    )
+      throw Error('Timeout must be a positive number of milliseconds no greater than 2147483647.');
+    if (options.budget) ledgers.push(new BudgetLedger(options.budget));
+    const declared = capabilitySchema.parse(snapshot(adapter.capabilities));
+    if (mode === 'live' && !declared.live) throw Error('Live mode requires an explicit live adapter.');
+    if (typeof adapter.execute !== 'function') throw Error('Adapter requires execute().');
+    external = options.signal;
+    external?.addEventListener('abort', cancel, { once: true });
+    if (external?.aborted) cancel();
+    signal.throwIfAborted();
+    if (options.timeout !== undefined)
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort(Error('Execution timed out after ' + options.timeout + 'ms'));
+      }, options.timeout);
+    caps = declared;
+    const work = Promise.resolve().then(() => adapter.execute(original, context));
+    const result = await Promise.race([
+      work,
+      new Promise<never>((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      ),
+    ]);
+    signal.throwIfAborted();
+    if (fatal) throw fatal;
+    if (pending.size) throw Error('Agent returned with unfinished operations.');
+    if (result !== undefined) output = snapshot(result);
+    record({ type: 'agent.completed', ...(output === undefined ? {} : { result: output }) });
+  } catch (error) {
+    status = timedOut ? 'timed_out' : signal.aborted ? 'cancelled' : 'failed';
+    failure = serializeError(error);
+    finishPending(error);
+    record({ type: 'agent.failed', error: failure });
+  } finally {
+    closed = true;
+    if (timer) clearTimeout(timer);
+    if (external instanceof AbortSignal) external.removeEventListener('abort', cancel);
+    if (!signal.aborted) controller.abort(Error('Execution has ended.'));
+  }
+  const summary = metrics(events, caps, performance.now() - start);
+  const outputAvailable = status === 'completed' && output !== undefined;
+  const execution = validateExecution({
+    schemaVersion: 2,
+    id,
+    testId,
+    trial,
+    trialId,
+    turnId,
+    mode,
+    status,
+    startedAt,
+    finishedAt: now(),
+    events,
+    inputAvailable,
+    ...(inputAvailable ? { input } : {}),
+    outputAvailable,
+    ...(outputAvailable ? { output } : {}),
+    ...(failure ? { error: failure } : {}),
+    coverage: {
+      tools: caps.tools,
+      models: caps.models,
+      output: outputAvailable ? 'complete' : 'unavailable',
+      memory: caps.memory ?? 'unavailable',
+      messages: caps.messages ?? 'unavailable',
+      usage:
+        summary.tokens !== null && summary.cost !== null
+          ? 'complete'
+          : summary.tokens !== null || summary.cost !== null
+            ? 'partial'
+            : 'unavailable',
+    },
+    metrics: summary,
+    provenance: {
+      ...meta,
+      adapter: name,
+      framework: manifest.version,
+      capabilities: caps,
+      source: mode,
+      replayOf: null,
+      redacted: false,
+    },
+  });
+  if (failure) throw new ExecutionError('Agent ' + status + ': ' + failure.message, execution);
   return execution as CompletedExecution<I, O>;
 }
-export function defineAdapter<I, O>(adapter: Adapter<I, O>): Adapter<I, O> { return adapter; }

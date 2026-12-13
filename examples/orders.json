@@ -1,0 +1,7 @@
+[
+  { "id": "ORD-1", "amount": 100, "category": "regular", "ageInDays": 30 },
+  { "id": "ORD-2", "amount": 20, "category": "clearance", "ageInDays": 14 },
+  { "id": "ORD-3", "amount": 50, "category": "personalized", "ageInDays": 1 },
+  { "id": "ORD-4", "amount": 60, "category": "regular", "ageInDays": 31 },
+  { "id": "ORD-5", "amount": 70, "category": "clearance", "ageInDays": 15 }
+]

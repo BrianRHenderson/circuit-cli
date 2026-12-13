@@ -1,21 +1,239 @@
-import { createEnvironment, type Environment } from './core.js';
-export interface TrialOutcome { trial: number; verdict: 'pass' | 'fail' | 'error' | 'inconclusive'; error?: string }
-export interface TrialReport { trials: TrialOutcome[]; passed: number; failed: number; errors: number; inconclusive: number; passRate: number; minPassRate: number; verdict: 'pass' | 'fail' | 'error' | 'inconclusive' }
-/** Each callback receives a new mock registry. Errors and inconclusive trials never disappear into the pass rate. */
-export async function runTrials(callback: (environment: Environment, trial: number) => Promise<void> | void, options: { trials: number; minPassRate?: number }): Promise<TrialReport> {
-  const { trials, minPassRate = 1 } = options;
-  if (!Number.isInteger(trials) || trials < 1 || !Number.isFinite(minPassRate) || minPassRate < 0 || minPassRate > 1) throw new Error('Trials must be a positive integer and minPassRate must be between 0 and 1.');
-  const outcomes: TrialOutcome[] = [];
-  for (let trial = 1; trial <= trials; trial++) {
-    try { await callback(createEnvironment(), trial); outcomes.push({ trial, verdict: 'pass' }); }
-    catch (error) {
-      const name = error instanceof Error ? error.name : '';
-      const verdict = name === 'InconclusiveError' ? 'inconclusive' : name === 'AssertionError' ? 'fail' : 'error';
-      outcomes.push({ trial, verdict, error: error instanceof Error ? error.message : String(error) });
-    }
+import { randomUUID } from 'node:crypto';
+import {
+  createEnvironment,
+  serializeError,
+  type Environment,
+  type Execution,
+  type MaybePromise,
+} from './core.js';
+import type { Finding, Verdict } from './matchers.js';
+export type Cleanup = () => MaybePromise<void>;
+export interface TrialEnvironment extends Environment {
+  trialId: string;
+  trial: number;
+  signal: AbortSignal;
+  onCleanup(fn: Cleanup): void;
+  critical(fn: () => MaybePromise<void>): Promise<void>;
+  records: Execution[];
+  findings: Finding[];
+  artifacts: string[];
+}
+export interface Attempt {
+  trialId: string;
+  verdict: Verdict;
+  critical: boolean;
+  error?: string;
+  cleanupErrors: string[];
+  records: Execution[];
+  findings: Finding[];
+  artifacts: string[];
+}
+export interface TrialOutcome extends Attempt {
+  trial: number;
+  attempts: Attempt[];
+}
+export interface TrialOptions {
+  trials: number;
+  minPassRate?: number;
+  retries?: number;
+  concurrency?: number;
+  timeout?: number;
+  signal?: AbortSignal;
+  setup?: (env: TrialEnvironment) => MaybePromise<void>;
+  finalize?: (result: Attempt) => MaybePromise<void>;
+}
+export class InfrastructureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InfrastructureError';
   }
-  const count = (verdict: TrialOutcome['verdict']) => outcomes.filter(outcome => outcome.verdict === verdict).length;
-  const passed = count('pass'), failed = count('fail'), errors = count('error'), inconclusive = count('inconclusive');
-  const passRate = passed / trials;
-  return { trials: outcomes, passed, failed, errors, inconclusive, passRate, minPassRate, verdict: errors ? 'error' : inconclusive ? 'inconclusive' : passRate >= minPassRate ? 'pass' : 'fail' };
+}
+export function classify(error: unknown): Verdict {
+  if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
+  const name = serializeError(error).name;
+  return name === 'InconclusiveError'
+    ? 'inconclusive'
+    : name === 'AssertionError' || name === 'CircuitFailure'
+      ? 'fail'
+      : 'error';
+}
+export function summarizeMetrics(attempts: Attempt[]) {
+  const records = attempts.flatMap((t) => t.records),
+    evaluations = attempts.flatMap((t) => t.findings.flatMap((f) => (f.evaluation ? [f.evaluation] : [])));
+  const durations = records.map((r) => r.metrics.durationMs).sort((a, b) => a - b);
+  function sum(values: (number | null | undefined)[]) {
+    return values.length && values.every((v) => v != null)
+      ? values.reduce<number>((a, b) => a + b!, 0)
+      : null;
+  }
+  const cost = sum(records.map((r) => r.metrics.cost)),
+    n = durations.length;
+  const evaluatorCost = sum(evaluations.map((e) => e.usage?.cost));
+  return {
+    executions: n,
+    median: n ? (durations[Math.floor((n - 1) / 2)]! + durations[Math.floor(n / 2)]!) / 2 : null,
+    p95: durations[Math.ceil(n * 0.95) - 1] ?? null,
+    modelCalls: sum(records.map((r) => r.metrics.modelCalls)),
+    toolCalls: sum(records.map((r) => r.metrics.toolCalls)),
+    steps: sum(records.map((r) => r.metrics.steps)),
+    tokens: sum(records.map((r) => r.metrics.tokens)),
+    cost,
+    averageCost: cost === null ? null : cost / n,
+    pricing: records.flatMap((r) =>
+      r.events
+        .filter((e) => e.type === 'model.responded')
+        .map((e) => ({ source: e.usage.source ?? null, pricing: e.usage.pricing ?? null })),
+    ),
+    evaluator: {
+      calls: evaluations.length,
+      tokens: sum(evaluations.map((e) => e.usage?.tokens)),
+      cost: evaluatorCost,
+      averageCost: evaluatorCost === null ? null : evaluatorCost / evaluations.length,
+    },
+  };
+}
+export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate = 1) {
+  const count = (v: Verdict) => outcomes.filter((o) => o.verdict === v).length;
+  const passed = count('pass'),
+    failed = count('fail'),
+    errors = count('error'),
+    inconclusive = count('inconclusive'),
+    missing = planned - outcomes.length;
+  const passRate = passed / planned,
+    criticalViolations = outcomes.filter((o) => o.critical).length;
+  const verdict: Verdict =
+    errors || missing
+      ? 'error'
+      : criticalViolations || (failed && (passed + inconclusive) / planned < minPassRate)
+        ? 'fail'
+        : inconclusive
+          ? 'inconclusive'
+          : 'pass';
+  return {
+    trials: outcomes,
+    planned,
+    passed,
+    failed,
+    errors,
+    inconclusive,
+    missing,
+    passRate,
+    minPassRate,
+    criticalViolations,
+    verdict,
+    metrics: summarizeMetrics(outcomes.flatMap((t) => t.attempts)),
+  };
+}
+export type TrialReport = ReturnType<typeof aggregate>;
+export async function runTrials(
+  callback: (environment: TrialEnvironment, trial: number) => MaybePromise<void>,
+  options: TrialOptions,
+): Promise<TrialReport> {
+  const { trials, minPassRate = 1, retries = 0, concurrency = 1 } = options;
+  if (
+    !Number.isSafeInteger(trials) ||
+    trials < 1 ||
+    !Number.isFinite(minPassRate) ||
+    minPassRate < 0 ||
+    minPassRate > 1 ||
+    !Number.isSafeInteger(concurrency) ||
+    concurrency < 1 ||
+    !Number.isSafeInteger(retries) ||
+    retries < 0 ||
+    (options.timeout !== undefined &&
+      (!Number.isSafeInteger(options.timeout) || options.timeout < 1 || options.timeout > 2147483647))
+  )
+    throw Error('Invalid trials, minPassRate, timeout, retries or concurrency.');
+  const outcomes: TrialOutcome[] = [];
+  let next = 1;
+  async function execute(trial: number) {
+    const attempts: Attempt[] = [];
+    for (let retry = 0; retry <= retries; retry++) {
+      const abort = new AbortController(),
+        cleanups: Cleanup[] = [];
+      const signal = options.signal ? AbortSignal.any([abort.signal, options.signal]) : abort.signal;
+      const result: Attempt = {
+        trialId: randomUUID(),
+        verdict: 'pass',
+        critical: false,
+        cleanupErrors: [],
+        records: [],
+        findings: [],
+        artifacts: [],
+      };
+      const env: TrialEnvironment = {
+        ...createEnvironment(),
+        trialId: result.trialId,
+        trial,
+        signal,
+        records: result.records,
+        findings: result.findings,
+        artifacts: result.artifacts,
+        onCleanup(fn) {
+          signal.throwIfAborted();
+          cleanups.push(fn);
+        },
+        async critical(fn) {
+          try {
+            await fn();
+          } catch (error) {
+            result.critical = true;
+            throw error;
+          }
+        },
+      };
+      let timer: NodeJS.Timeout | undefined,
+        retryable = false;
+      try {
+        signal.throwIfAborted();
+        if (options.timeout)
+          timer = setTimeout(() => abort.abort(Error('Trial timed out.')), options.timeout);
+        await Promise.race([
+          (async () => {
+            await options.setup?.(env);
+            signal.throwIfAborted();
+            await callback(env, trial);
+          })(),
+          new Promise<never>((_, reject) =>
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+          ),
+        ]);
+        if (result.critical) result.verdict = 'fail';
+      } catch (error) {
+        result.verdict = classify(error);
+        result.error = serializeError(error).message;
+        retryable = error instanceof InfrastructureError && !result.critical;
+      } finally {
+        clearTimeout(timer);
+        abort.abort();
+        for (const cleanup of cleanups.reverse())
+          try {
+            await cleanup();
+          } catch (error) {
+            result.cleanupErrors.push(serializeError(error).message);
+            result.verdict = 'error';
+            retryable = false;
+          }
+      }
+      try {
+        await options.finalize?.(result);
+      } catch (error) {
+        result.cleanupErrors.push(serializeError(error).message);
+        result.verdict = 'error';
+        retryable = false;
+      }
+      attempts.push(result);
+      if (!retryable) break;
+    }
+    outcomes.push({ ...attempts.at(-1)!, trial, attempts });
+  }
+  async function worker() {
+    while (next <= trials && !options.signal?.aborted) await execute(next++);
+  }
+  await Promise.all(Array.from({ length: Math.min(trials, concurrency) }, worker));
+  return aggregate(
+    outcomes.sort((a, b) => a.trial - b.trial),
+    trials,
+    minPassRate,
+  );
 }

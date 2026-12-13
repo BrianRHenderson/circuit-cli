@@ -1,15 +1,75 @@
 {
-  "name": "@hendy/circuit",
-  "version": "0.1.0",
+  "name": "circuit-cli",
+  "version": "0.1.0-alpha.1",
   "description": "A local-first test framework for agentic applications",
   "type": "module",
-  "engines": { "node": ">=20" },
-  "bin": { "circuit": "./dist/cli.js" },
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }, "./core": { "types": "./dist/core.d.ts", "import": "./dist/core.js" } },
-  "files": ["dist", "README.md", "LICENSE"],
-  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.json --noEmit", "test": "vitest run", "check": "pnpm typecheck && pnpm test && pnpm build" },
-  "dependencies": { "vitest": "^3.2.7" },
-  "devDependencies": { "@types/node": "^22.10.2", "typescript": "^5.7.2" },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "circuit": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.ts",
+      "import": "./dist/ai.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    },
+    "./evidence": {
+      "types": "./dist/evidence.d.ts",
+      "import": "./dist/evidence.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.tests.json",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "pretest:package": "npm run build",
+    "test:package": "node scripts/packed-consumer.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@ai-sdk/openai": "^3.0.149",
+    "@ai-sdk/provider": "^3.0.19",
+    "@types/node": "^22.10.2",
+    "ai": "^6.0.347",
+    "prettier": "^3.10.2",
+    "typescript": "^5.7.2"
+  },
   "packageManager": "pnpm@10.12.4",
-  "license": "MIT"
+  "license": "MIT",
+  "peerDependencies": {
+    "@ai-sdk/provider": "^3.0.0",
+    "ai": "^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "@ai-sdk/provider": {
+      "optional": true
+    }
+  }
 }

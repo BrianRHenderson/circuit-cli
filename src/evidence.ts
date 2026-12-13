@@ -1,54 +1,101 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import type { Execution } from './core.js';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { snapshot, validateExecution, type Execution } from './records.js';
+export * from './evaluation.js';
 
-/** Redact sensitive keys before evidence leaves the process. */
-export function redact(value: unknown): unknown {
-  const seen = new WeakSet<object>();
-  function visit(item: unknown): unknown {
-    if (typeof item === 'string') return item.replace(/\b(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1[REDACTED]');
-    if (!item || typeof item !== 'object') return item;
-    if (seen.has(item)) return '[Circular]';
-    seen.add(item);
-    const result = Array.isArray(item) ? item.map(visit) : Object.fromEntries(Object.entries(item).map(([key, entry]) => [key, /^(authorization|api[_-]?key|password|secret|access[_-]?token|refresh[_-]?token|credential|cookie)$/i.test(key) ? '[REDACTED]' : visit(entry)]));
-    seen.delete(item);
+export interface Redaction {
+  keys?: string[];
+  secrets?: string[];
+}
+const sensitive =
+  /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
+export function redact(value: unknown, options: Redaction = {}): unknown {
+  const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
+  const active = new WeakSet<object>();
+  function visit(v: unknown): unknown {
+    if (typeof v === 'string') {
+      let text = v
+        .replace(/\b(Bearer\s+|Basic\s+)[\w.~+\/-]+=*/gi, '$1[REDACTED]')
+        .replace(/\b(sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g, '[REDACTED]')
+        .replace(
+          /\b((?:password|secret|api[_-]?key|access[_-]?token|token|cookie)\s*[:=]\s*)[^\s,;]+/gi,
+          '$1[REDACTED]',
+        );
+      for (const secret of options.secrets ?? []) if (secret) text = text.replaceAll(secret, '[REDACTED]');
+      return text;
+    }
+    if (!v || typeof v !== 'object') return v;
+    if (active.has(v)) throw Error('Cannot redact circular evidence.');
+    active.add(v);
+    const result = Array.isArray(v)
+      ? v.map(visit)
+      : Object.fromEntries(
+          Object.entries(v).map(([key, child]) => [
+            key,
+            keys.has(key.toLowerCase()) || sensitive.test(key.replace(/[-_]/g, ''))
+              ? '[REDACTED]'
+              : visit(child),
+          ]),
+        );
+    active.delete(v);
     return result;
   }
   return visit(value);
 }
-export async function saveExecution(execution: Execution, path: string): Promise<void> {
-  await writeFile(path, JSON.stringify(redact(execution), null, 2), { encoding: 'utf8', flag: 'wx' });
+export function safeEvidence(record: Execution, options?: Redaction): Execution {
+  const original = validateExecution(record);
+  const safe = redact(original, options) as Execution;
+  return validateExecution({
+    ...safe,
+    provenance: {
+      ...safe.provenance,
+      redacted: original.provenance.redacted || !isDeepStrictEqual(original, safe),
+    },
+  });
+}
+export async function saveExecution(execution: Execution, path: string, redaction?: Redaction) {
+  const safe = safeEvidence(execution, redaction);
+  await writeFile(path, JSON.stringify(safe, null, path.endsWith('.jsonl') ? 0 : 2) + '\n', {
+    encoding: 'utf8',
+    flag: 'wx',
+  });
+}
+export async function storeExecution(record: Execution, dir = '.circuit', options?: Redaction) {
+  const path = join(dir, record.id + '.json');
+  await mkdir(dir, { recursive: true });
+  await saveExecution(record, path, options);
+  return path;
+}
+export async function loadExecutions(path: string): Promise<Execution[]> {
+  const content = await readFile(path, 'utf8');
+  const records = path.endsWith('.jsonl') ? content.split(/\r?\n/).filter((s) => s.trim()) : [content];
+  if (!records.length) throw Error('Empty execution artifact.');
+  const ids = new Set<string>();
+  return records.map((line, i) => {
+    try {
+      const record = validateExecution(JSON.parse(line));
+      if (ids.has(record.id)) throw Error('Duplicate execution ID');
+      ids.add(record.id);
+      return record;
+    } catch (error) {
+      throw Error(path + ' record ' + (i + 1) + ': ' + (error as Error).message);
+    }
+  });
 }
 export async function loadExecution(path: string): Promise<Execution> {
-  const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
-  if (!raw || typeof raw !== 'object' || !('schemaVersion' in raw) || raw.schemaVersion !== 1) throw new Error('Unsupported or invalid execution artifact version.');
-  const item = raw as Record<string, unknown>;
-  if (typeof item.id !== 'string' || !Array.isArray(item.events) || !item.coverage || typeof item.coverage !== 'object' || !item.metrics || typeof item.metrics !== 'object' || !['completed', 'failed', 'timed_out'].includes(String(item.status))) throw new Error('Invalid execution artifact.');
-  const coverage = item.coverage as Record<string, unknown>;
-  if (!['output', 'tools', 'models', 'memory', 'usage'].every(key => ['complete', 'partial', 'unavailable'].includes(String(coverage[key])))) throw new Error('Invalid execution coverage.');
-  if (typeof item.testId !== 'string' || !Number.isInteger(item.trial) || !['mock', 'live'].includes(String(item.mode)) || typeof item.startedAt !== 'string' || typeof item.finishedAt !== 'string' || !item.provenance || typeof item.provenance !== 'object') throw new Error('Invalid execution metadata.');
-  for (const [index, event] of item.events.entries()) {
-    if (!event || typeof event !== 'object' || typeof event.id !== 'string' || event.runId !== item.id || event.sequence !== index + 1 || typeof event.type !== 'string') throw new Error('Invalid execution event.');
-  }
-  function freeze(value: unknown): void { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } }
-  freeze(raw); return raw as Execution;
+  const records = await loadExecutions(path);
+  if (records.length !== 1) throw Error('Expected one execution. Use loadExecutions for multiple records.');
+  return records[0]!;
 }
-export interface Criterion { criterion: string; reference?: string; required?: string[]; prohibited?: string[] }
-export interface EvaluationFinding {
-  verdict: 'pass' | 'fail' | 'inconclusive'; criterion: string; explanation: string;
-  evidence: Array<{ eventId: string; excerpt?: string }>;
-  evaluator: { provider: string; model: string; version?: string };
+export function replayExecution(record: Execution): Execution {
+  const original = validateExecution(record);
+  return validateExecution({
+    ...original,
+    mode: 'replay',
+    provenance: { ...original.provenance, replayOf: original.id },
+  });
 }
-export interface Evaluator { evaluate(evidence: Execution, criterion: Criterion): Promise<EvaluationFinding> }
-export async function evaluate(execution: Execution, criterion: string | Criterion, evaluator: Evaluator): Promise<EvaluationFinding> {
-  const requirement = typeof criterion === 'string' ? { criterion } : criterion;
-  if (!requirement.criterion || typeof evaluator?.evaluate !== 'function') throw new Error('An explicit criterion and evaluator are required.');
-  const packet = redact(execution) as Execution;
-  function freeze(value: unknown): void { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } }
-  freeze(packet);
-  const result = await evaluator.evaluate(packet, redact(requirement) as Criterion);
-  if (!result || !['pass', 'fail', 'inconclusive'].includes(result.verdict) || result.criterion !== requirement.criterion || typeof result.explanation !== 'string' || !Array.isArray(result.evidence) || typeof result.evaluator?.provider !== 'string' || typeof result.evaluator?.model !== 'string') throw new Error('Evaluator returned an invalid structured finding.');
-  const ids = new Set(execution.events.map(event => event.id));
-  if (result.evidence.some(ref => !ref || typeof ref.eventId !== 'string' || !ids.has(ref.eventId))) throw new Error('Evaluator cited nonexistent evidence.');
-  if (result.verdict !== 'inconclusive' && result.evidence.length === 0) throw new Error('Evaluator must cite evidence for a pass or fail.');
-  return result;
+export async function replay<T>(record: Execution, check: (record: Execution) => T | Promise<T>) {
+  return check(replayExecution(record));
 }
