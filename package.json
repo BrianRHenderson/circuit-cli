@@ -1,0 +1,15 @@
+{
+  "name": "circuit-test",
+  "version": "0.1.0",
+  "description": "A local-first test framework for agentic applications",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "circuit": "./dist/cli.js" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }, "./core": { "types": "./dist/core.d.ts", "import": "./dist/core.js" } },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.json --noEmit", "test": "vitest run", "check": "pnpm typecheck && pnpm test && pnpm build" },
+  "dependencies": { "vitest": "^3.2.7" },
+  "devDependencies": { "@types/node": "^22.10.2", "typescript": "^5.7.2" },
+  "packageManager": "pnpm@10.12.4",
+  "license": "MIT"
+}
