@@ -1,4 +1,4 @@
-# Circuit Test
+# Circuit CLI
 
 Circuit tests agentic applications in TypeScript. Built on Vitest, it records agent behavior for assertions and debugging. Test plain functions without a provider, account, or configuration.
 
@@ -9,13 +9,13 @@ Circuit tests agentic applications in TypeScript. Built on Vitest, it records ag
 Requires Node.js 20 or later.
 
 ```sh
-npm install --save-dev circuit-test
+npm install --save-dev @hendy/circuit
 ```
 
 Create `tests/hello.circuit.test.ts`:
 
 ```ts
-import { test, expect } from 'circuit-test';
+import { test, expect } from '@hendy/circuit';
 
 const agent = async (name: string) => `Hello ${name}`;
 
@@ -34,7 +34,7 @@ Pass a file path, `-t 'greets'`, `--watch`, or `--reporter json` to select tests
 A plain function exposes only its input and output. To observe tools, use an adapter that routes calls through Circuit. Declare `tools: 'complete'` only if it captures **all** relevant calls, including failures and blocked requests. Circuit cannot verify that declaration.
 
 ```ts
-import { defineAdapter, test, expect } from 'circuit-test';
+import { defineAdapter, test, expect } from '@hendy/circuit';
 
 const agent = defineAdapter<string, string>({
   name: 'support',
@@ -81,7 +81,7 @@ A `timeout` is specified in milliseconds. Circuit aborts the adapter's signal, r
 `runTrials` gives each trial a fresh mock environment. Its report includes every outcome, counts, pass rate, and verdict. Errors and inconclusive outcomes take precedence over the pass-rate threshold. Assert the verdict in your test:
 
 ```ts
-import { test, expect, runAgent, runTrials } from 'circuit-test';
+import { test, expect, runAgent, runTrials } from '@hendy/circuit';
 
 test('is consistently correct', async () => {
   const report = await runTrials(async (environment, trial) => {
