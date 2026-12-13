@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +11,11 @@ if (!npm || !npm.endsWith('npm-cli.js')) throw new Error('Run this check with np
 const npx = join(dirname(npm), 'npx-cli.js');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+// Keep Vitest's working directory consistent with Node's resolved module paths
+// when Windows TEMP uses different casing or a short (8.3) path.
+const temp = await realpath(tmpdir());
 // npm interprets '#' in a local package path as a URL fragment on Windows.
-const dir = await mkdtemp(join(tmpdir().includes('#') ? root : tmpdir(), '.circuit consumer-'));
+const dir = await mkdtemp(join(temp.includes('#') ? root : temp, '.circuit consumer-'));
 function run(entry, args, cwd, expected = 0) {
   const result = spawnSync(process.execPath, [entry, ...args], {
     cwd,
