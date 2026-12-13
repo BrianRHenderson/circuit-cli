@@ -1,10 +1,10 @@
 {
   "name": "circuit-cli",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "A local-first test framework for agentic applications",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "bin": {
     "circuit": "dist/cli.js"
@@ -46,8 +46,8 @@
   },
   "dependencies": {
     "ajv": "^8.20.0",
-    "vite": "^6.4.6",
-    "vitest": "^3.2.7",
+    "vite": "^8.4.2",
+    "vitest": "^4.1.12",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -34,19 +34,26 @@ try {
     join(dir, 'package.json'),
     JSON.stringify({ name: 'circuit-consumer', private: true, type: 'module' }),
   );
-  run(
+  const installOutput = run(
     npm,
     [
       'install',
       '--no-audit',
       '--no-fund',
-      '--no-package-lock',
+      '--package-lock',
       '--fetch-retries=0',
       '--fetch-timeout=10000',
       `./${tarball}`,
       'typescript@^5.7.2',
     ],
     dir,
+  );
+  assert.doesNotMatch(installOutput, /warn install-scripts.*esbuild@/i);
+  const { packages } = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'));
+  assert.deepEqual(
+    Object.keys(packages).filter((path) => path.endsWith('/esbuild')),
+    [],
+    'Installing Circuit should not pull in esbuild',
   );
   await writeFile(
     join(dir, 'vitest.config.ts'),

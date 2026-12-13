@@ -4,7 +4,7 @@ Circuit tests TypeScript agents with Vitest. Run a plain function, inspect an im
 
 ## First test
 
-Use Node.js 20 or later.
+Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or later.
 
 To try the local package before release:
 
