@@ -14,4 +14,5 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: npm run test:package
+      # Node 22's bundled npm 10 can crash resolving Vitest peers (edgesOut).
+      - run: npm exec --yes --package=npm@11.21.3 -- npm run test:package
