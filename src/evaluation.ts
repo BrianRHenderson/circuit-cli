@@ -1,5 +1,6 @@
+import { redactRecord } from './redaction.js';
 import { z } from 'zod';
-import { safeEvidence, redact, type Redaction } from './evidence.js';
+import { safeEvidence, type Redaction } from './evidence.js';
 import { snapshot, usageSchema, type Execution, type Usage } from './records.js';
 const text = z.string().trim().min(1);
 const criterionSchema = z.strictObject({
@@ -30,11 +31,11 @@ export async function evaluate(
   options?: Redaction,
 ): Promise<EvaluationFinding> {
   const requirement = snapshot(
-    criterionSchema.parse(redact(typeof criterion === 'string' ? { criterion } : criterion, options)),
+    criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
   const packet = safeEvidence(execution, options);
-  const result = findingSchema.parse(redact(await evaluator.evaluate(packet, requirement), options));
+  const result = findingSchema.parse(redactRecord(await evaluator.evaluate(packet, requirement), options));
   if (result.criterion !== requirement.criterion) throw Error('Evaluator returned a different criterion.');
   const events = result.evidence.map((ref) => {
     const event = packet.events.find((e) => e.id === ref.eventId);

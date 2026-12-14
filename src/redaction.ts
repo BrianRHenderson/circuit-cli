@@ -1,0 +1,160 @@
+import { z } from 'zod';
+import { executionSchema } from './records.js';
+
+export interface Redaction {
+  keys?: string[];
+  secrets?: string[];
+}
+const sensitive =
+  /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
+
+const patterns = [
+  /\b(Bearer\s+|Basic\s+)[\w.~+\/-]+=*/gi,
+  /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g,
+  /\b((?:password|secret|api[_-]?key|access[_-]?token|token|cookie)\s*[:=]\s*)[^\s,;]+/gi,
+];
+
+// KMP retains the longest matching prefix after each hit, including overlapping hits.
+function compileLiteral(secret: string) {
+  const prefixes = new Uint32Array(secret.length);
+  function advance(length: number, char: string) {
+    while (length && secret[length] !== char) length = prefixes[length - 1]!;
+    return secret[length] === char ? length + 1 : 0;
+  }
+  for (let i = 1; i < secret.length; i++) prefixes[i] = advance(prefixes[i - 1]!, secret[i]!);
+
+  return (text: string, mark: (start: number, end: number) => void) => {
+    if (text.length < secret.length) return;
+    let length = 0;
+    for (let i = 0; i < text.length; i++) {
+      length = advance(length, text[i]!);
+      if (length === secret.length) {
+        mark(i + 1 - length, i + 1);
+        length = prefixes[length - 1]!;
+      }
+    }
+  };
+}
+
+function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], credentials: boolean) {
+  // Accumulate interval boundaries on the original text, even for overlapping matches.
+  let changes: Int32Array | undefined;
+  function mark(start: number, end: number) {
+    changes ??= new Int32Array(value.length + 1);
+    changes[start]!++;
+    changes[end]!--;
+  }
+  for (const match of secrets) match(value, mark);
+  if (credentials) {
+    for (const pattern of patterns) {
+      for (const match of value.matchAll(pattern))
+        mark(match.index + (match[1]?.length ?? 0), match.index + match[0].length);
+    }
+  }
+  if (!changes) return value;
+  let depth = 0,
+    end = 0,
+    result = '';
+  for (let i = 0; i < changes.length; i++) {
+    const delta = changes[i]!;
+    if (!delta) continue;
+    if (!depth) result += value.slice(end, i) + '[REDACTED]';
+    depth += delta;
+    if (!depth) end = i;
+  }
+  return result + value.slice(end);
+}
+
+type Policy = 'dynamic' | 'fixed' | 'constant' | 'report' | ((value: object, key: string) => Policy);
+
+export function redactionPolicy(schema: z.ZodType): Policy {
+  if (schema.meta()?.redaction === 'dynamic') return 'dynamic';
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable)
+    return redactionPolicy(schema.unwrap() as z.ZodType);
+  if (schema instanceof z.ZodArray) {
+    const element = redactionPolicy(schema.element as z.ZodType);
+    return () => element;
+  }
+  if (schema instanceof z.ZodObject) {
+    const fields = new Map<string, Policy>();
+    for (const [key, child] of Object.entries(schema.shape))
+      fields.set(key, redactionPolicy(child as z.ZodType));
+    return (_, key) => fields.get(key) ?? 'dynamic';
+  }
+  if (schema instanceof z.ZodDiscriminatedUnion) {
+    const variants = new Map<unknown, Policy>();
+    for (const option of schema.options) {
+      if (!(option instanceof z.ZodObject) || !(option.shape.type instanceof z.ZodLiteral))
+        throw Error('Expected a literal event or response type.');
+      const policy = redactionPolicy(option);
+      for (const type of option.shape.type.values) variants.set(type, policy);
+    }
+    return (value, key) => {
+      const variant = variants.get('type' in value ? value.type : undefined);
+      if (typeof variant !== 'function') throw Error('Unknown evidence variant.');
+      return variant(value, key);
+    };
+  }
+  if (schema instanceof z.ZodUnion) {
+    if (schema.options.every((option) => redactionPolicy(option as z.ZodType) === 'fixed')) return 'fixed';
+  }
+  if (schema.type === 'enum' || schema.type === 'literal') return 'constant';
+  if (['string', 'number', 'boolean'].includes(schema.type)) return 'fixed';
+  throw Error('Missing redaction policy for ' + schema.type);
+}
+
+const executionPolicy = redactionPolicy(executionSchema);
+const recordsPolicy: Policy = () => executionPolicy;
+
+function childPolicy(policy: Policy, value: object, key: string): Policy {
+  if (typeof policy === 'function') return policy(value, key);
+  if (policy !== 'report') return policy;
+  if (key === 'records') return recordsPolicy;
+  if (key === 'expected' || key === 'actual' || key === 'value') return 'dynamic';
+  return 'report';
+}
+
+export function redact(value: unknown, options?: Redaction) {
+  return traverse(value, options, 'dynamic');
+}
+
+export function redactExecution(value: unknown, options?: Redaction) {
+  return traverse(value, options, executionPolicy);
+}
+
+export function redactRecord(value: unknown, options?: Redaction) {
+  return traverse(value, options, 'report');
+}
+
+function traverse(value: unknown, options: Redaction = {}, root: Policy) {
+  const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
+  const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
+  const active = new WeakSet<object>();
+  function visit(v: unknown, policy: Policy): unknown {
+    if (typeof v === 'string') return policy === 'constant' ? v : mask(v, secrets, true);
+    if (!v || typeof v !== 'object') return v;
+    if (active.has(v)) throw Error('Cannot redact circular evidence.');
+    active.add(v);
+    let result: unknown;
+    if (Array.isArray(v)) result = v.map((item) => visit(item, childPolicy(policy, v, '')));
+    else {
+      const entries: [string, unknown][] = [];
+      const seen = new Set<string>();
+      for (const [key, child] of Object.entries(v)) {
+        const safeKey = policy === 'dynamic' ? mask(key, secrets, false) : key;
+        if (seen.has(safeKey)) throw Error('Redaction would merge object keys.');
+        seen.add(safeKey);
+        entries.push([
+          safeKey,
+          keys.has(key.toLowerCase()) || sensitive.test(key.replace(/[-_]/g, ''))
+            ? '[REDACTED]'
+            : visit(child, childPolicy(policy, v, key)),
+        ]);
+      }
+      result = Object.fromEntries(entries);
+    }
+    active.delete(v);
+    return result;
+  }
+  return visit(value, root);
+}

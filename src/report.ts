@@ -1,3 +1,4 @@
+import { redactRecord } from './redaction.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import type { TestModule } from 'vitest/node';
 import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { fingerprint, serializeError } from './records.js';
-import { redact, type Redaction } from './evidence.js';
+import { type Redaction } from './evidence.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
@@ -36,6 +37,19 @@ function verdict(name?: string): Verdict {
   if (['CircuitFailure', 'AssertionError', 'JestExtendError'].includes(name ?? '')) return 'fail';
   return 'error';
 }
+export function classifyTestOutcome(
+  state: string,
+  errorNames: (string | undefined)[],
+  reportVerdict?: Verdict,
+): Outcome {
+  if (state === 'skipped') return 'skip';
+  if (state === 'passed') return 'pass';
+  const outcomes = errorNames.map(verdict);
+  if (outcomes.includes('error')) return 'error';
+  if (outcomes.includes('fail')) return 'fail';
+  if (outcomes.includes('inconclusive')) return 'inconclusive';
+  return reportVerdict ?? 'error';
+}
 export function collectReport(
   modules: readonly TestModule[],
   unhandled: readonly unknown[],
@@ -49,19 +63,11 @@ export function collectReport(
     for (const test of file.children.allTests()) {
       const state = test.result(),
         report = (test.meta() as { circuit?: TestReport }).circuit;
-      const names = state.errors?.map((e) => verdict(e.name)) ?? [];
-      const status: Outcome =
-        state.state === 'skipped'
-          ? 'skip'
-          : state.state === 'passed'
-            ? 'pass'
-            : names.includes('error')
-              ? 'error'
-              : names.includes('fail')
-                ? 'fail'
-                : names.includes('inconclusive')
-                  ? 'inconclusive'
-                  : (report?.verdict ?? 'error');
+      const status = classifyTestOutcome(
+        state.state,
+        state.errors?.map((e) => e.name) ?? [],
+        report?.verdict,
+      );
       const location = file.moduleId + (test.location ? ':' + test.location.line : '');
       const message = state.errors?.map((e) => e.message).join('\n') ?? '';
       cases.push({
@@ -75,7 +81,7 @@ export function collectReport(
     }
   }
   if (!cases.length) errors.push('No tests discovered.');
-  return redact(
+  return redactRecord(
     {
       version: 1,
       cases,
@@ -270,16 +276,21 @@ function baselinePath(directory: string, name: string) {
 export async function saveBaseline(dir: string, name: string, run: RunReport) {
   const path = baselinePath(dir, name);
   await mkdir(join(dir, 'baselines'), { recursive: true });
-  await writeFile(path, JSON.stringify(baselineData(run), null, 2), { flag: 'wx' });
+  await writeFile(path, JSON.stringify(baselineData(run), null, 2), {
+    flag: 'wx',
+  });
   return path;
 }
 export async function compareBaseline(dir: string, name: string, run: RunReport) {
   const prior = baseline.parse(JSON.parse(await readFile(baselinePath(dir, name), 'utf8'))),
     current = baselineData(run);
-  const ids = new Set([...prior.cases, ...current.cases].map((row) => row.id));
+  const beforeById = new Map(prior.cases.map((row) => [row.id, row]));
+  if (beforeById.size !== prior.cases.length) throw Error('Duplicate case ID in baseline.');
+  const afterById = new Map(current.cases.map((row) => [row.id, row]));
+  const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
   return [...ids].map((id) => {
-    const before = prior.cases.find((r) => r.id === id),
-      after = current.cases.find((r) => r.id === id);
+    const before = beforeById.get(id),
+      after = afterById.get(id);
     return {
       id,
       state: !before

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { redactRecord } from './redaction.js';
 import { manifest } from './package.js';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -46,7 +47,11 @@ async function provenance() {
   const application = existsSync('package.json')
     ? (JSON.parse(await readFile('package.json', 'utf8')).version ?? null)
     : null;
-  return { application, gitCommit, lockHash: lock ? fingerprint(await readFile(lock, 'utf8')) : null };
+  return {
+    application,
+    gitCommit,
+    lockHash: lock ? fingerprint(await readFile(lock, 'utf8')) : null,
+  };
 }
 async function main() {
   if (command === 'init') {
@@ -88,7 +93,7 @@ async function main() {
           if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
             throw Error('Invalid replay verdict.');
           outcomes.push(verdict);
-          console.log(JSON.stringify(redact({ id: record.id, mode: 'replay', verdict, value }, redaction)));
+          console.log(JSON.stringify(redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction)));
         } catch (error) {
           outcomes.push(classify(error));
           console.error(redact(serializeError(error).message, redaction));
@@ -121,7 +126,11 @@ async function main() {
   const config = resolveConfig(project, cli);
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
-  process.env.CIRCUIT_SETTINGS = JSON.stringify({ project, cli, metadata: await provenance() });
+  process.env.CIRCUIT_SETTINGS = JSON.stringify({
+    project,
+    cli,
+    metadata: await provenance(),
+  });
   const { filter, options } = parseCLI(['vitest', ...args]);
   const watch = !!options.watch;
   options.watch = watch;
@@ -134,7 +143,11 @@ async function main() {
     options.isolate = true;
   }
   if (command === 'list') {
-    const ctx = await createVitest('test', { ...options, watch: false, reporters: [] });
+    const ctx = await createVitest('test', {
+      ...options,
+      watch: false,
+      reporters: [],
+    });
     try {
       const { testModules, unhandledErrors } = await ctx.collect(filter);
       const cases = testModules.flatMap((file) =>
@@ -144,13 +157,14 @@ async function main() {
       );
       if (!cases.length || unhandledErrors.length || testModules.some((f) => f.errors().length))
         process.exitCode = 2;
+      const safeCases = cases.map(({ file, name }) => ({
+        file: redact(file, redaction),
+        name: redact(name, redaction),
+      }));
       console.log(
-        redact(
-          config.reporters.includes('json')
-            ? JSON.stringify(cases)
-            : cases.map((c) => c.file + ' > ' + c.name).join('\n'),
-          redaction,
-        ),
+        config.reporters.includes('json')
+          ? JSON.stringify(safeCases)
+          : safeCases.map((c) => c.file + ' > ' + c.name).join('\n'),
       );
     } finally {
       await ctx.close();
@@ -189,7 +203,11 @@ async function main() {
       process.exitCode = code;
     },
   };
-  const ctx = await startVitest('test', filter, { ...options, reporters: [reporter], silent: true });
+  const ctx = await startVitest('test', filter, {
+    ...options,
+    reporters: [reporter],
+    silent: true,
+  });
   if (!watch) {
     process.exitCode = code;
     return;

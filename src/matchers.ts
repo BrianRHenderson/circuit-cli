@@ -1,10 +1,10 @@
+import { redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { Ajv } from 'ajv';
 import { serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
 import {
   evaluate,
-  redact,
   type Redaction,
   type EvaluationFinding,
   type Criterion,
@@ -312,7 +312,7 @@ function wrap(matcher: string, check: Check) {
       scope = assertionScope.getStore();
     function publish(verdict: Verdict, result: MatchResult) {
       const finding = snapshot(
-        redact(
+        redactRecord(
           {
             matcher,
             negated,

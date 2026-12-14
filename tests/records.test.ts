@@ -1,3 +1,7 @@
+import { test as unit } from 'vitest';
+import { z } from 'zod';
+import { redactionPolicy, redactRecord } from '../src/redaction.js';
+import { executionSchema } from '../src/records.js';
 import {
   test,
   expect,
@@ -15,6 +19,8 @@ import {
   replay,
   redact,
   safeEvidence,
+  storeExecution,
+  evaluate,
 } from '../src/index.js';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,14 +66,151 @@ test('rejects evidence that JSON would change, without invoking accessors', asyn
   await expect(runAgent(() => ({ x: undefined }), { input: 1 })).rejects.toMatchObject({
     execution: { status: 'failed', outputAvailable: false },
   });
-  await expect(runAgent(() => 0, null as never)).rejects.toMatchObject({ execution: { status: 'failed' } });
+  await expect(runAgent(() => 0, null as never)).rejects.toMatchObject({
+    execution: { status: 'failed' },
+  });
+});
+
+unit.each([
+  ['Bearer examplePartRemaining', 'examplePart', 'Bearer [REDACTED]'],
+  ['Basic abcdef==', 'cde', 'Basic [REDACTED]'],
+  ['sk-abcdefghijk', 'def', '[REDACTED]'],
+  ['ghp_abcdefghijk', 'abc', '[REDACTED]'],
+  ['AKIA1234567890123456', '5678', '[REDACTED]'],
+  ['token=abcdef; next', 'token=abc', '[REDACTED]; next'],
+])('masks overlapping credential and literal in %s', (value, secret, expected) => {
+  expect(redact(value, { secrets: [secret] })).toBe(expected);
+});
+
+test('merges millions of overlapping literal matches in repetitive evidence', () => {
+  const secrets = Array.from({ length: 10 }, (_, i) => 'a'.repeat(i + 1));
+  expect(redact('x' + 'a'.repeat(1_000_000) + 'y', { secrets })).toBe('x[REDACTED]y');
+});
+
+unit('handles long overlapping literals and partial prefix matches', () => {
+  const secret = 'ab'.repeat(100_000);
+  expect(redact('x' + secret + secret + 'ay', { secrets: [secret] })).toBe('x[REDACTED]ay');
+  expect(redact('abababacaba', { secrets: ['ababaca'] })).toBe('ab[REDACTED]ba');
+});
+
+unit('requires a policy for arbitrary data anywhere in the execution schema', () => {
+  expect(() => redactionPolicy(executionSchema)).not.toThrow();
+  for (const field of [z.unknown(), z.any(), z.record(z.string(), z.number())]) {
+    const extended = executionSchema.extend({ extra: z.array(z.strictObject({ field: field.optional() })) });
+    expect(() => redactionPolicy(extended)).toThrow('Missing redaction policy');
+  }
+});
+
+unit('preserves schema constants while masking identical payload text', async () => {
+  const record = await runAgent(() => 'completed', { input: 'mock' });
+  const safe = safeEvidence(record, { secrets: ['completed', 'mock', 'agent.started'] });
+  expect(safe).toMatchObject({ status: 'completed', mode: 'mock', input: '[REDACTED]', output: '[REDACTED]' });
+  expect(safe.events[0]?.type).toBe('agent.started');
+});
+
+unit('uses the response schema for nested calls and masks dictionaries in reports', async () => {
+  const record = await runAgent(() => 1, {
+    input: null,
+    metadata: { sampling: { hidden: 1 }, toolDefinitions: { hidden: { hidden: true } } },
+  });
+  const options = { secrets: ['hidden', 'calls', 'input', 'name'] };
+  const safe = safeEvidence(record, options);
+  expect(safe.provenance.sampling).toEqual({ '[REDACTED]': 1 });
+  expect(safe.provenance.toolDefinitions).toEqual({ '[REDACTED]': { '[REDACTED]': true } });
+  const call = { name: 'lookup', input: { hidden: { name: 'hidden' } } };
+  const event = { type: 'model.responded', result: { type: 'tool_calls', calls: [call] } };
+  const report = redactRecord({ records: [{ events: [event] }] }, options);
+  expect(report).toEqual({
+    records: [
+      {
+        events: [
+          {
+            type: 'model.responded',
+            result: {
+              type: 'tool_calls',
+              calls: [{ name: 'lookup', input: { '[REDACTED]': { '[REDACTED]': '[REDACTED]' } } }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+});
+
+test('preserves execution fields while masking the same names inside payloads', async () => {
+  const run = await runAgent(() => ({ output: 'name' }), { input: { name: 'hello' } });
+  const safe = safeEvidence(run, { secrets: ['output', 'name', 'events', 'provenance'] });
+  expect(safe.output).toEqual({ '[REDACTED]': '[REDACTED]' });
+  expect(safe.input).toEqual({ '[REDACTED]': 'hello' });
+  expect(safe.events[0]).toMatchObject({ input: safe.input });
+  expect(safe.provenance.redacted).toBe(true);
+});
+
+test('redacts overlapping secrets and dynamic keys in stored and evaluated evidence', async () => {
+  for (const secrets of [
+    ['apple', 'apple pie'],
+    ['apple pie', 'apple'],
+  ]) {
+    expect(redact({ 'apple pie': 'apple pie' }, { secrets })).toEqual({
+      '[REDACTED]': '[REDACTED]',
+    });
+    expect(redact('abcdef', { secrets: ['abc', 'cde'] })).toBe('[REDACTED]f');
+    expect(() => redact({ apple: 1, 'apple pie': 2 }, { secrets })).toThrow('merge object keys');
+    const run = await runAgent(() => ({ nested: { 'apple pie': 'apple pie' } }), { input: null });
+    const dir = await mkdtemp(join(tmpdir(), 'redaction-'));
+    try {
+      const path = join(dir, 'record.json');
+      await saveExecution(run, path, { secrets });
+      expect(await readFile(path, 'utf8')).not.toMatch(/apple| pie/);
+      await evaluate(
+        run,
+        'test',
+        {
+          async evaluate(packet, criterion) {
+            expect(JSON.stringify(packet)).not.toMatch(/apple| pie/);
+            return {
+              criterion: criterion.criterion,
+              verdict: 'pass',
+              explanation: 'ok',
+              evidence: [{ eventId: packet.events[0]!.id }],
+              evaluator: { provider: 'test', model: 'test' },
+            };
+          },
+        },
+        { secrets },
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('rejects unsafe artifact IDs and stores generated IDs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'artifact-id-'));
+  try {
+    const record = await runAgent(() => 1, { input: null });
+    for (const id of ['../escape', '..\\escape', 'CON', 'lpt1', 'bad.name', 'file:stream']) {
+      await expect(storeExecution({ ...record, id }, dir)).rejects.toThrow('Invalid execution ID');
+    }
+    expect(await loadExecution(await storeExecution(record, dir))).toEqual(record);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 const parallel = defineAdapter<string, string>({
   name: 'parallel',
-  capabilities: { tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true },
+  capabilities: {
+    tools: 'complete',
+    models: 'complete',
+    interceptTools: true,
+    interceptModels: true,
+  },
   async execute(input, ctx) {
-    const parent = ctx.observe({ type: 'message', message: { role: 'user', content: input } });
+    const parent = ctx.observe({
+      type: 'message',
+      message: { role: 'user', content: input },
+    });
     await Promise.all([ctx.callTool('slow', { id: 1 }, parent), ctx.callTool('fast', { id: 2 }, parent)]);
     ctx.observe({ type: 'memory.write', name: 'id', result: 1 });
     await ctx.callModel(input);
@@ -78,7 +221,12 @@ async function capture() {
   const env = createEnvironment();
   env.tools.mock('slow', 1).delay(10);
   env.tools.mock('fast', 2);
-  env.model.respondWithText('ok', { tokens: 42, cost: 0.01, source: 'estimate', pricing: 'test schedule' });
+  env.model.respondWithText('ok', {
+    tokens: 42,
+    cost: 0.01,
+    source: 'estimate',
+    pricing: 'test schedule',
+  });
   return runAgent(parallel, { input: 'test', turnId: 'turn-1' }, env);
 }
 test('uses request order unless completion is explicit and keeps related IDs', async () => {

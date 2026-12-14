@@ -6,11 +6,11 @@ Circuit tests TypeScript agents with Vitest. Run a plain function, inspect an im
 
 Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or later.
 
-To try the local package before release:
+To test a local checkout, build a fresh tarball from the source you want to use.
 
-1. Run `pnpm install`, `pnpm build`, and `npm pack` from this release.
+1. Run `pnpm install`, `pnpm build`, and `npm pack` from the repository root.
 
-2. Install the generated tarball in a test project with `npm install --save-dev <path-to-tarball>`. The npm package name is `circuit-cli` and the command is `circuit`.
+2. Install the tarball printed by this run of `npm pack` in a test project with `npm install --save-dev <path-to-tarball>`. The npm package name is `circuit-cli` and the command is `circuit`.
 
 3. Create `tests/hello.circuit.test.ts`:
 
@@ -249,9 +249,11 @@ Use plain JSON data. Circuit rejects cycles, sparse arrays, hidden or accessor p
 
 A void return completes with `outputAvailable: false`. Invalid input leaves a failed record with `inputAvailable: false`. `ExecutionError.execution` includes the serialized cause and all captured events.
 
-The default `on-failure` policy writes redacted records under `.circuit/<run-id>.json` before returning to test code and removes passing artifacts after cleanup. `always` retains them and `never` suppresses files. Machine reports still contain redacted trial evidence.
+The default `on-failure` policy writes redacted records under `.circuit/<run-id>.json` before returning to test code. After cleanup, Circuit removes the files for each passing attempt. `always` retains them and `never` suppresses files. Machine reports still contain redacted trial evidence.
 
-`saveExecution(record, path)` creates a new file exclusively. A `.jsonl` path yields one record per line.
+`saveExecution(record, path, options?)` creates a new file and rejects an existing path. A `.jsonl` path produces a single compact record with a trailing newline. Use `loadExecutions(path)` to read a file containing multiple JSONL records.
+
+`storeExecution(record, directory, options?)` derives the filename from the execution ID and returns the path. IDs must contain only ASCII letters, digits, underscores and hyphens. Windows device names such as `CON`, `NUL` and `COM1` are reserved. For an imported record with a different ID format, use `saveExecution` with an explicit path.
 
 `loadExecution`, `loadExecutions` and `replayExecution` validate and freeze external evidence. Unknown schema versions, corrupt metrics, invalid lifecycle events and dangling references are rejected. Validation checks consistency and cannot establish who created a file.
 
@@ -272,7 +274,26 @@ export default function check(record) {
 }
 ```
 
-The redactor covers common credential keys, bearer tokens, selected provider token formats and credential assignments in messages and stacks. Configure additional `redaction.keys` and literal `redaction.secrets` for application data.
+### Redaction
+
+Circuit masks common credential fields, Basic and Bearer credentials, selected provider token formats and credential assignments in strings. Configure application-specific rules under `redaction` in `circuit.config.ts`.
+
+- `keys` matches whole property names case-insensitively and masks their values.
+- `secrets` matches case-sensitive literal text in strings and user-defined property names. Circuit masks the full span of overlapping matches regardless of their order. If two keys would become identical, redaction throws before writing evidence or calling the evaluator.
+
+For example, a secret of `customer-42` turns `{ "customer-42": "ticket for customer-42" }` into `{ "[REDACTED]": "ticket for [REDACTED]" }`.
+
+Use `safeEvidence` for an execution and `redact` for arbitrary JSON. The execution schema preserves structural names and fixed values such as `model.responded` while allowing nested dictionary keys to be masked. Circuit validates the result and marks changed records with `provenance.redacted`.
+
+```ts
+import { safeEvidence, saveExecution } from 'circuit-cli/evidence';
+
+const options = { keys: ['customerEmail'], secrets: ['customer-42'] };
+const packet = safeEvidence(record, options);
+await saveExecution(packet, 'review.json');
+```
+
+The CLI and Circuit test fixtures apply configured rules. Pass the options explicitly to standalone helpers, including the fourth argument of `evaluate` and `evaluateRequirements`.
 
 Free text, derived secrets, arbitrary application logs and values sent directly by application code can escape these rules. Review evidence before sharing it. Avoid custom keys that collide with structural fields such as `id`.
 
@@ -314,7 +335,7 @@ Use `calibrate(cases, evaluator, repeats)` separately to review agreement, incon
 
 ## Configuration and CLI
 
-`npx circuit init` creates `circuit.config.ts` without replacing an existing file. Configuration is optional.
+`npx circuit init` creates `circuit.config.ts` without replacing an existing file. Configuration is optional. The example below restricts live calls and evaluation. By default, Circuit runs one mock trial at a time and permits explicit live mode and evaluator selection.
 
 ```ts
 import { defineConfig } from 'circuit-cli/config';
@@ -346,6 +367,7 @@ Discovery and reporting settings apply to the CLI as a whole. `isolation: 'proce
 
 ```sh
 npx circuit list -t refund
+npx circuit list -t refund --reporter json
 npx circuit test examples/refunds.circuit.test.ts --watch
 npx circuit test --project support --mode mock --trials 10 --min-pass-rate 0.9
 npx circuit test --timeout 10000 --concurrency 2 --retries 1
@@ -355,11 +377,13 @@ npx circuit test --save-baseline candidate
 npx circuit test --compare candidate
 ```
 
+`list --reporter json` returns an array of `{ file, name }` objects. Circuit redacts each field before serializing the array.
+
 The CLI reports the case location, pass rate, metrics, failed requirements, relevant events, and artifact paths. JSON and JUnit preserve trial outcomes and attempts. JUnit marks inconclusive tests as skipped with `type="inconclusive"` and includes trial details in `system-out`.
 
 The process exits with 2 for infrastructure or execution errors, including empty selection, 1 for assertion failures, 3 for inconclusive outcomes and 0 otherwise, in that precedence order.
 
-Named baselines under `.circuit/baselines` are immutable. Comparisons show added and missing cases, changed fixture fingerprints, sample size, pass rate, median and P95 latency, model calls, cost, critical violations, and configuration and evaluator differences.
+Circuit saves each named baseline once under `<directory>/baselines` (default `.circuit/baselines`). Names accept ASCII letters, digits, underscores and hyphens. Duplicate case IDs in either run cause comparison to fail. Comparisons show added and missing cases, changed fixture fingerprints, sample size, pass rate, median and P95 latency, model calls, cost, critical violations, and configuration and evaluator differences.
 
 Treat these as observations. Different fixtures, settings and sample sizes can change the result.
 
@@ -368,3 +392,9 @@ Treat these as observations. Different fixtures, settings and sample sizes can c
 `pnpm check` typechecks the library, tests and examples, runs the offline suite and builds declarations.
 
 `npm run test:package` packs the project, installs it and TypeScript in a temporary consumer, and exercises the CLI and watch shutdown. The consumer check needs npm registry access. CI runs both checks on Windows and Linux.
+
+### Extending execution evidence
+
+Define new fields in `src/records.ts`. Reuse the annotated payload or dictionary schemas for arbitrary data. Mark a new arbitrary schema with `.meta({ redaction: 'dynamic' })` so the redactor visits its keys and values. Keep fixed structures as strict objects and use literal `type` tags for event and model response variants.
+
+`src/redaction.ts` builds the policy from the execution schema at module load. An unclassified arbitrary field fails policy construction. Add regression cases in `tests/records.test.ts` for nested keys, collisions and the validity of redacted records. The overlap matcher scans each string once per configured literal using a prefix table.

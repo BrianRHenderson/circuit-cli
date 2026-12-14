@@ -110,6 +110,7 @@ test('soft checks', async ({run,soft}) => {
  await soft(()=>expect(record).toCompleteWithin(0));
 });
 test.skip('skipped case',()=>{});
+test('token=dummy "quoted"',()=>{});
 test('trial override', async ({run}) => {
  const record=await run((x:number)=>x,{input:1});expect(record.output).toBe(1);
 });
@@ -128,6 +129,17 @@ test('trial override', async ({run}) => {
   assert.match(invoke(['init']), /Created/);
   assert.match(invoke(['init'], 2), /EEXIST/);
   assert.match(invoke(['list', 'consumer.check.ts', '-t', 'passes']), /installed package passes/);
+  const configPath = join(dir, 'circuit.config.ts');
+  const originalConfig = await readFile(configPath, 'utf8');
+  await writeFile(configPath, "export default { redaction: { secrets: ['name', 'file'] } };");
+  const listArgs = ['list', 'consumer.check.ts', '-t', 'token=dummy'];
+  const listed = JSON.parse(invoke([...listArgs, '--reporter', 'json']));
+  assert.match(listed[0].file, /consumer\.check\.ts$/);
+  assert.match(invoke(listArgs), /consumer\.check\.ts > .*token=\[REDACTED\]/);
+  await writeFile(configPath, originalConfig);
+  assert.equal(listed.length, 1);
+  assert.doesNotMatch(JSON.stringify(listed), /dummy/);
+  assert.match(listed[0].name, /REDACTED/);
   assert.match(invoke(['test', '-t', 'no matching name'], 2), /No tests/);
   assert.match(invoke(['test', 'absent-file'], 2), /No tests/);
   const unknown = invoke(['test', '-t', 'insufficient coverage', '--reporter', 'json'], 3);
@@ -192,5 +204,10 @@ test('trial override', async ({run}) => {
   if (pkg.name !== packageName) throw new Error('Unexpected installed package name.');
   console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');
 } finally {
-  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+  await rm(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 150,
+  });
 }

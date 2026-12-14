@@ -1,8 +1,14 @@
 import { test, expect } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { compareBaseline, exitCode, saveBaseline, type RunReport } from '../src/report.js';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import {
+  classifyTestOutcome,
+  compareBaseline,
+  exitCode,
+  saveBaseline,
+  type RunReport,
+} from '../src/report.js';
 import { runTrials, runAgent, defineAdapter, createEnvironment } from '../src/index.js';
 test('preserves exit precedence including infrastructure and no tests', () => {
   expect(exitCode([])).toBe(2);
@@ -11,6 +17,17 @@ test('preserves exit precedence including infrastructure and no tests', () => {
   expect(exitCode(['inconclusive', 'fail'])).toBe(1);
   expect(exitCode(['fail', 'error'])).toBe(2);
   expect(exitCode(['fail'], true)).toBe(2);
+});
+test.each([
+  ['skipped', ['Error'], undefined, 'skip'],
+  ['passed', ['Error'], undefined, 'pass'],
+  ['failed', ['InconclusiveError', 'AssertionError', 'Error'], undefined, 'error'],
+  ['failed', ['InconclusiveError', 'AssertionError'], undefined, 'fail'],
+  ['failed', ['InconclusiveError'], undefined, 'inconclusive'],
+  ['failed', [], 'fail', 'fail'],
+  ['failed', [], undefined, 'error'],
+] as const)('classifies test state %s and errors %j', (state, names, fallback, expected) => {
+  expect(classifyTestOutcome(state, [...names], fallback)).toBe(expected);
 });
 test('matches immutable cases by ID and distinguishes missing and changed fixtures', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baselines-'));
@@ -24,20 +41,37 @@ test('matches immutable cases by ID and distinguishes missing and changed fixtur
       message: '',
       report: { ...report, fixtureHash: 'a', configHash: 'v1', testId: 'a' },
     };
-    const before: RunReport = { version: 1, errors: [], exitCode: 0, cases: [row, { ...row, id: 'b' }] };
+    const before: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 0,
+      cases: [row, { ...row, id: 'b' }],
+    };
     await saveBaseline(dir, 'v1', before);
     await expect(saveBaseline(dir, 'v1', before)).rejects.toThrow('EEXIST');
     const after: RunReport = {
       ...before,
       cases: [
-        { ...row, report: { ...row.report, fixtureHash: 'b', configHash: 'v2' } },
+        {
+          ...row,
+          report: { ...row.report, fixtureHash: 'b', configHash: 'v2' },
+        },
         { ...row, id: 'c' },
       ],
     };
     const result = await compareBaseline(dir, 'v1', after);
     expect(result.map((c) => c.state)).toEqual(['fixture changed', 'missing', 'added']);
-    expect(result[0]).toMatchObject({ configChanged: true, before: { sample: 3, passRate: 1, critical: 0 } });
+    expect(result.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(result[0]).toMatchObject({
+      configChanged: true,
+      before: { sample: 3, passRate: 1, critical: 0 },
+    });
     await expect(saveBaseline(dir, '../invalid', after)).rejects.toThrow('Invalid');
+    const path = join(dir, 'baselines', 'v1.json');
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    saved.cases.push(saved.cases[0]);
+    await writeFile(path, JSON.stringify(saved));
+    await expect(compareBaseline(dir, 'v1', after)).rejects.toThrow('Duplicate case ID');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -45,7 +79,12 @@ test('matches immutable cases by ID and distinguishes missing and changed fixtur
 test('separates estimated model usage and latency from evaluation costs', async () => {
   const report = await runTrials(
     async (env) => {
-      env.model.respondWithText('ok', { cost: 0.01, source: 'estimate', pricing: 'v1', tokens: 100 });
+      env.model.respondWithText('ok', {
+        cost: 0.01,
+        source: 'estimate',
+        pricing: 'v1',
+        tokens: 100,
+      });
       const agent = defineAdapter<string, string>({
         name: 'usage',
         capabilities: { tools: 'complete', models: 'complete' },

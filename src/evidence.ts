@@ -4,48 +4,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { snapshot, validateExecution, type Execution } from './records.js';
 export * from './evaluation.js';
 
-export interface Redaction {
-  keys?: string[];
-  secrets?: string[];
-}
-const sensitive =
-  /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
-export function redact(value: unknown, options: Redaction = {}): unknown {
-  const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
-  const active = new WeakSet<object>();
-  function visit(v: unknown): unknown {
-    if (typeof v === 'string') {
-      let text = v
-        .replace(/\b(Bearer\s+|Basic\s+)[\w.~+\/-]+=*/gi, '$1[REDACTED]')
-        .replace(/\b(sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g, '[REDACTED]')
-        .replace(
-          /\b((?:password|secret|api[_-]?key|access[_-]?token|token|cookie)\s*[:=]\s*)[^\s,;]+/gi,
-          '$1[REDACTED]',
-        );
-      for (const secret of options.secrets ?? []) if (secret) text = text.replaceAll(secret, '[REDACTED]');
-      return text;
-    }
-    if (!v || typeof v !== 'object') return v;
-    if (active.has(v)) throw Error('Cannot redact circular evidence.');
-    active.add(v);
-    const result = Array.isArray(v)
-      ? v.map(visit)
-      : Object.fromEntries(
-          Object.entries(v).map(([key, child]) => [
-            key,
-            keys.has(key.toLowerCase()) || sensitive.test(key.replace(/[-_]/g, ''))
-              ? '[REDACTED]'
-              : visit(child),
-          ]),
-        );
-    active.delete(v);
-    return result;
-  }
-  return visit(value);
-}
+import { redactExecution, type Redaction } from './redaction.js';
+export { redact, type Redaction } from './redaction.js';
+
 export function safeEvidence(record: Execution, options?: Redaction): Execution {
   const original = validateExecution(record);
-  const safe = redact(original, options) as Execution;
+  const safe = redactExecution(original, options) as Execution;
   return validateExecution({
     ...safe,
     provenance: {
@@ -62,6 +26,8 @@ export async function saveExecution(execution: Execution, path: string, redactio
   });
 }
 export async function storeExecution(record: Execution, dir = '.circuit', options?: Redaction) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(record.id) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(record.id))
+    throw Error('Invalid execution ID for artifact storage.');
   const path = join(dir, record.id + '.json');
   await mkdir(dir, { recursive: true });
   await saveExecution(record, path, options);

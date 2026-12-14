@@ -55,7 +55,11 @@ const text = z.string().trim().min(1),
   amount = z.number().nonnegative(),
   time = z.iso.datetime(),
   nullable = text.nullable();
-const payload = z.unknown().refine((value): boolean => value !== undefined, 'missing payload');
+const payload = z
+  .unknown()
+  .refine((value): boolean => value !== undefined, 'missing payload')
+  .meta({ redaction: 'dynamic' });
+const dictionary = z.record(z.string(), z.unknown()).meta({ redaction: 'dynamic' });
 const coverage = z.enum(['complete', 'partial', 'unavailable']);
 export type Coverage = z.infer<typeof coverage>;
 export const capabilitySchema = z.strictObject({
@@ -106,7 +110,7 @@ export const messageSchema = z.strictObject({
   content: payload,
 });
 export type Message = z.infer<typeof messageSchema>;
-const toolCall = z.strictObject({ name: z.string().trim().min(1), input: z.record(z.string(), z.unknown()) });
+const toolCall = z.strictObject({ name: z.string().trim().min(1), input: dictionary });
 export const responseSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), text: z.string().refine((s) => !!s.trim()) }),
   toolCall.extend({ type: z.literal('tool_call') }),
@@ -161,9 +165,9 @@ export const metadataSchema = z.strictObject({
   promptHash: nullable,
   requestedModel: nullable,
   modelVersion: nullable,
-  sampling: z.record(z.string(), z.number()).nullable(),
+  sampling: z.record(z.string(), z.number()).meta({ redaction: 'dynamic' }).nullable(),
   tools: z.array(text).nullable(),
-  toolDefinitions: z.record(z.string(), z.record(z.string(), z.unknown())).nullable(),
+  toolDefinitions: z.record(z.string(), dictionary).meta({ redaction: 'dynamic' }).nullable(),
   seed: z.union([z.string(), z.int()]).nullable(),
 });
 export type Metadata = z.infer<typeof metadataSchema>;
@@ -183,7 +187,7 @@ export const unknownMetadata: Metadata = {
   seed: null,
 };
 const source = z.enum(['mock', 'live']);
-const executionSchema = z.strictObject({
+export const executionSchema = z.strictObject({
   schemaVersion: z.literal(2),
   id: text,
   testId: text,

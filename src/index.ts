@@ -1,3 +1,4 @@
+import { redactRecord } from './redaction.js';
 import { test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
 import { relative } from 'node:path';
@@ -168,7 +169,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         fixtureHash,
         configHash: fingerprint({ ...config, redaction: { keys: config.redaction.keys ?? [] } }),
       };
-      Object.assign(ctx.task.meta, { circuit: redact(summary, config.redaction) });
+      Object.assign(ctx.task.meta, { circuit: redactRecord(summary, config.redaction) });
       if (report.verdict === 'pass') return;
       const details = report.trials
         .filter((t) => t.verdict !== 'pass')
