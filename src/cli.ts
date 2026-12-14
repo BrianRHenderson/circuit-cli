@@ -2,17 +2,25 @@
 import { redactRecord } from './redaction.js';
 import { manifest } from './package.js';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfigFromFile } from 'vite';
 import { createVitest, parseCLI, startVitest, type Reporter } from 'vitest/node';
 import { resolveConfig, defineConfig, type CircuitConfig, type Config } from './config.js';
-import { loadExecutions, redact, replayExecution, safeEvidence, type Redaction } from './evidence.js';
+import {
+  iterateExecutions,
+  loadExecutions,
+  redact,
+  replayExecution,
+  safeEvidence,
+  type Redaction,
+} from './evidence.js';
 import { fingerprint, serializeError } from './records.js';
 import { collectReport, compareBaseline, exitCode, junit, saveBaseline, terminal } from './report.js';
 import { classify } from './trials.js';
+import type { Verdict } from './matchers.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -67,7 +75,7 @@ async function main() {
   }
   if (command === '--help' || command === 'help') {
     console.log(
-      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] | list | inspect file | replay file --check module.mjs',
+      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] | list | inspect file | replay file|directory --check module.mjs [--reporter json]',
     );
     return;
   }
@@ -75,15 +83,93 @@ async function main() {
   redaction = project.redaction ?? {};
   if (command === 'inspect' || command === 'replay') {
     const check = take('--check'),
+      reporter = command === 'replay' ? take('--reporter') : undefined,
       file = args.shift();
     if (!file || args.length) throw Error('Specify an execution artifact.');
-    const records = await loadExecutions(file);
+    if (reporter && reporter !== 'json') throw Error('Replay supports only --reporter json.');
     const callback =
       command === 'replay' && check ? (await import(pathToFileURL(resolve(check)).href)).default : undefined;
     if (command === 'replay' && typeof callback !== 'function')
       throw Error('Replay needs --check module.mjs exporting a default assertion or evaluator function.');
-    const outcomes = [];
-    for (const raw of records) {
+    const info = await lstat(file);
+    if (command === 'replay' && info.isSymbolicLink() && (await stat(file)).isDirectory())
+      throw Error('Replay does not follow symbolic links to directories.');
+    if (command === 'replay' && info.isDirectory()) {
+      const results: {
+        source: string;
+        line: number | null;
+        verdict: Verdict;
+        id?: string;
+        mode?: string;
+        value?: unknown;
+        error?: string;
+      }[] = [];
+      for await (const row of iterateExecutions(file)) {
+        const source = String(redact(row.source, redaction));
+        if ('error' in row) {
+          results.push({
+            source,
+            line: row.line,
+            verdict: 'error',
+            error: row.error,
+          });
+          continue;
+        }
+        let id: string | undefined;
+        try {
+          const record = safeEvidence(row.record, redaction);
+          id = record.id;
+          const value = await callback(replayExecution(record));
+          const verdict = value === false ? 'fail' : (value?.verdict ?? 'pass');
+          if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
+            throw Error('Invalid replay verdict.');
+          // Redact and ensure callback values can be serialized before retaining this row.
+          const result = redactRecord(
+            { source, line: row.line, id, mode: 'replay', verdict, value },
+            redaction,
+          ) as (typeof results)[number];
+          result.verdict = verdict;
+          JSON.stringify(result);
+          results.push(result);
+        } catch (error) {
+          results.push({
+            source,
+            line: row.line,
+            ...(id !== undefined ? { id } : {}),
+            verdict: classify(error),
+            error: String(redact(serializeError(error).message, redaction)),
+          });
+        }
+      }
+      const code = exitCode(results.map((r) => r.verdict));
+      if (reporter === 'json') {
+        const counts = { pass: 0, fail: 0, inconclusive: 0, error: 0 };
+        for (const result of results) counts[result.verdict]++;
+        console.log(JSON.stringify({ results, counts, exitCode: code }));
+      } else {
+        for (const result of results) console.log(JSON.stringify(result));
+      }
+      process.exitCode = code;
+      return;
+    }
+    const records = await loadExecutions(file);
+    const outcomes: Verdict[] = [];
+    const fileResults: {
+      source: string;
+      line: number;
+      id: string;
+      mode: string;
+      verdict: Verdict;
+      value?: unknown;
+      error?: string;
+    }[] = [];
+    const lines =
+      reporter && file.endsWith('.jsonl')
+        ? (await readFile(file, 'utf8'))
+            .split(/\r?\n/)
+            .flatMap((line, index) => (line.trim() ? [index + 1] : []))
+        : [1];
+    for (const [index, raw] of records.entries()) {
       const record = safeEvidence(raw, redaction);
       if (command === 'inspect') console.log(JSON.stringify(record, null, 2));
       else {
@@ -92,15 +178,46 @@ async function main() {
           const verdict = value === false ? 'fail' : (value?.verdict ?? 'pass');
           if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
             throw Error('Invalid replay verdict.');
+          const result = redactRecord(
+            { id: record.id, mode: 'replay', verdict, value },
+            redaction,
+          ) as (typeof fileResults)[number];
+          result.verdict = verdict;
+          const serialized = JSON.stringify(result);
           outcomes.push(verdict);
-          console.log(JSON.stringify(redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction)));
+          if (reporter)
+            fileResults.push({
+              ...result,
+              source: String(redact(file, redaction)),
+              line: lines[index]!,
+            });
+          else console.log(serialized);
         } catch (error) {
-          outcomes.push(classify(error));
-          console.error(redact(serializeError(error).message, redaction));
+          const verdict = classify(error);
+          outcomes.push(verdict);
+          const message = String(redact(serializeError(error).message, redaction));
+          if (reporter)
+            fileResults.push({
+              source: String(redact(file, redaction)),
+              line: lines[index]!,
+              id: record.id,
+              mode: 'replay',
+              verdict,
+              error: message,
+            });
+          else console.error(message);
         }
       }
     }
-    if (command === 'replay') process.exitCode = exitCode(outcomes);
+    if (command === 'replay') {
+      const code = exitCode(outcomes);
+      if (reporter) {
+        const counts = { pass: 0, fail: 0, inconclusive: 0, error: 0 };
+        for (const result of fileResults) counts[result.verdict]++;
+        console.log(JSON.stringify({ results: fileResults, counts, exitCode: code }));
+      }
+      process.exitCode = code;
+    }
     return;
   }
   if (command !== 'test' && command !== 'list')
