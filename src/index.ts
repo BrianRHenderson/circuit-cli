@@ -1,4 +1,5 @@
 import { redactRecord } from './redaction.js';
+import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
 import { relative } from 'node:path';
@@ -43,10 +44,17 @@ export interface TestReport extends TrialReport {
   testId: string;
   fixtureHash: string | null;
   configHash: string;
+  datasetSelection?: DatasetSelectionManifest;
 }
 export interface CircuitTest {
   (name: string, callback: Callback, timeout?: number): void;
   (name: string, options: CircuitTestOptions, callback: Callback): void;
+  each<T>(
+    rows: DatasetSelection<T>,
+  ): (
+    name: string,
+    callback: (row: DatasetCase<T>, ctx: CircuitFixtures & TestContext) => MaybePromise<void>,
+  ) => void;
   each<T>(
     rows: readonly T[],
   ): (name: string, callback: (row: T, ctx: CircuitFixtures & TestContext) => MaybePromise<void>) => void;
@@ -73,7 +81,7 @@ function stableId(ctx: TestContext, caseId?: string) {
   ]);
 }
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
-  function prepare(options: CircuitTestOptions) {
+  function prepare(options: CircuitTestOptions, datasetSelection?: DatasetSelectionManifest) {
     const { caseId, fixture, metadata, evaluator, setup, ...local } = options;
     const { project, cli, metadata: projectMeta } = settings();
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
@@ -168,6 +176,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         testId,
         fixtureHash,
         configHash: fingerprint({ ...config, redaction: { keys: config.redaction.keys ?? [] } }),
+        ...(datasetSelection ? { datasetSelection } : {}),
       };
       Object.assign(ctx.task.meta, { circuit: redactRecord(summary, config.redaction) });
       if (report.verdict === 'pass') return;
@@ -192,7 +201,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     );
     return register(name, { timeout }, async (ctx) => execute(ctx, fn));
   };
-  function each<T>(rows: readonly T[]) {
+  function each<T>(input: readonly T[] | DatasetSelection<T>) {
+    const selection = Array.isArray(input) ? undefined : (input as DatasetSelection<T>);
+    const rows = (selection ? selection.rows : input) as readonly T[];
     return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>) => {
       const { timeout } = prepare({});
       return register.for(rows)(name, { timeout }, async (row, ctx) => {
@@ -200,7 +211,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
             ? name + ' ' + row.id
             : undefined;
-        return prepare({ fixture: row, caseId }).execute(ctx, (context) => fn(row, context));
+        return prepare({ fixture: row, caseId }, selection?.manifest).execute(ctx, (context) =>
+          fn(row, context),
+        );
       });
     };
   }
