@@ -11,7 +11,15 @@ import { createVitest, parseCLI, startVitest, type Reporter } from 'vitest/node'
 import { resolveConfig, defineConfig, type CircuitConfig, type Config } from './config.js';
 import { loadExecutions, redact, replayExecution, safeEvidence, type Redaction } from './evidence.js';
 import { fingerprint, serializeError } from './records.js';
-import { collectReport, compareBaseline, exitCode, junit, saveBaseline, terminal } from './report.js';
+import {
+  applyBaselineChecks,
+  collectReport,
+  compareBaseline,
+  exitCode,
+  junit,
+  saveBaseline,
+  terminal,
+} from './report.js';
 import { classify } from './trials.js';
 
 const args = process.argv.slice(2),
@@ -93,7 +101,9 @@ async function main() {
           if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
             throw Error('Invalid replay verdict.');
           outcomes.push(verdict);
-          console.log(JSON.stringify(redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction)));
+          console.log(
+            JSON.stringify(redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction)),
+          );
         } catch (error) {
           outcomes.push(classify(error));
           console.error(redact(serializeError(error).message, redaction));
@@ -124,6 +134,8 @@ async function main() {
     save = take('--save-baseline'),
     compare = take('--compare');
   const config = resolveConfig(project, cli);
+  if (command === 'test' && config.baselineChecks && !compare)
+    throw Error('baselineChecks requires --compare.');
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
   process.env.CIRCUIT_SETTINGS = JSON.stringify({
@@ -184,15 +196,16 @@ async function main() {
         report.exitCode = 2;
       }
       if (reason === 'interrupted') report.exitCode = 2;
-      const comparison = compare ? await compareBaseline(config.directory, compare, report) : undefined;
+      const comparison = compare
+        ? await compareBaseline(config.directory, compare, report, config.baselineChecks)
+        : undefined;
+      if (comparison) applyBaselineChecks(report, comparison);
       if (save && report.exitCode !== 2) await saveBaseline(config.directory, save, report);
       for (const format of config.reporters) {
         if (format === 'terminal') {
           console.log(terminal(report));
-          if (comparison) console.log('Baseline observations\n' + JSON.stringify(comparison, null, 2));
         } else {
-          const content =
-            format === 'json' ? JSON.stringify({ ...report, comparison }, null, 2) : junit(report);
+          const content = format === 'json' ? JSON.stringify(report, null, 2) : junit(report);
           if (target) {
             await mkdir(dirname(target), { recursive: true });
             await writeFile(target, content);
