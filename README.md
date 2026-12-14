@@ -225,6 +225,23 @@ Use `budget` for one execution and `testBudget` across its test's trials and ret
 
 A provider can report cost only after a request. The first overrun fails and subsequent requests are blocked. A cost cap also blocks further calls when spend is unknown or still pending. Circuit cannot police spending outside the adapter.
 
+For a limit shared across test workers, configure `runBudget` in `circuit.config.ts` and run through the Circuit CLI:
+
+```ts
+export default defineConfig({
+  runBudget: {
+    modelCalls: 100,
+    cost: 2,
+    agent: { modelCalls: 80 },
+    evaluator: { modelCalls: 20 },
+  },
+});
+```
+
+The coordinator allows at most 100 total controlled model dispatches, including retries and evaluator calls. The category limits are ceilings, not reserved shares. The terminal and JSON reports include exact billionth-unit spending, pending reservations and blocked operations. A blocked evaluation is inconclusive.
+
+Cost enforcement defaults to `hard`: an adapter must declare `maxModelCallCost` as a guaranteed per-call maximum, even when it is zero. Calls without a guarantee are blocked before dispatch. `aiAgent` and `openAIEvaluator` accept this option; custom evaluators must set `budgetAware: true` and dispatch each model request with the supplied `context.modelCall`. A reported callback cost is treated as confirmed unless marked `source: 'estimate'`; hard mode retains the reservation for estimated or unknown costs. Set `enforcement: 'soft'` to accept unknown costs or overruns; the report records missing costs and overruns, and new calls stop once accounted spending reaches the cap. Model-call limits remain strict in either mode. Run-wide limits apply to controlled requests and cannot police calls made outside these boundaries. `test.extend` and `test.for` are unavailable when a run budget is enabled; use Circuit tests instead. A lost worker session halts later admissions after the coordinator detects the loss. Since providers run in workers, a connection can be lost between the final session check and invocation; that already-reserved call may still start.
+
 The execution timeout is in milliseconds. Signal-aware code should stop when aborted. Uncooperative code may continue in the worker.
 
 For hard termination, `processAgent<Input, Output>(modulePath, exportName)` runs a separately importable JavaScript function in a child and kills that child on cancellation. The default export is used unless named. Neither workers nor processes sandbox network traffic or roll back external mutations.

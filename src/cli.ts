@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { redactRecord } from './redaction.js';
+import { startBudgetCoordinator } from './run-budget-ipc.js';
 import { manifest } from './package.js';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -93,7 +94,9 @@ async function main() {
           if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
             throw Error('Invalid replay verdict.');
           outcomes.push(verdict);
-          console.log(JSON.stringify(redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction)));
+          console.log(
+            JSON.stringify(redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction)),
+          );
         } catch (error) {
           outcomes.push(classify(error));
           console.error(redact(serializeError(error).message, redaction));
@@ -126,7 +129,13 @@ async function main() {
   const config = resolveConfig(project, cli);
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
+  const hasBudget = [config.runBudget, config.runBudget.agent, config.runBudget.evaluator].some(
+    (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
+  );
+  const coordinator =
+    command === 'test' && hasBudget ? await startBudgetCoordinator(config.runBudget) : undefined;
   process.env.CIRCUIT_SETTINGS = JSON.stringify({
+    runBudgetEndpoint: coordinator?.endpoint,
     project,
     cli,
     metadata: await provenance(),
@@ -173,8 +182,12 @@ async function main() {
   }
   let code = 2;
   const reporter: Reporter = {
+    onTestRunStart() {
+      coordinator?.reset();
+    },
     async onTestRunEnd(modules, errors, reason) {
       const report = collectReport(modules, errors, redaction);
+      if (coordinator) report.runBudget = coordinator.snapshot();
       if (
         options.testNamePattern &&
         report.cases.every((c) => c.verdict === 'skip') &&
@@ -209,6 +222,7 @@ async function main() {
     silent: true,
   });
   if (!watch) {
+    await coordinator?.close();
     process.exitCode = code;
     return;
   }
@@ -217,6 +231,7 @@ async function main() {
     if (closing) return;
     closing = true;
     await ctx.close();
+    await coordinator?.close();
     process.exitCode = code;
     process.stdin.pause();
   };

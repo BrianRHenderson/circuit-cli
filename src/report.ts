@@ -19,6 +19,7 @@ export interface CaseReport {
 }
 export interface RunReport {
   version: 1;
+  runBudget?: ReturnType<import('./run-budget.js').RunBudgetLedger['snapshot']>;
   cases: CaseReport[];
   errors: string[];
   exitCode: number;
@@ -96,6 +97,7 @@ export function collectReport(
 }
 export function terminal(run: RunReport) {
   const lines = run.errors.map((message) => 'ERROR ' + message);
+  if (run.runBudget) lines.push('Run budget ' + JSON.stringify(run.runBudget));
   for (const c of run.cases) {
     const report = c.report;
     lines.push(c.verdict.toUpperCase() + ' ' + c.name + ' (' + c.location + ')');
@@ -218,6 +220,7 @@ export function junit(run: RunReport) {
     run.cases.filter((c) => ['skip', 'inconclusive'].includes(c.verdict)).length +
     '">' +
     cases.join('') +
+    (run.runBudget ? '<system-out>' + xml(JSON.stringify(run.runBudget)) + '</system-out>' : '') +
     '</testsuite>'
   );
 }
