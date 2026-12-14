@@ -1,0 +1,123 @@
+export type BudgetCategory = 'agent' | 'evaluator';
+export interface RunBudgetLimit {
+  cost?: number;
+  modelCalls?: number;
+}
+export interface RunBudgetConfig extends RunBudgetLimit {
+  enforcement?: 'hard' | 'soft';
+  agent?: RunBudgetLimit;
+  evaluator?: RunBudgetLimit;
+}
+
+/** Convert the decimal representation, including exponents, without floating-point scaling. */
+export function costUnits(value: number, rounding: 'down' | 'up'): bigint {
+  if (!Number.isFinite(value) || value < 0) throw Error('Invalid cost');
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value));
+  if (!match) throw Error('Invalid cost');
+  const digits = BigInt(match[1]! + (match[2] ?? ''));
+  const shift = 9 + Number(match[3] ?? 0) - (match[2]?.length ?? 0);
+  if (shift >= 0) return digits * 10n ** BigInt(shift);
+  const divisor = 10n ** BigInt(-shift);
+  return digits / divisor + (rounding === 'up' && digits % divisor !== 0n ? 1n : 0n);
+}
+
+type Scope = { calls: number; spent: bigint; pending: bigint; missing: number };
+type Reservation = { category: BudgetCategory; maximum: bigint; guaranteed: boolean; dispatched: boolean; settled: boolean };
+const fresh = (): Scope => ({ calls: 0, spent: 0n, pending: 0n, missing: 0 });
+
+/** Synchronous methods serialize all admissions when this ledger is owned by one coordinator. */
+export class RunBudgetLedger {
+  private scopes: Record<'overall' | BudgetCategory, Scope> = {
+    overall: fresh(), agent: fresh(), evaluator: fresh(),
+  };
+  private reservations = new Map<string, Reservation>();
+  private blocked: Array<{ id: string; reason: string }> = [];
+  private halted?: string;
+  constructor(readonly config: RunBudgetConfig) {
+    if (config.enforcement !== undefined && !['hard', 'soft'].includes(config.enforcement))
+      throw Error('Invalid enforcement');
+    for (const limit of [config, config.agent, config.evaluator]) {
+      if (!limit) continue;
+      if (limit.cost !== undefined) costUnits(limit.cost, 'down');
+      if (limit.modelCalls !== undefined && (!Number.isSafeInteger(limit.modelCalls) || limit.modelCalls < 0))
+        throw Error('Invalid model call budget');
+    }
+  }
+  private limits(category: BudgetCategory): Array<[Scope, RunBudgetLimit]> {
+    return [[this.scopes.overall, this.config], [this.scopes[category], this.config[category] ?? {}]];
+  }
+  reserve(id: string, category: BudgetCategory, maximum?: number) {
+    if (!id || !['agent', 'evaluator'].includes(category)) throw Error('Invalid reservation');
+    if (this.reservations.has(id)) throw Error('Duplicate reservation');
+    const reject = (reason: string): never => { this.blocked.push({ id, reason }); throw Error(reason); };
+    if (this.halted) return reject(this.halted);
+    const hard = (this.config.enforcement ?? 'hard') === 'hard';
+    const applicable = this.limits(category);
+    if (hard && applicable.some(([, limit]) => limit.cost !== undefined) && maximum === undefined)
+      return reject('A guaranteed per-call maximum is required for a hard cost budget');
+    const units = maximum === undefined ? 0n : costUnits(maximum, 'up');
+    for (const [scope, limit] of applicable) {
+      if (limit.modelCalls !== undefined && scope.calls >= limit.modelCalls)
+        return reject('Model call budget exhausted');
+      if (limit.cost !== undefined) {
+        const cap = costUnits(limit.cost, 'down');
+        if (hard ? scope.spent + scope.pending + units > cap : scope.spent >= cap)
+          return reject('Cost budget exhausted');
+      }
+    }
+    for (const [scope] of applicable) { scope.calls++; if (hard) scope.pending += units; }
+    this.reservations.set(id, { category, maximum: hard ? units : 0n, guaranteed: hard && maximum !== undefined, dispatched: false, settled: false });
+  }
+  dispatch(id: string) {
+    const reservation = this.get(id);
+    if (reservation.settled || reservation.dispatched) throw Error('Reservation is not dispatchable');
+    reservation.dispatched = true;
+  }
+  /** Only a confirmed pre-dispatch cancellation can release a call. */
+  cancel(id: string) {
+    const reservation = this.get(id);
+    if (reservation.dispatched || reservation.settled) throw Error('Reservation cannot be cancelled');
+    for (const [scope] of this.limits(reservation.category)) {
+      scope.calls--; scope.pending -= reservation.maximum;
+    }
+    reservation.settled = true;
+  }
+  /** Unknown dispatched outcomes keep their hard reservation indefinitely. */
+  settle(id: string, cost?: number) {
+    const reservation = this.get(id);
+    if (!reservation.dispatched) throw Error('Reservation was not dispatched');
+    if (reservation.settled) return;
+    reservation.settled = true;
+    const charge = cost === undefined ? undefined : costUnits(cost, 'up');
+    const hard = (this.config.enforcement ?? 'hard') === 'hard';
+    if (reservation.guaranteed && charge !== undefined && charge > reservation.maximum) this.halted = 'Hard cost guarantee violated';
+    for (const [scope] of this.limits(reservation.category)) {
+      if (charge === undefined) {
+        scope.missing++;
+        // Keep the maximum pending after an uncertain dispatch.
+      } else {
+        scope.pending -= reservation.maximum;
+        scope.spent += charge;
+      }
+    }
+    if (this.halted) throw Error(this.halted);
+  }
+  private get(id: string) {
+    const reservation = this.reservations.get(id);
+    if (!reservation) throw Error('Unknown reservation');
+    return reservation;
+  }
+  snapshot() {
+    const scope = (name: 'overall' | BudgetCategory, limit: RunBudgetLimit) => {
+      const s = this.scopes[name];
+      const cap = limit.cost === undefined ? undefined : costUnits(limit.cost, 'down');
+      return { calls: s.calls, modelCallsLimit: limit.modelCalls ?? null,
+        spentUnits: String(s.spent), pendingUnits: String(s.pending), costLimitUnits: cap === undefined ? null : String(cap),
+        missingCosts: s.missing, overrunUnits: String(cap !== undefined && s.spent > cap ? s.spent - cap : 0n) };
+    };
+    return { enforcement: this.config.enforcement ?? 'hard', overall: scope('overall', this.config),
+      agent: scope('agent', this.config.agent ?? {}), evaluator: scope('evaluator', this.config.evaluator ?? {}),
+      blocked: [...this.blocked], halted: this.halted ?? null };
+  }
+}
+
