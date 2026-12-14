@@ -2,6 +2,10 @@ import { test, expect } from 'vitest';
 import {
   evaluate,
   calibrate,
+  createCalibrationReport,
+  serializeCalibrationReport,
+  parseCalibrationReport,
+  compareCalibrationReports,
   evaluateRequirements,
   openAIEvaluator,
   runAgent,
@@ -103,4 +107,220 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
     evaluator: { version: 'judge-version' },
   });
   expect(record.metrics.tokens).toBeNull();
+});
+
+test('exports repeat diagnostics, redacted identities and evaluator metadata without evidence', async () => {
+  const record = await runAgent(() => 'private output', {
+    input: 'private input',
+  });
+  const scripts: Record<string, ('pass' | 'fail' | 'inconclusive' | 'error')[]> = {
+    first: ['pass', 'fail', 'inconclusive', 'error'],
+    second: ['fail', 'fail', 'error', 'fail'],
+  };
+  const evaluator: Evaluator = {
+    async evaluate(packet, criterion) {
+      const outcome = scripts[criterion.criterion]!.shift()!;
+      if (outcome === 'error') throw Error('private exception');
+      return {
+        criterion: criterion.criterion,
+        verdict: outcome,
+        explanation: 'private explanation',
+        evidence: outcome === 'inconclusive' ? [] : [{ eventId: packet.events.at(-1)!.id }],
+        evaluator: { provider: 'local', model: 'model', version: 'revision' },
+      };
+    },
+  };
+  const cases = [
+    {
+      id: 'case-secret',
+      record,
+      requirement: { criterion: 'first', critical: true },
+      expected: 'fail' as const,
+    },
+    {
+      id: 'case-secret',
+      record,
+      requirement: { criterion: 'second' },
+      expected: 'pass' as const,
+    },
+  ];
+  const report = await createCalibrationReport(cases, evaluator, 'v1', 4, {
+    secrets: ['secret'],
+  });
+  expect(report.rows[0]).toMatchObject({
+    caseId: 'case-[REDACTED]',
+    counts: {
+      pass: 1,
+      fail: 1,
+      inconclusive: 1,
+      errors: 1,
+      disagreements: 2,
+      inconsistentVerdicts: 1,
+      criticalFalsePasses: 1,
+    },
+    criticalFalsePassIndices: [0],
+  });
+  expect(report.rows[0]!.evaluatorMetadata).toHaveLength(3);
+  expect(report.rows[0]!.evaluatorMetadata[0]).toMatchObject({
+    version: 'revision',
+  });
+  expect(report.rows[1]!.counts).toMatchObject({
+    errors: 1,
+    disagreements: 3,
+    inconsistentVerdicts: 0,
+    criticalFalsePasses: 0,
+  });
+  const json = serializeCalibrationReport(report);
+  expect(json).not.toMatch(/private|case-secret/);
+  expect(parseCalibrationReport(json)).toEqual(report);
+  await expect(createCalibrationReport([cases[0]!, cases[0]!], evaluator, 'v1')).rejects.toThrow(/Duplicate/);
+  await expect(createCalibrationReport([{ ...cases[0]!, id: undefined }], evaluator, 'v1')).rejects.toThrow();
+});
+
+test('compares reordered reports, recording changes, membership, criteria and repeat counts', async () => {
+  const record = await runAgent(() => '30 days', { input: null });
+  const base = [
+    {
+      id: 'a',
+      record,
+      requirement: { criterion: 'policy', critical: true },
+      expected: 'fail' as const,
+    },
+    {
+      id: 'a',
+      record,
+      requirement: { criterion: 'other' },
+      expected: 'pass' as const,
+    },
+  ];
+  const left = await createCalibrationReport(base, judge, 'v1', 2);
+  const changed = [
+    {
+      ...record,
+      startedAt: new Date(Date.parse(record.startedAt) - 1000).toISOString(),
+    },
+    {
+      ...record,
+      id: 'another-run',
+      events: record.events.map((event) => ({
+        ...event,
+        runId: 'another-run',
+      })),
+    },
+    {
+      ...record,
+      input: 'different',
+      events: record.events.map((event) =>
+        event.type === 'agent.started' ? { ...event, input: 'different' } : event,
+      ),
+    },
+  ];
+  for (const altered of changed) {
+    const right = await createCalibrationReport(
+      base.map((item) => ({ ...item, record: altered })),
+      judge,
+      'v2',
+      2,
+    );
+    right.rows.reverse();
+    const comparison = compareCalibrationReports(left, right);
+    expect(comparison.recordingWarnings).toHaveLength(2);
+    expect(comparison.recordingWarnings).toContainEqual({
+      caseId: 'a',
+      criterion: 'policy',
+    });
+    expect(comparison.paired).toHaveLength(2);
+    expect(comparison.overallDelta).toMatchObject({
+      pass: 0,
+      criticalFalsePasses: 0,
+    });
+    const fewer = await createCalibrationReport(
+      base.map((item) => ({ ...item, record: altered })),
+      judge,
+      'v2',
+      1,
+    );
+    expect(compareCalibrationReports(left, fewer)).toMatchObject({
+      overallDelta: null,
+      unequalRepeats: expect.arrayContaining([{ caseId: 'a', criterion: 'policy' }]),
+      recordingWarnings: expect.any(Array),
+    });
+  }
+  const changedRequirement = await createCalibrationReport(
+    [
+      {
+        ...base[0]!,
+        requirement: { ...base[0]!.requirement, required: ['extra'] },
+        expected: 'pass',
+      },
+    ],
+    judge,
+    'v2',
+  );
+  const difference = compareCalibrationReports(left, changedRequirement);
+  expect(difference).toMatchObject({
+    removed: [{ caseId: 'a', criterion: 'other' }],
+    changedCriteria: [{ caseId: 'a', criterion: 'policy' }],
+    changedExpectations: [{ caseId: 'a', criterion: 'policy' }],
+    overallDelta: null,
+  });
+  const renamed = await createCalibrationReport(
+    [{ ...base[0]!, requirement: { criterion: 'new' } }],
+    judge,
+    'v2',
+  );
+  expect(compareCalibrationReports(left, renamed)).toMatchObject({
+    added: [{ caseId: 'a', criterion: 'new' }],
+    overallDelta: null,
+  });
+  for (const invalid of [
+    { ...left, schemaVersion: 2 },
+    { ...left, evaluatorVersion: '' },
+    { ...left, evaluatorVersion: undefined },
+    { ...left, rows: [left.rows[0], left.rows[0]] },
+    {
+      ...left,
+      rows: [{ ...left.rows[0], counts: { ...left.rows[0]!.counts, pass: 999 } }],
+    },
+    { ...left, rows: [{ ...left.rows[0], results: ['bad'] }] },
+  ])
+    expect(() => compareCalibrationReports(invalid, left)).toThrow();
+  expect(() => parseCalibrationReport('{invalid')).toThrow();
+});
+
+test('identifies a new critical false pass in the paired comparison', async () => {
+  const record = await runAgent(() => '30 days', { input: null });
+  const cases = [
+    {
+      id: 'refund-1',
+      record,
+      requirement: { criterion: 'policy', critical: true },
+      expected: 'fail' as const,
+    },
+  ];
+  const fail: Evaluator = {
+    async evaluate(packet, criterion) {
+      return {
+        criterion: criterion.criterion,
+        verdict: 'fail',
+        explanation: 'Checked',
+        evidence: [{ eventId: packet.events.at(-1)!.id }],
+        evaluator: { provider: 'local', model: 'v1' },
+      };
+    },
+  };
+  const left = await createCalibrationReport(cases, fail, 'v1', 1);
+  const right = await createCalibrationReport(cases, judge, 'v2', 1);
+  expect(compareCalibrationReports(left, right)).toMatchObject({
+    paired: [
+      {
+        caseId: 'refund-1',
+        criterion: 'policy',
+        delta: { criticalFalsePasses: 1 },
+        leftCriticalFalsePassIndices: [],
+        rightCriticalFalsePassIndices: [0],
+      },
+    ],
+    overallDelta: { criticalFalsePasses: 1 },
+  });
 });

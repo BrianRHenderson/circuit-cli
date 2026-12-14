@@ -65,3 +65,5 @@ export function replayExecution(record: Execution): Execution {
 export async function replay<T>(record: Execution, check: (record: Execution) => T | Promise<T>) {
   return check(replayExecution(record));
 }
+
+export * from './calibration.js';
