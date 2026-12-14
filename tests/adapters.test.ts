@@ -202,3 +202,149 @@ test.skipIf(!process.env.CIRCUIT_LIVE_MODEL)(
   },
   30000,
 );
+
+import { checkAdapterConformance, type ConformanceFixtures } from '../src/testing.js';
+
+type ScenarioInput = 'cancel' | 'block' | 'parallel' | 'usage';
+function conformanceFixtures(
+  broken?: 'cancel' | 'block' | 'parallel' | 'usage',
+): ConformanceFixtures<ScenarioInput, string> {
+  const capabilities = {
+    tools: 'complete',
+    models: 'complete',
+    usage: 'complete',
+    cancellation: true,
+    interceptTools: true,
+  } as const;
+  const createAdapter = () =>
+    defineAdapter<ScenarioInput, string>({
+      name: 'local',
+      capabilities,
+      async execute(input, ctx) {
+        if (input === 'block') {
+          if (broken === 'block') sideEffects++;
+          await ctx.callTool('blocked', {});
+        }
+        if (input === 'parallel') {
+          await Promise.all([
+            ctx.callTool('parallel', 1),
+            ctx.callTool('parallel', broken === 'parallel' ? 1 : 2),
+          ]);
+        }
+        if (input === 'usage') {
+          if (broken === 'usage') return 'no model';
+          await ctx.callModel('fixture');
+        }
+        if (input === 'cancel') {
+          started();
+          await new Promise<void>((resolve) => {
+            release = resolve;
+            if (broken !== 'cancel')
+              ctx.signal.addEventListener(
+                'abort',
+                () => {
+                  cleaned();
+                  resolve();
+                },
+                { once: true },
+              );
+          });
+        }
+        return 'ok';
+      },
+    });
+  let sideEffects = 0,
+    started = () => {},
+    cleaned = () => {},
+    release = () => {};
+  return {
+    createAdapter,
+    timeout: 100,
+    cancellation: () => ({
+      adapter: createAdapter(),
+      input: 'cancel',
+      started: new Promise<void>((resolve) => {
+        started = resolve;
+      }),
+      cleaned: new Promise<void>((resolve) => {
+        cleaned = resolve;
+      }),
+      cleanup: () => release(),
+    }),
+    blockedTool: () => ({
+      adapter: createAdapter(),
+      input: 'block',
+      toolName: 'blocked',
+      sideEffects: () => sideEffects,
+    }),
+    parallelTools: () => ({
+      adapter: createAdapter(),
+      input: 'parallel',
+      toolName: 'parallel',
+      first: 1,
+      second: 2,
+    }),
+    modelUsage: () => ({ adapter: createAdapter(), input: 'usage' }),
+  };
+}
+test('reusable conformance helper passes local probes and reports unsupported features', async () => {
+  const results = await checkAdapterConformance(conformanceFixtures());
+  expect(results.filter((r) => r.status === 'fail')).toEqual([]);
+  expect(results.filter((r) => r.status === 'pass').map((r) => r.scenario)).toEqual([
+    'cancellation',
+    'blockedTool',
+    'parallelTools',
+    'modelUsage',
+  ]);
+  expect(results).toContainEqual(expect.objectContaining({ scenario: 'live', status: 'unsupported' }));
+});
+test.each([
+  ['cancel', 'cancellation'],
+  ['block', 'blockedTool'],
+  ['parallel', 'parallelTools'],
+  ['usage', 'modelUsage'],
+] as const)('conformance detects broken %s behavior', async (broken, scenario) => {
+  const results = await checkAdapterConformance(conformanceFixtures(broken));
+  expect(results).toContainEqual(expect.objectContaining({ scenario, status: 'fail' }));
+});
+test('conformance rejects missing claimed fixtures and redacts thrown values', async () => {
+  const fixtures = conformanceFixtures();
+  delete fixtures.blockedTool;
+  fixtures.modelUsage = () => {
+    throw Error('private fixture secret');
+  };
+  const results = await checkAdapterConformance(fixtures);
+  expect(results).toContainEqual(
+    expect.objectContaining({
+      scenario: 'blockedTool',
+      status: 'fail',
+      diagnostic: expect.stringContaining('fixture'),
+    }),
+  );
+  expect(results).toContainEqual(expect.objectContaining({ scenario: 'modelUsage', status: 'fail' }));
+  expect(JSON.stringify(results)).not.toContain('private fixture secret');
+});
+test('validation rejects reused operation IDs in parallel recordings', async () => {
+  const env = createEnvironment();
+  env.tools.mock('parallel', true);
+  const record = await runAgent(
+    defineAdapter({
+      name: 'parallel',
+      capabilities: { tools: 'complete', models: 'unavailable' },
+      async execute(_input: null, ctx) {
+        await Promise.all([ctx.callTool('parallel', 1), ctx.callTool('parallel', 2)]);
+      },
+    }),
+    { input: null },
+    env,
+  );
+  const altered = structuredClone(record);
+  const requests = altered.events.filter((event) => event.type === 'tool.requested');
+  const first = requests[0]!.operationId,
+    second = requests[1]!.operationId;
+  for (const event of altered.events) {
+    if ('operationId' in event && event.operationId === second)
+      (event as { operationId: string }).operationId = first;
+  }
+  expect(() => validateExecution(altered)).toThrow('duplicate operation');
+});

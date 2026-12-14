@@ -79,8 +79,11 @@ try {
   await writeFile(
     join(dir, 'consumer.check.ts'),
     `import { test, expect, defineAdapter } from '${packageName}';
+import { checkAdapterConformance } from '${packageName}/testing';
 const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
 test('installed package passes', async ({ run, conversation }) => {
+  const checks = await checkAdapterConformance({ createAdapter: () => adapter });
+  expect(checks.every(check => check.status === 'unsupported')).toBe(true);
   const sync = await run((value: string) => value.length, { input: 'ok' });
   const asyncResult = await run(async (value: number) => ({ value }), { input: 2 });
   const adapted = await run(adapter, { input: 3 });
