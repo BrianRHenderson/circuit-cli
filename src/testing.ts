@@ -260,8 +260,10 @@ export async function checkAdapterConformance<I, O>(
     const declared = caps[name] === true || caps[name] === 'complete' || caps[name] === 'partial';
     add(
       name,
-      'unsupported',
-      declared ? 'This declared capability is not tested by this helper.' : 'Capability is not declared.',
+      declared ? 'fail' : 'unsupported',
+      declared
+        ? 'Declared capability cannot be verified by this offline helper; separate verification is required.'
+        : 'Capability is not declared.',
     );
   }
   if (caps.tools === 'partial' || caps.models === 'partial' || caps.usage === 'partial')

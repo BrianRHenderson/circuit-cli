@@ -348,3 +348,24 @@ test('validation rejects reused operation IDs in parallel recordings', async () 
   }
   expect(() => validateExecution(altered)).toThrow('duplicate operation');
 });
+test('unverified declarations fail closed while undeclared capabilities remain unsupported', async () => {
+  let calls = 0;
+  const createAdapter = () => defineAdapter({
+    name: 'declared',
+    capabilities: {
+      tools: 'unavailable', models: 'unavailable', memory: 'complete', messages: 'partial',
+      conversation: true, streaming: true, interceptModels: true, live: true,
+    },
+    execute(_input: null) { calls++; return 'done'; },
+  });
+  const results = await checkAdapterConformance({ createAdapter });
+  for (const scenario of ['memory', 'messages', 'conversation', 'streaming', 'interceptModels', 'live']) {
+    expect(results).toContainEqual(expect.objectContaining({
+      scenario, status: 'fail', diagnostic: expect.stringContaining('cannot be verified'),
+    }));
+  }
+  for (const scenario of ['cancellation', 'blockedTool', 'parallelTools', 'modelUsage']) {
+    expect(results).toContainEqual(expect.objectContaining({ scenario, status: 'unsupported' }));
+  }
+  expect(calls).toBe(0);
+});
