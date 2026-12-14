@@ -274,6 +274,14 @@ export default function check(record) {
 }
 ```
 
+Compare two single-execution artifacts offline:
+
+```sh
+npx circuit diff .circuit/before.json .circuit/after.json
+```
+
+The command prints JSON with a `verdict` and `findings`. Equivalent traces return `pass` (exit 0); a confirmed change returns `fail` (exit 1), for example a finding at `operations.layer1.model.usage.tokens`. Incomplete or redacted evidence can produce `inconclusive` (exit 3); invalid artifacts return exit 2. A confirmed change takes precedence over uncertainty. IDs, timestamps and the completion order of overlapping independent calls are ignored. Repeated calls that cannot be paired unambiguously and non-operation observations are reported as unknown. Configure project redaction as for other artifact commands.
+
 ### Redaction
 
 Circuit masks common credential fields, Basic and Bearer credentials, selected provider token formats and credential assignments in strings. Configure application-specific rules under `redaction` in `circuit.config.ts`.
