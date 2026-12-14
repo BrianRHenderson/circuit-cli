@@ -379,6 +379,17 @@ npx circuit test --compare candidate
 
 `list --reporter json` returns an array of `{ file, name }` objects. Circuit redacts each field before serializing the array.
 
+To rerun failures from a previous JSON report, keep the current project settings and filters and run:
+
+```sh
+npx circuit test --reporter json --outputFile reports/first.json
+npx circuit test --rerun reports/first.json --trials 3 --reporter json
+```
+
+The second command runs each selected failing case under the current three-trial setting. Add `--include-errors` or `--include-inconclusive` to include those verdicts. The JSON output includes selected IDs and warnings under `rerun`; diagnostics also go to stderr. Current file, project, and name filters still apply, and excluded IDs are reported separately.
+
+A missing or ambiguous case or a changed fixture aborts the rerun before tests execute. Cases without fixture hashes run with an unverifiable-fixture warning. Reports can also contain Vitest fallback IDs, for example when a test failed before Circuit could record its identity. These are rejected by default; use `--allow-fallback-ids` to match their exact current Vitest task IDs with a warning, since those IDs can change when test order changes. Reruns do not support watch mode, and report contents never restore configuration or credentials.
+
 The CLI reports the case location, pass rate, metrics, failed requirements, relevant events, and artifact paths. JSON and JUnit preserve trial outcomes and attempts. JUnit marks inconclusive tests as skipped with `type="inconclusive"` and includes trial details in `system-out`.
 
 The process exits with 2 for infrastructure or execution errors, including empty selection, 1 for assertion failures, 3 for inconclusive outcomes and 0 otherwise, in that precedence order.
