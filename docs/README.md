@@ -3,7 +3,7 @@
 Source for the Circuit documentation site, built with [VitePress](https://vitepress.dev).
 
 ```sh
-cd documentation
+cd docs
 pnpm install
 pnpm dev       # local server with hot reload
 pnpm build     # static site in .vitepress/dist

@@ -101,7 +101,7 @@ export default defineConfig({
       { icon: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },
     ],
     editLink: {
-      pattern: `${repo}/edit/main/documentation/:path`,
+      pattern: `${repo}/edit/main/docs/:path`,
       text: 'Edit this page on GitHub',
     },
     footer: {

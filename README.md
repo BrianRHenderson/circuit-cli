@@ -91,7 +91,7 @@ Circuit sees only what goes through the adapter context. Direct SDK calls, netwo
 - `pnpm check` typechecks the library, tests and examples, runs the offline suite and builds the declarations.
 - `npm run test:package` packs the project, installs it in a temporary consumer and exercises the CLI. It needs npm registry access. CI runs both checks on Windows and Linux.
 - To try a local checkout in another project, run `pnpm build && npm pack` and install the printed tarball.
-- The documentation site is in [`documentation/`](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/). Run `pnpm install && pnpm dev` there to preview it.
+- The documentation site is in [`docs/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/docs). Run `pnpm install && pnpm dev` there to preview it.
 
 When you add fields to execution evidence in `src/records.ts`, mark any new arbitrary-data schema with `.meta({ redaction: 'dynamic' })` so the redactor visits it. `src/redaction.ts` builds its policy from the schema at load time and fails on an unclassified arbitrary field. Add regression cases to `tests/records.test.ts`.
 
