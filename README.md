@@ -2,6 +2,8 @@
 
 Circuit tests TypeScript agents with Vitest. Run a plain function, inspect an immutable trace, assert which tools ran, and repeat a case with fresh fixtures. The default path runs offline without a provider key.
 
+Full usage guides live in [`documentation/`](documentation/), a VitePress site. Run `pnpm install && pnpm dev` there to browse it locally.
+
 ## First test
 
 Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or later.
@@ -219,6 +221,27 @@ Only `InfrastructureError` triggers configured retries. Every attempt remains in
 
 The denominator is the planned count, including missing trials. Errors or missing trials produce an error. A threshold that cannot be met produces a failure. Remaining uncertainty produces an inconclusive result.
 
+Reports include two-sided 95% Wilson intervals for recorded success (`passed / planned`) and for success among conclusive trials (`passed / (passed + failed)`). Each interval includes its method, confidence, success count, denominator and unrounded bounds in JSON. Terminal output rounds bounds to one decimal place. The intervals are descriptive and do not change the verdict or threshold checks.
+
+For example, five passes and five failures give a conclusive interval of approximately 23.7% to 76.3%:
+
+```ts
+import assert from 'node:assert/strict';
+import { runTrials } from 'circuit-cli';
+
+const result = await runTrials(
+  (_env, trial) => {
+    assert.ok(trial <= 5);
+  },
+  { trials: 10, minPassRate: 0.5 },
+);
+console.log(result.conclusiveSuccessInterval);
+// { method: 'wilson', confidence: 0.95, successes: 5, total: 10,
+//   lower: ~0.237, upper: ~0.763 }
+```
+
+Missing, errored and inconclusive trials count in the planned denominator but have no binary outcome, so they are excluded from the conclusive interval. If none are conclusive, that interval is `null` (unavailable), even when recorded success is zero. The recorded interval describes recorded passes per scheduled trial; it cannot establish the underlying success of missing or non-binary outcomes. Both intervals assume independent, similarly distributed binary observations. Correlated trials or selective missing outcomes can make the bounds misleading.
+
 Median and nearest-rank P95 use recorded execution latencies. Unknown usage makes the corresponding total unknown. Reports split evaluator and agent costs.
 
 Use `budget` for one execution and `testBudget` across its test's trials and retries. `steps`, `modelCalls`, and `cost` gate controlled requests before dispatch.
@@ -289,6 +312,14 @@ npx circuit replay .circuit/run-id.json --check checks/policy.mjs
 
 The check module runs in Node and receives a frozen record with `mode: 'replay'` and its original source. The original artifact stays unchanged. A check can throw an assertion, return a boolean, or return a structured evaluator verdict.
 
+Replay all JSON and JSONL artifacts in a directory, including nested directories:
+
+```sh
+npx circuit replay .circuit --check checks/policy.mjs --reporter json
+```
+
+The JSON envelope contains `results` with relative `source`, physical `line`, verdict, and available ID or error, plus verdict `counts` and `exitCode`. For example, three passing records and one malformed line produce counts `{ "pass": 3, "fail": 0, "inconclusive": 0, "error": 1 }` and exit code 2. Valid records are still checked when another row is malformed. Files are processed in sorted relative-path order; symbolic links and non-JSON files are skipped. An empty directory is an error. File replay keeps its existing output unless `--reporter json` is explicitly requested.
+
 Circuit does not start the agent or its dependencies during replay. Only use trusted check modules.
 
 ```js
@@ -298,6 +329,14 @@ export default function check(record) {
   assert.equal(record.outputAvailable, true);
 }
 ```
+
+Compare two single-execution artifacts offline:
+
+```sh
+npx circuit diff .circuit/before.json .circuit/after.json
+```
+
+The command prints JSON with a `verdict` and `findings`. Equivalent traces return `pass` (exit 0); a confirmed change returns `fail` (exit 1), for example a finding at `operations.layer1.model.usage.tokens`. Incomplete or redacted evidence can produce `inconclusive` (exit 3); invalid artifacts return exit 2. A confirmed change takes precedence over uncertainty. IDs, timestamps and the completion order of overlapping independent calls are ignored. Repeated calls that cannot be paired unambiguously and non-operation observations are reported as unknown. Configure project redaction as for other artifact commands.
 
 ### Redaction
 
@@ -404,11 +443,43 @@ npx circuit test --compare candidate
 
 `list --reporter json` returns an array of `{ file, name }` objects. Circuit redacts each field before serializing the array.
 
+To rerun failures from a previous JSON report, keep the current project settings and filters and run:
+
+```sh
+npx circuit test --reporter json --outputFile reports/first.json
+npx circuit test --rerun reports/first.json --trials 3 --reporter json
+```
+
+The second command runs each selected failing case under the current three-trial setting. Add `--include-errors` or `--include-inconclusive` to include those verdicts. The JSON output includes selected IDs and warnings under `rerun`; diagnostics also go to stderr. Current file, project, and name filters still apply, and excluded IDs are reported separately.
+
+A missing or ambiguous case or a changed fixture aborts the rerun before tests execute. Cases without fixture hashes run with an unverifiable-fixture warning. Reports can also contain Vitest fallback IDs, for example when a test failed before Circuit could record its identity. These are rejected by default; use `--allow-fallback-ids` to match their exact current Vitest task IDs with a warning, since those IDs can change when test order changes. Reruns do not support watch mode, and report contents never restore configuration or credentials.
+
 The CLI reports the case location, pass rate, metrics, failed requirements, relevant events, and artifact paths. JSON and JUnit preserve trial outcomes and attempts. JUnit marks inconclusive tests as skipped with `type="inconclusive"` and includes trial details in `system-out`.
 
 The process exits with 2 for infrastructure or execution errors, including empty selection, 1 for assertion failures, 3 for inconclusive outcomes and 0 otherwise, in that precedence order.
 
 Circuit saves each named baseline once under `<directory>/baselines` (default `.circuit/baselines`). Names accept ASCII letters, digits, underscores and hyphens. Duplicate case IDs in either run cause comparison to fail. Comparisons show added and missing cases, changed fixture fingerprints, sample size, pass rate, median and P95 latency, model calls, cost, critical violations, and configuration and evaluator differences.
+
+To enforce baseline checks in CI, first run `npx circuit test --save-baseline main` with checks disabled, then configure them in `circuit.config.ts`:
+
+```ts
+import { defineConfig } from 'circuit-cli/config';
+
+export default defineConfig({
+  baselineChecks: {
+    minSamples: 5,
+    maxPassRateDrop: 0.02,     // absolute fraction (two percentage points)
+    maxMedianIncreaseMs: 50,
+    maxP95IncreaseMs: 100,
+    maxCostIncrease: 0.10,     // total execution cost, including retries; excludes evaluator cost
+    maxModelCallsIncrease: 2,  // total across trials and retries
+    maxCriticalIncrease: 0,
+  },
+});
+```
+
+Run `npx circuit test --compare main --reporter terminal,json`. Rules apply to each stable case ID. A change equal to its tolerance passes (exit 0); a larger regression fails (exit 1). An incomparable check produces exit 3 unless another check fails. Infrastructure errors take precedence and produce exit 2. Checks require `--compare`; comparisons without this configuration remain observational. Totals require equal planned trial counts. Both runs must have at least `minSamples` completed trials, matching known fixtures, and complete data for the metric. For example, a missing fixture fingerprint or an older v1 baseline has insufficient evidence and yields an inconclusive check; save a fresh baseline with explicit `fixture` or `test.each` rows. Agent/configuration changes produce a warning and comparisons continue. An evaluator change makes pass-rate and critical-violation checks inconclusive while independent latency and execution-cost checks continue.
+
 
 Treat these as observations. Different fixtures, settings and sample sizes can change the result.
 

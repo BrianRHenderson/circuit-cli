@@ -1,0 +1,20 @@
+name: Docs
+on:
+  push:
+    paths: ['documentation/**', '.github/workflows/docs.yml']
+  pull_request:
+    paths: ['documentation/**', '.github/workflows/docs.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: documentation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
