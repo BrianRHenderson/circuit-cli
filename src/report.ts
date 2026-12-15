@@ -205,6 +205,9 @@ function xml(v: string) {
     .replaceAll('"', '&quot;');
 }
 export function junit(run: RunReport) {
+  const decisions = (run.comparison ?? []).flatMap((comparison) =>
+    (comparison.rules ?? []).map((rule) => ({ id: comparison.id, rule })),
+  );
   const cases = run.cases.map((c) => {
     const element =
       c.verdict === 'error'
@@ -232,6 +235,19 @@ export function junit(run: RunReport) {
     );
   });
   cases.push(
+    ...decisions.map(({ id, rule }) => {
+      const details = xml(JSON.stringify(rule));
+      const body = rule.status === 'fail'
+        ? '<failure type="baseline">' + details + '</failure>'
+        : rule.status === 'inconclusive'
+          ? '<skipped type="inconclusive">' + details + '</skipped>'
+          : '';
+      return '<testcase name="' + xml(id + ' - ' + rule.rule) +
+        '" classname="Baseline comparison" status="' + rule.status + '">' +
+        body + '<system-out>' + details + '</system-out></testcase>';
+    }),
+  );
+  cases.push(
     ...run.errors.map((e) => '<testcase name="infrastructure"><error>' + xml(e) + '</error></testcase>'),
   );
   return (
@@ -240,9 +256,11 @@ export function junit(run: RunReport) {
     '" errors="' +
     (run.errors.length + run.cases.filter((c) => c.verdict === 'error').length) +
     '" failures="' +
-    run.cases.filter((c) => c.verdict === 'fail').length +
+    (run.cases.filter((c) => c.verdict === 'fail').length +
+      decisions.filter(({ rule }) => rule.status === 'fail').length) +
     '" skipped="' +
-    run.cases.filter((c) => ['skip', 'inconclusive'].includes(c.verdict)).length +
+    (run.cases.filter((c) => ['skip', 'inconclusive'].includes(c.verdict)).length +
+      decisions.filter(({ rule }) => rule.status === 'inconclusive').length) +
     '">' +
     cases.join('') +
     '</testsuite>'

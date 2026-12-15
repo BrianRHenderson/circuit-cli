@@ -5,6 +5,7 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import {
   applyBaselineChecks,
   baselineData,
+  junit,
   terminal,
   classifyTestOutcome,
   compareBaseline,
@@ -126,6 +127,28 @@ test('validates baseline rules and positive sample requirements', () => {
     ).toThrow();
   expect(() => defineConfig({ baselineChecks: { minSamples: 0, maxCostIncrease: 0 } })).toThrow();
   expect(() => defineConfig({ baselineChecks: { minSamples: 1 } })).toThrow();
+});
+
+test('includes baseline decisions and their counts in JUnit reports', () => {
+  const decision = { rule: 'maxCostIncrease', baseline: 1, observed: 2, threshold: 0, units: 'cost' };
+  const report: RunReport = {
+    version: 1, errors: [], exitCode: 1,
+    cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
+    comparison: [{
+      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
+      rules: [
+        { ...decision, status: 'fail' },
+        { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
+        { ...decision, rule: 'maxMedianIncreaseMs', status: 'pass' },
+      ],
+    }],
+  };
+  const output = junit(report);
+  expect(output).toContain('tests="4" errors="0" failures="1" skipped="1"');
+  expect(output).toContain('name="a&lt;&amp; - maxCostIncrease"');
+  expect(output).toContain('<failure type="baseline">');
+  expect(output).toContain('<skipped type="inconclusive">');
+  expect(output).toContain('metric_unavailable');
 });
 
 test('enforces per-case thresholds and preserves exit precedence and format agreement', async () => {
