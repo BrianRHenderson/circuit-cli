@@ -76,6 +76,27 @@ Each requirement is evaluated independently, with its own frozen, [redacted](/gu
 Calling it sends the redacted record and the requirement to OpenAI, and incurs API costs. Evaluator costs are reported separately from agent costs.
 :::
 
+`baseURL` points it at any OpenAI-compatible server instead, such as a gateway or a local model server. The key is optional when `baseURL` is set, and `provider` sets the name recorded with each finding.
+
+## A local judge with Ollama
+
+`ollamaEvaluator` runs the judge on a local [Ollama](https://ollama.com) model, so `toSatisfy` works offline with no key:
+
+```ts
+import { ollamaEvaluator } from 'circuit-cli/evidence';
+
+const judge = ollamaEvaluator({ model: 'qwen3.5:9b' });
+
+test('answers politely', { evaluator: judge }, async ({ run }) => {
+  const record = await run(agent, { input: 'Where is my order?' });
+  await expect(record).toSatisfy('The reply is polite and names the order status');
+});
+```
+
+It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Small models are weaker judges: [calibrate](#calibration) one against reference cases before you trust it.
+
+If you already have a judge function, wrap it as a [custom evaluator](#custom-evaluators) instead.
+
 ## Custom evaluators
 
 An evaluator is any object with an `evaluate(evidence, criterion)` method:

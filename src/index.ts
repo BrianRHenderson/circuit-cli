@@ -43,8 +43,15 @@ export type CircuitTestOptions = CircuitConfig & {
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
 };
 type Callback = (ctx: CircuitFixtures & TestContext) => MaybePromise<void>;
+/** A setting the test or its suite chose that a CLI flag replaced for this run. */
+export interface CliOverride {
+  setting: string;
+  test: unknown;
+  cli: unknown;
+}
 export interface TestReport extends TrialReport {
   testId: string;
+  cliOverrides?: CliOverride[];
   fixtureHash: string | null;
   configHash: string;
   datasetSelection?: DatasetSelectionManifest;
@@ -77,6 +84,12 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
+    const cliOverrides: CliOverride[] = [];
+    for (const setting of ['trials', 'minPassRate', 'concurrency', 'retries', 'timeout', 'mode'] as const) {
+      const chosen = local[setting] ?? suite[setting];
+      if (chosen !== undefined && cli?.[setting] !== undefined && cli[setting] !== chosen)
+        cliOverrides.push({ setting, test: chosen, cli: cli[setting] });
+    }
     if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
@@ -203,6 +216,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         const summary: TestReport = {
           ...report,
           testId,
+          ...(cliOverrides.length ? { cliOverrides } : {}),
           fixtureHash,
           configHash: fingerprint({
             ...config,

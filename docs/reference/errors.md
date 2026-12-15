@@ -17,9 +17,12 @@ try {
   if (error instanceof ExecutionError) {
     error.execution.status; // 'failed' | 'cancelled' | 'timed_out'
     error.execution.events; // everything captured before the failure
+    error.origin; // 'agent' | 'harness'
   }
 }
 ```
+
+`origin` is `'agent'` when the agent's own code threw, timed out or exhausted a `budget` or `testBudget`. It's `'harness'` when the run around the agent failed: invalid run options, cancellation from outside the execution, or a [run budget](/guide/budgets#run-budgets) refusing a call.
 
 ### `InconclusiveError`
 
@@ -27,7 +30,7 @@ Thrown by a matcher when the evidence can't decide. A trial that throws it is **
 
 ### `InfrastructureError`
 
-Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down. It's the only error that triggers [retries](/guide/trials#retries). Without retries, it makes the test an **error**.
+Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down, a model provider is unreachable. Throw it from the test or from inside the agent, such as a live model provider. It's the only error that triggers [retries](/guide/trials#retries). Without retries, it makes the test an **error**.
 
 ```ts
 throw new InfrastructureError('fixture database unavailable');
@@ -42,11 +45,13 @@ What the agent receives when it calls a tool blocked with `tools.forbid`. The tr
 | Thrown | Trial verdict |
 | --- | --- |
 | Vitest assertion failure, `AssertionError` | `fail` |
+| `ExecutionError` with `origin: 'agent'`: the agent threw, timed out or exhausted its budget | `fail` |
 | `InconclusiveError` | `inconclusive` |
-| Anything else, including `InfrastructureError` and `ExecutionError` | `error` |
+| `ExecutionError` caused by an `InfrastructureError`, or with `origin: 'harness'` | `error` |
+| Anything else, including `InfrastructureError` | `error` |
 
 ::: tip Expected failures
-If a test *expects* the agent to fail, catch the `ExecutionError` and assert on `error.execution`. Otherwise the uncaught error marks the trial as an error, not a failure.
+If a test *expects* the agent to fail, catch the `ExecutionError` and assert on `error.execution`. Otherwise the uncaught error fails the trial.
 :::
 
 ## Common messages

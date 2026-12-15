@@ -155,6 +155,8 @@ try {
 }
 ```
 
+Left uncaught, it fails the trial when the agent itself threw, timed out or ran out of budget, and errors it when the harness broke (an `InfrastructureError`, or cancellation from outside). See [How errors map to verdicts](/reference/errors#how-errors-map-to-verdicts).
+
 ## Running outside Vitest
 
 The main `circuit-cli` entry registers Vitest matchers and should only be imported in test files. For scripts and other runners, use `circuit-cli/core`:

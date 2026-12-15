@@ -46,6 +46,52 @@ model.connect(async (input, signal) => {
 
 For estimated costs, use `source: 'estimate'` and set `pricing` to a description of the price you used. Keep every amount in a run in the same currency.
 
+## Single-call units
+
+Not every model call lives in an agent loop. For code that sends one prompt and parses the reply, with no tools, `defineModelCall` builds the adapter:
+
+```ts
+import { defineModelCall } from 'circuit-cli';
+
+const format = defineModelCall({
+  name: 'format',
+  prompt: (input: { bullet: string }) => buildFormatPrompt(input),
+  call: (prompt, signal) => ollama.generate(prompt, { signal }), // live mode only
+  parse: (text) => formatSchema.parse(JSON.parse(text)), // both modes
+});
+
+test('format: no numbers added', { mode: 'live', trials: 10, minPassRate: 0.9 }, async ({ run }) => {
+  const record = await run(format, { input: { bullet: 'Led the migration' } });
+  expect(record.output.text).not.toMatch(/\d/);
+});
+```
+
+In mock mode, script the reply with `model.respondWithText(…)`. `call` may return the text alone or `{ text, usage }`. Put the app's own output validation in `parse`: if it throws, the trial fails and counts against the pass rate.
+
+## Running against one local model
+
+`concurrency` limits trials within one test, but Vitest still runs test files in parallel workers. With a single local GPU or a rate-limited provider, those workers queue for the same model, and latency, P95 and baseline checks measure the queue instead of the agent. Run files one at a time:
+
+```ts [circuit.config.ts]
+export default defineConfig({ fileConcurrency: 1 });
+```
+
+or with `circuit test --file-concurrency 1`.
+
+## Loading `.env`
+
+Live tests usually need provider settings such as a model name or API key. Load them from a dotenv file with `--env-file`:
+
+```json [package.json]
+{
+  "scripts": {
+    "test:agents": "circuit test --env-file .env"
+  }
+}
+```
+
+Variables already in the environment win. Add any secret values to [`redaction.secrets`](/guide/redaction) so they never reach saved records.
+
 ## Locking live mode off
 
 In CI or shared environments, forbid live calls entirely:
@@ -59,6 +105,7 @@ export default defineConfig({ allowLive: false });
 ## Recommendations
 
 - Put live tests in their own files or Vitest [project](https://vitest.dev/guide/projects) and run them on a schedule, not on every push.
+- Set `fileConcurrency: 1` when every test calls the same local model.
 - Always set a `testBudget.cost`.
 - Keep `tools.forbid` on anything destructive, even in live mode.
 - Read keys from environment variables and add them to [`redaction.secrets`](/guide/redaction).

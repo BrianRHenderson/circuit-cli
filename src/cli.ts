@@ -2,7 +2,7 @@
 import { redactRecord } from './redaction.js';
 import { startBudgetCoordinator } from './run-budget-ipc.js';
 import { manifest } from './package.js';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
@@ -52,6 +52,63 @@ function flag(name: string) {
   args.splice(i, 1);
   return true;
 }
+const usage = `Usage: circuit <command> [options]
+
+Commands:
+  init                       Create circuit.config.ts
+  test [files] [options]     Run Circuit tests (the default command)
+  list [files]               List tests without running them
+  inspect <file>             Print a saved execution, with redaction applied
+  replay <file|dir> --check <module.mjs> [--reporter json]
+                             Re-check saved executions without calling the agent
+  diff <left> <right>        Compare two saved executions
+
+Run circuit test --help for test options.`;
+const testUsage = `Usage: circuit test [files] [options]
+
+Circuit options:
+  --mode mock|live           Run mode for every test
+  --trials <n>               Trials per test (overrides test options)
+  --min-pass-rate <0-1>      Pass rate a test needs
+  --concurrency <n>          Trials of one test running at once
+  --file-concurrency <n>     Test files running at once (use 1 for one local model)
+  --timeout <ms>             Per-execution timeout
+  --retries <n>              Extra attempts for infrastructure errors
+  --reporter <list>          terminal, json, junit (comma-separated)
+  --outputFile <path>        Write the machine reporter to a file
+  --save-baseline <name>     Save results as a baseline
+  --compare <name>           Compare with a saved baseline
+  --rerun <report.json>      Rerun failed cases from a JSON report
+    --include-errors, --include-inconclusive, --allow-fallback-ids
+  --env-file <path>          Load environment variables before the run
+  --circuit-config <path>    Config file (default circuit.config.ts)
+
+Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
+and --no-file-parallelism. Run npx vitest --help to list them.`;
+/** Loads a dotenv file into process.env before config and test files are evaluated. */
+function loadEnvFile() {
+  const file = take('--env-file');
+  if (file === undefined) return;
+  if (!existsSync(file)) throw Error('Missing ' + file);
+  process.loadEnvFile(file);
+}
+/** Warns when the project's own Vitest is a different major than the one Circuit runs. */
+function warnOnVitestMismatch() {
+  try {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+    const theirs = pkg.devDependencies?.vitest ?? pkg.dependencies?.vitest;
+    const ours = manifest.dependencies?.vitest;
+    const major = (range?: string) => range?.match(/\d+/)?.[0];
+    if (theirs && ours && major(theirs) !== major(ours))
+      console.warn(
+        'Note: this project uses vitest ' +
+          theirs +
+          ' and Circuit runs vitest ' +
+          ours +
+          '. Keep *.circuit.test.ts out of your own Vitest run with --exclude. See https://brianrhenderson.github.io/circuit-cli/guide/quickstart#next-to-an-existing-vitest-suite',
+      );
+  } catch {}
+}
 async function configFile() {
   const file = take('--circuit-config') ?? 'circuit.config.ts';
   if (!existsSync(file)) {
@@ -90,14 +147,18 @@ async function main() {
       { flag: 'wx' },
     );
     console.log('Created circuit.config.ts');
+    warnOnVitestMismatch();
     return;
   }
-  if (command === '--help' || command === 'help') {
-    console.log(
-      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] [--save-baseline name] [--compare name] [--rerun report.json] | list | inspect file | replay file|directory --check module.mjs [--reporter json] | diff left right',
-    );
+  if (command === '--help' || command === '-h' || command === 'help') {
+    console.log(args[0] === 'test' ? testUsage : usage);
     return;
   }
+  if ((command === 'test' || command === 'list') && (args.includes('--help') || args.includes('-h'))) {
+    console.log(testUsage);
+    return;
+  }
+  loadEnvFile();
   const project = await configFile();
   redaction = project.redaction ?? {};
   if (command === 'diff') {
@@ -265,6 +326,7 @@ async function main() {
     ['timeout', '--timeout'],
     ['retries', '--retries'],
     ['concurrency', '--concurrency'],
+    ['fileConcurrency', '--file-concurrency'],
   ] as const) {
     const value = take(flag);
     if (value !== undefined) cli[key] = Number(value);
@@ -297,6 +359,10 @@ async function main() {
   options.includeTaskLocation = true;
   if (config.include.length) options.include = config.include;
   if (config.exclude.length) options.exclude = config.exclude;
+  if (config.fileConcurrency !== undefined) {
+    options.maxWorkers = config.fileConcurrency;
+    if (config.fileConcurrency === 1) options.fileParallelism = false;
+  }
   if (config.isolation === 'process') {
     options.pool = 'forks';
     options.isolate = true;

@@ -44,7 +44,8 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `trials` | `number` | `1` | Trials per test. Positive integer. |
 | `minPassRate` | `number` | `1` | Required pass rate, `0` to `1` |
-| `concurrency` | `number` | `1` | Trials run at once |
+| `concurrency` | `number` | `1` | Trials of one test run at once |
+| `fileConcurrency` | `number` | Vitest's default | Test files run at once, across Vitest workers. Set `1` when tests share one local model or a rate-limited provider. Run-wide: set it in the config file or with `--file-concurrency`. |
 | `retries` | `number` | `0` | Retries per trial for `InfrastructureError` |
 
 ### Budgets
@@ -89,7 +90,9 @@ Three kinds of setting merge instead of overriding:
 | `allowLive`, `evaluation` | Once `false`, stays `false` |
 | `redaction` | `keys` and `secrets` **accumulate** |
 
-Discovery and reporting settings (`include`, `exclude`, `isolation`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` can only be set there: setting it in `suiteTest` or test options is an error.
+CLI flags win even over a value a test sets itself, so `--trials 10` also runs a test that pins `trials: 1` ten times. The terminal report flags each such test (`CLI trials 10 replaced the test's 1`), and the JSON report lists them under `cliOverrides`.
+
+Discovery and reporting settings (`include`, `exclude`, `isolation`, `fileConcurrency`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` can only be set there: setting it in `suiteTest` or test options is an error.
 
 ## Per-suite and per-test options
 

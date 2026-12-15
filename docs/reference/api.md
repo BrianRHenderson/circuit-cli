@@ -115,13 +115,27 @@ See [Adapters](/guide/running-agents#adapters).
 
 Wraps a plain function as an adapter with no tool or model coverage. `run` does this for you when given a function.
 
+### `defineModelCall(options)`
+
+```ts
+defineModelCall<I, O = string>(options: {
+  name: string;
+  prompt?: (input: I) => unknown; // default: the input
+  call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
+  parse?: (text: string) => MaybePromise<O>; // default: the text
+  metadata?: Partial<Metadata>;
+}): Adapter<I, O>
+```
+
+An adapter for code that makes one model call and no tool calls. See [Single-call units](/guide/live-mode#single-call-units).
+
 ### `runAgent(agent, options, env?)`
 
 ```ts
 runAgent<I, O>(agent: Agent<I, O>, options: RunOptions<I>, env?: Environment): Promise<CompletedExecution<I, O>>
 ```
 
-Runs an agent once and resolves with its record, or rejects with `ExecutionError`.
+Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`) or the run around it (`'harness'`) failed.
 
 ### `createEnvironment()`
 
@@ -149,7 +163,8 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `redact(value, redaction?)` | Redact any JSON value |
 | `evaluate(record, criterion, evaluator, redaction?)` | Run one [evaluation](/guide/evaluation) |
 | `evaluateRequirements(record, criteria, evaluator, redaction?)` | Run several |
-| `openAIEvaluator({ apiKey, model, maxModelCallCost? })` | The built-in OpenAI judge |
+| `openAIEvaluator({ apiKey, model, baseURL?, provider?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
+| `ollamaEvaluator({ model, baseURL? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
 | `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
 | `serializeCalibrationReport(report)` | Validate a report and return it as JSON |

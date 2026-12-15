@@ -55,10 +55,12 @@ The test body runs once per trial, so register mocks inside it.
 
 Circuit applies these rules in order:
 
-1. **Error** if any trial errored or is missing.
+1. **Error** if any trial errored or is missing. A trial errors when the harness, not the agent, broke: an `InfrastructureError`, a trial timeout, cancellation, or a fault in Circuit itself.
 2. **Fail** if any [critical check](#critical-checks) was violated, or if trials failed and even counting every inconclusive trial as a pass, the pass rate would be below `minPassRate`.
 3. **Inconclusive** if any trial was inconclusive.
 4. **Pass** otherwise.
+
+When the agent itself throws, times out or exhausts its budget, `run` rejects with an `ExecutionError` and the trial **fails**, just like an assertion. For LLM code that's the most common real failure (the model returned something the app's own validation rejects), so it counts against `minPassRate` instead of overriding it. An `InfrastructureError` thrown inside the agent still makes the trial an error, and is retried.
 
 The denominator is always the planned count. With `trials: 20, minPassRate: 0.95`, you need 19 passes out of 20.
 
@@ -79,7 +81,7 @@ A single critical failure fails the test, and reports count critical violations 
 
 ## Retries
 
-Only an `InfrastructureError` triggers a retry. A normal assertion failure consumes the trial, because retrying behavioral failures would hide exactly the flakiness you're trying to measure.
+Only an `InfrastructureError` triggers a retry, whether the test throws it or the agent does (inside `run`). A normal assertion failure consumes the trial, because retrying behavioral failures would hide exactly the flakiness you're trying to measure.
 
 ```ts
 import { InfrastructureError } from 'circuit-cli';

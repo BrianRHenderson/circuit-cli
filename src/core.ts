@@ -30,6 +30,7 @@ import {
   type Message,
   type Metadata,
   type Observation,
+  type Usage,
 } from './records.js';
 import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
 export * from './records.js';
@@ -68,10 +69,17 @@ export interface RunOptions<I> {
   signal?: AbortSignal;
   budget?: Budget;
 }
+/**
+ * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
+ * exhausted its budget. `harness` means Circuit or the run around the agent failed: invalid run
+ * options, cancellation from outside, or a run budget the agent didn't own.
+ */
+export type FailureOrigin = 'agent' | 'harness';
 export class ExecutionError extends Error {
   constructor(
     message: string,
     readonly execution: Execution,
+    readonly origin: FailureOrigin = 'agent',
   ) {
     super(message);
     this.name = 'ExecutionError';
@@ -85,6 +93,44 @@ export function functionAdapter<I, O>(execute: (input: I) => MaybePromise<O>): A
     name: 'function',
     capabilities: { tools: 'unavailable', models: 'unavailable' },
     execute: (input) => execute(input),
+  };
+}
+/**
+ * An adapter for code that makes one model call and no tool calls: a prompt goes in, the model's
+ * text comes back, and `parse` turns it into the result. In mock mode the reply comes from
+ * `model.respond…`; in live mode `call` sends the prompt to the real model. `parse` runs in both
+ * modes, so put the app's own output validation there.
+ */
+export function defineModelCall<I, O = string>(options: {
+  name: string;
+  /** What the model receives, recorded as the model input. Default: the run input. */
+  prompt?: (input: I) => unknown;
+  /** The live call. Returns the model's text, optionally with usage. */
+  call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
+  /** Turns the model's text into the result. Default: the text itself. */
+  parse?: (text: string) => MaybePromise<O>;
+  metadata?: Partial<Metadata>;
+}): Adapter<I, O> {
+  return {
+    name: options.name,
+    capabilities: { tools: 'unavailable', models: 'complete', live: !!options.call },
+    ...(options.metadata ? { metadata: options.metadata } : {}),
+    async execute(input, context) {
+      const prompt = options.prompt ? options.prompt(input) : input;
+      const call = options.call;
+      const response = await context.callModel(
+        prompt,
+        call &&
+          (async (signal) => {
+            const reply = await call(prompt, signal);
+            return typeof reply === 'string'
+              ? { result: { type: 'text' as const, text: reply } }
+              : { result: { type: 'text' as const, text: reply.text }, ...(reply.usage ? { usage: reply.usage } : {}) };
+          }),
+      );
+      if (response.type !== 'text') throw Error('Model call "' + options.name + '" expected a text reply.');
+      return (options.parse ? await options.parse(response.text) : response.text) as O;
+    },
   };
 }
 export async function runAgent<I, O>(
@@ -119,6 +165,8 @@ export async function runAgent<I, O>(
     timedOut = false,
     external: AbortSignal | undefined;
   let fatal: Error | undefined;
+  let executing = false,
+    harnessFault = false;
   let adapterMaximum: number | undefined;
   const pending = new Map<string, (error: unknown) => void>();
   const ledgers = [...(env.budgets ?? [])];
@@ -138,6 +186,7 @@ export async function runAgent<I, O>(
       return await fn();
     } catch (error) {
       fatal = error as Error;
+      harnessFault = true;
       throw error;
     }
   }
@@ -392,6 +441,7 @@ export async function runAgent<I, O>(
         controller.abort(Error('Execution timed out after ' + options.timeout + 'ms'));
       }, options.timeout);
     caps = declared;
+    executing = true;
     const work = Promise.resolve().then(() => adapter.execute(original, context));
     const result = await raceAbort(work, signal);
     signal.throwIfAborted();
@@ -451,6 +501,11 @@ export async function runAgent<I, O>(
       redacted: false,
     },
   });
-  if (failure) throw new ExecutionError('Agent ' + status + ': ' + failure.message, execution);
+  if (failure)
+    throw new ExecutionError(
+      'Agent ' + status + ': ' + failure.message,
+      execution,
+      !executing || harnessFault || status === 'cancelled' ? 'harness' : 'agent',
+    );
   return execution as CompletedExecution<I, O>;
 }

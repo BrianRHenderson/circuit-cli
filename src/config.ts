@@ -31,6 +31,8 @@ const schema = z.strictObject({
   allowLive: z.boolean(),
   timeout: positive.max(2147483647),
   concurrency: positive,
+  /** Test files run at once, across Vitest workers. Unset leaves Vitest's default. */
+  fileConcurrency: positive.optional(),
   trials: positive,
   minPassRate: z.number().min(0).max(1),
   retries: z.int().nonnegative(),
