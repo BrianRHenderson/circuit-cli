@@ -66,18 +66,22 @@ export function selectRerun(
     test: TestCase;
     fixtureHash: string | null;
   }[] = [];
+  const stableIds = new Map<TestCase, string | null>();
+  const stableIdOf = (t: TestCase) => {
+    if (!stableIds.has(t)) {
+      const registration = (t.meta() as { circuitRegistration?: Registration })
+        .circuitRegistration;
+      stableIds.set(t, registration ? stableCaseId(t, registration) : null);
+    }
+    return stableIds.get(t);
+  };
   for (const row of rows) {
     if (row.source === "vitest" && !allowFallback)
       diagnostics.push("Fallback ID requires --allow-fallback-ids: " + row.id);
     else if (row.source === "vitest")
       warnings.push("Fallback Vitest ID is less reliable: " + row.id);
-    const match = (t: TestCase) => {
-      const registration = (t.meta() as { circuitRegistration?: Registration })
-        .circuitRegistration;
-      return row.source === "stable"
-        ? !!registration && stableCaseId(t, registration) === row.id
-        : t.id === row.id;
-    };
+    const match = (t: TestCase) =>
+      row.source === "stable" ? stableIdOf(t) === row.id : t.id === row.id;
     const matches = all.filter(match);
     if (!matches.length) {
       diagnostics.push("Missing case: " + row.id);

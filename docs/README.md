@@ -3,14 +3,14 @@
 Source for the Circuit documentation site, built with [VitePress](https://vitepress.dev).
 
 ```sh
-cd documentation
+cd docs
 pnpm install
 pnpm dev       # local server with hot reload
 pnpm build     # static site in .vitepress/dist
 pnpm preview   # serve the built site
 ```
 
-Set `DOCS_BASE` when deploying under a sub-path, for example `DOCS_BASE=/circuit-cli/ pnpm build` for GitHub Pages.
+The `Docs` workflow builds the site on every pull request that touches it, and deploys it to GitHub Pages (https://brianrhenderson.github.io/circuit-cli/) on each push to `main`. Set `DOCS_BASE` when you build for a sub-path yourself, for example `DOCS_BASE=/circuit-cli/ pnpm build`.
 
 ## Layout
 

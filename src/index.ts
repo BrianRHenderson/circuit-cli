@@ -19,6 +19,8 @@ import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig } from './config.js';
 import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
+import { MAX_TIMER_MS } from './internal.js';
+import { hasRunBudgetLimits } from './run-budget.js';
 export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
@@ -75,16 +77,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
-    if (
-      !runBudgetEndpoint &&
-      [config.runBudget, config.runBudget.agent, config.runBudget.evaluator].some(
-        (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
-      )
-    )
+    if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = Math.min(
-      2147483647,
+      MAX_TIMER_MS,
       config.timeout * Math.ceil(config.trials / config.concurrency) * (1 + config.retries) + 5000,
     );
     async function execute(ctx: TestContext, fn: Callback) {
@@ -97,23 +94,25 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           throw Error('Rerun identity changed after preflight.');
       }
       const session = runBudgetEndpoint ? await startBudgetSession(runBudgetEndpoint) : undefined;
-      const generation = session?.generation;
+      const unsaved = new WeakSet<Execution>();
       try {
         const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
         const report = await runTrials(
           async (env) => {
             env.budgets = [ledger];
-            if (runBudgetEndpoint && generation)
+            if (runBudgetEndpoint && session)
               env.runBudget = {
                 endpoint: runBudgetEndpoint,
-                generation,
+                generation: session.generation,
                 session,
                 enforcement: config.runBudget.enforcement ?? 'hard',
               };
             const softErrors: unknown[] = [];
             async function capture(record: Execution) {
               env.records.push(record);
-              if (config.artifacts !== 'never')
+              // In on-failure mode, records are written in finalize once the verdict is known.
+              if (config.artifacts === 'on-failure') unsaved.add(record);
+              else if (config.artifacts === 'always')
                 env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
             }
             const run: Run = async (agent, opts) => {
@@ -173,19 +172,29 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
               },
               async () => fn(context),
             );
-            for (const verdict of ['error', 'fail', 'inconclusive'])
-              if (softErrors.some((error) => classify(error) === verdict))
-                throw softErrors.find((error) => classify(error) === verdict);
+            for (const verdict of ['error', 'fail', 'inconclusive']) {
+              const error = softErrors.find((e) => classify(e) === verdict);
+              if (error) throw error;
+            }
           },
           {
             ...config,
-            timeout: Math.min(2147483647, config.timeout + 500),
+            timeout: Math.min(MAX_TIMER_MS, config.timeout + 500),
             signal: ctx.signal,
             setup,
             async finalize(result) {
               if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
+                // Circuit's own records are never written for a passing attempt; this only
+                // removes files that test code added to `artifacts` itself.
                 await Promise.all(result.artifacts.map((file) => unlink(file)));
                 result.artifacts.length = 0;
+              } else if (config.artifacts === 'on-failure') {
+                const pending = result.records.filter((record) => unsaved.has(record));
+                result.artifacts.push(
+                  ...(await Promise.all(
+                    pending.map((record) => storeExecution(record, config.directory, config.redaction)),
+                  )),
+                );
               }
               result.records = result.records.map((record) => safeEvidence(record, config.redaction));
             },
@@ -257,20 +266,17 @@ const native = base.extend<NativeFixtures>({
     use((agent, opts) => runAgent(agent, { ...opts, testId: task.id }, { tools, model })),
   conversation: async ({ run }, use) => use(conversations(run)),
 });
-const nativeExtend = new Proxy(native.extend, {
-  apply(target, _this, args) {
-    if (settings().runBudgetEndpoint)
-      throw Error('test.extend is unsupported with runBudget; use Circuit tests.');
-    return Reflect.apply(target, native, args);
-  },
-});
-const nativeFor = new Proxy(native.for, {
-  apply(target, _this, args) {
-    if (settings().runBudgetEndpoint)
-      throw Error('test.for is unsupported with runBudget; use Circuit tests.');
-    return Reflect.apply(target, native, args);
-  },
-});
+function unsupportedWithRunBudget<F extends (...args: never[]) => unknown>(fn: F, label: string) {
+  return new Proxy(fn, {
+    apply(target, _this, args) {
+      if (settings().runBudgetEndpoint)
+        throw Error('test.' + label + ' is unsupported with runBudget; use Circuit tests.');
+      return Reflect.apply(target, native, args);
+    },
+  });
+}
+const nativeExtend = unsupportedWithRunBudget(native.extend, 'extend');
+const nativeFor = unsupportedWithRunBudget(native.for, 'for');
 export type TestRegistration = CircuitTest & {
   skip: CircuitTest;
   only: CircuitTest;

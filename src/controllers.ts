@@ -1,4 +1,6 @@
 import { snapshot, type Usage } from './records.js';
+import { budgetSchema, MAX_TIMER_MS } from './internal.js';
+import { z } from 'zod';
 import type { BudgetEndpoint, startBudgetSession } from './run-budget-ipc.js';
 
 export type MaybePromise<T> = T | Promise<T>;
@@ -28,7 +30,7 @@ export class ToolMock {
     return this;
   }
   delay(ms: number) {
-    if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) throw Error('Invalid delay');
+    if (!Number.isFinite(ms) || ms < 0 || ms > MAX_TIMER_MS) throw Error('Invalid delay');
     this.entry.delayMs = ms;
     return this;
   }
@@ -158,9 +160,8 @@ export class BudgetLedger {
   cost: number | null = 0;
   private awaitingCost = false;
   constructor(readonly limit: Budget = {}) {
-    for (const [key, value] of Object.entries(limit))
-      if (!Number.isFinite(value) || value < 0 || (key !== 'cost' && !Number.isSafeInteger(value)))
-        throw Error('Invalid budget ' + key);
+    const parsed = budgetSchema.safeParse(limit);
+    if (!parsed.success) throw Error('Invalid budget: ' + z.prettifyError(parsed.error));
   }
   attempt() {
     this.calls++;

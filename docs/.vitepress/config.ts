@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 const repo = 'https://github.com/BrianRHenderson/circuit-cli';
+const base = process.env.DOCS_BASE ?? '/';
 
 export default defineConfig({
   title: 'Circuit',
@@ -9,9 +10,9 @@ export default defineConfig({
   cleanUrls: true,
   srcExclude: ['README.md'],
   lastUpdated: true,
-  base: process.env.DOCS_BASE ?? '/',
+  base,
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
     ['meta', { name: 'theme-color', content: '#0d9488' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: 'Circuit | Test AI agents with Vitest' }],
@@ -26,7 +27,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/quickstart', activeMatch: '/guide/' },
       { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
       {
-        text: '0.1.0-alpha',
+        text: '0.1.0',
         items: [
           { text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md` },
           { text: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },
@@ -83,6 +84,7 @@ export default defineConfig({
       {
         text: 'Reference',
         items: [
+          { text: 'Quick reference', link: '/reference/quick-reference' },
           { text: 'CLI', link: '/reference/cli' },
           { text: 'Configuration', link: '/reference/config' },
           { text: 'Matchers', link: '/reference/matchers' },
@@ -99,7 +101,7 @@ export default defineConfig({
       { icon: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },
     ],
     editLink: {
-      pattern: `${repo}/edit/main/documentation/:path`,
+      pattern: `${repo}/edit/main/docs/:path`,
       text: 'Edit this page on GitHub',
     },
     footer: {

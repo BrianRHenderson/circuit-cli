@@ -11,15 +11,15 @@ This page takes you from an empty project to a passing agent test. It takes abou
 ::: code-group
 
 ```sh [npm]
-npm install --save-dev circuit-cli@alpha
+npm install --save-dev circuit-cli
 ```
 
 ```sh [pnpm]
-pnpm add --save-dev circuit-cli@alpha
+pnpm add --save-dev circuit-cli
 ```
 
 ```sh [yarn]
-yarn add --dev circuit-cli@alpha
+yarn add --dev circuit-cli
 ```
 
 :::

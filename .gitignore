@@ -3,4 +3,4 @@ dist/
 .circuit/
 coverage/
 *.tgz
-/docs/
+/internal/

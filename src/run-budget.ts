@@ -15,6 +15,13 @@ export interface RunBudgetConfig extends RunBudgetLimit {
   evaluator?: RunBudgetLimit;
 }
 
+/** True when any scope of the config sets a cost or model-call limit. */
+export function hasRunBudgetLimits(config: RunBudgetConfig) {
+  return [config, config.agent, config.evaluator].some(
+    (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
+  );
+}
+
 /** Convert the decimal representation, including exponents, without floating-point scaling. */
 export function costUnits(value: number, rounding: 'down' | 'up'): bigint {
   if (!Number.isFinite(value) || value < 0) throw Error('Invalid cost');
@@ -66,10 +73,7 @@ export class RunBudgetLedger {
   reserve(id: string, category: BudgetCategory, maximum?: number) {
     if (!id || !['agent', 'evaluator'].includes(category)) throw Error('Invalid reservation');
     if (this.reservations.has(id)) throw Error('Duplicate reservation');
-    const reject = (reason: string): never => {
-      this.blocked.push({ id, reason });
-      throw new BudgetBlockedError(reason);
-    };
+    const reject = (reason: string) => this.block(id, reason);
     if (this.halted) return reject(this.halted);
     const hard = (this.config.enforcement ?? 'hard') === 'hard';
     const applicable = this.limits(category);
@@ -97,12 +101,13 @@ export class RunBudgetLedger {
       settled: false,
     });
   }
+  private block(id: string, reason: string): never {
+    this.blocked.push({ id, reason });
+    throw new BudgetBlockedError(reason);
+  }
   dispatch(id: string) {
     const reservation = this.get(id);
-    if (this.halted) {
-      this.blocked.push({ id, reason: this.halted });
-      throw new BudgetBlockedError(this.halted);
-    }
+    if (this.halted) this.block(id, this.halted);
     if (reservation.settled || reservation.dispatched) throw Error('Reservation is not dispatchable');
     reservation.dispatched = true;
   }
@@ -123,7 +128,6 @@ export class RunBudgetLedger {
     if (reservation.settled) return;
     reservation.settled = true;
     const charge = cost === undefined ? undefined : costUnits(cost, 'up');
-    const hard = (this.config.enforcement ?? 'hard') === 'hard';
     const violated = reservation.guaranteed && charge !== undefined && charge > reservation.maximum;
     if (violated) this.halted = 'Hard cost guarantee violated';
     for (const [scope] of this.limits(reservation.category)) {

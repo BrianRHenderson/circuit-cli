@@ -1,6 +1,8 @@
 # Changelog
 
-## [0.1.0-alpha.5](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.5) - 2026-12-15
+## [0.1.0](https://www.npmjs.com/package/circuit-cli/v/0.1.0) - 2026-12-15
+
+First stable release, published under the `latest` tag. Changes since 0.1.0-alpha.4:
 
 ### Added
 
@@ -13,13 +15,23 @@
 - A new `circuit-cli/testing` entry point with `checkAdapterConformance`, which runs offline probes for cancellation, blocked tools, parallel tools and model usage against an adapter's declared capabilities. Declared capabilities without a fixture fail, and diagnostics never include fixture values or exception text. ([#7](https://github.com/BrianRHenderson/circuit-cli/pull/7))
 - Versioned calibration reports: `createCalibrationReport`, `serializeCalibrationReport`, `parseCalibrationReport` and `compareCalibrationReports` compare evaluator versions on the same stable references, with per-case deltas, recording-hash warnings and optional redaction. ([#8](https://github.com/BrianRHenderson/circuit-cli/pull/8))
 - Run-wide budgets. `runBudget` in `circuit.config.ts` caps model calls and cost across every test worker in a CLI run, with optional `agent` and `evaluator` ceilings. Hard enforcement, the default, requires a guaranteed per-call maximum (`maxModelCallCost` on adapters, `aiAgent` and `openAIEvaluator`). Custom evaluators opt in with `budgetAware: true` and dispatch through `context.modelCall`. Terminal and JSON reports show spending, pending reservations and blocked operations. ([#9](https://github.com/BrianRHenderson/circuit-cli/pull/9))
-- A usage documentation site in `documentation/`, built with VitePress. ([#11](https://github.com/BrianRHenderson/circuit-cli/pull/11))
+- A usage documentation site in `docs/`, built with VitePress and published to [GitHub Pages](https://brianrhenderson.github.io/circuit-cli/) from `main`. ([#11](https://github.com/BrianRHenderson/circuit-cli/pull/11), [#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
 
 ### Changed
 
 - When `baselineChecks` is configured, `circuit test` requires `--compare`.
 - When `runBudget` is enabled, `runBudget` must be set at project scope, tests must run through the Circuit CLI, and Vitest's `test.extend` and `test.for` are unavailable.
 - A blocked evaluation under a run budget is inconclusive.
+- With `artifacts: 'on-failure'` (the default), execution records stay in memory during an attempt and are written only after cleanup if the attempt did not pass. Passing attempts no longer write and then delete files, but a crash mid-attempt leaves no records on disk. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+- `BudgetLedger` validates budgets with the same schema as `budget` and `testBudget` in config. Unknown keys are rejected, and the error reads `Invalid budget: <details>` (from `runAgent`, `Agent failed: Invalid budget: <details>`). ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+
+### Fixed
+
+- A thrown error whose `name` is `JestExtendError` is classified as a failure even when its constructor has a different name, matching how reports already classified it. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+
+### Performance
+
+- Recording an event checks its parent in constant time instead of scanning earlier events. `--rerun` fingerprints each collected test once instead of once per report row. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
 
 ## [0.1.0-alpha.4](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.4) - 2026-12-13
 

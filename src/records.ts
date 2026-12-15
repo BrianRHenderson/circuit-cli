@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual, types } from 'node:util';
 import { z } from 'zod';
+import { usageCoverage } from './internal.js';
 
 export function snapshot<T>(value: T): T {
   const active = new WeakSet<object>();
@@ -367,14 +368,6 @@ export function validateExecution(raw: unknown): Execution {
   for (const key of ['tools', 'models', 'messages', 'memory'] as const)
     check(r.coverage[key] === (cap[key] ?? 'unavailable'), 'coverage ' + key);
   check(isDeepStrictEqual(metrics(r.events, cap, r.metrics.durationMs), r.metrics), 'metrics');
-  check(
-    r.coverage.usage ===
-      (r.metrics.tokens !== null && r.metrics.cost !== null
-        ? 'complete'
-        : r.metrics.tokens !== null || r.metrics.cost !== null
-          ? 'partial'
-          : 'unavailable'),
-    'usage coverage',
-  );
+  check(r.coverage.usage === usageCoverage(r.metrics), 'usage coverage');
   return r;
 }

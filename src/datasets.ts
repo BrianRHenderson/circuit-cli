@@ -9,8 +9,8 @@ export interface DatasetCase<T> {
 export function dataset<T>(values: readonly T[], schema?: object | boolean): DatasetCase<T>[] {
   if (!Array.isArray(values) || !values.length) throw Error('Dataset must be a nonempty array.');
   const ids = new Set<string>(),
-    ajv = new Ajv({ allErrors: true }),
-    validate = schema === undefined ? undefined : ajv.compile(schema);
+    ajv = schema === undefined ? undefined : new Ajv({ allErrors: true }),
+    validate = schema === undefined ? undefined : ajv!.compile(schema);
   return values.map((value, index) => {
     const item = snapshot(value),
       hash = fingerprint(item);
@@ -19,7 +19,7 @@ export function dataset<T>(values: readonly T[], schema?: object | boolean): Dat
       throw Error('Invalid or duplicate case ID at row ' + (index + 1) + ': ' + id);
     ids.add(id);
     if (validate && !validate(item))
-      throw Error('Case ' + id + ' (row ' + (index + 1) + '): ' + ajv.errorsText(validate.errors));
+      throw Error('Case ' + id + ' (row ' + (index + 1) + '): ' + ajv!.errorsText(validate.errors));
     return snapshot({ id, fingerprint: hash, value: item });
   });
 }

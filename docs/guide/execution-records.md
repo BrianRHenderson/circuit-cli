@@ -26,7 +26,7 @@ Every run produces an **execution record**: a frozen, validated, JSON-serializab
   "finishedAt": "2026-12-15T03:40:00.008Z",
   "coverage": { "output": "complete", "tools": "complete", "models": "unavailable", "…": "…" },
   "metrics": { "durationMs": 8.2, "toolCalls": 2, "modelCalls": null, "steps": null, "tokens": null, "cost": null },
-  "provenance": { "adapter": "refunds", "framework": "0.1.0-alpha.5", "gitCommit": "d509cbb…", "redacted": false, "…": "…" },
+  "provenance": { "adapter": "refunds", "framework": "0.1.0", "gitCommit": "d509cbb…", "redacted": false, "…": "…" },
   "events": [
     { "type": "agent.started", "sequence": 1, "…": "…" },
     { "type": "tool.requested", "name": "getOrder", "input": { "orderId": "ORD-1" }, "…": "…" },
@@ -74,8 +74,8 @@ The `artifacts` setting controls which records Circuit writes to `.circuit/` (or
 
 | Value | Behavior |
 | --- | --- |
-| `on-failure` | **Default.** Writes `<run-id>.json` before returning to test code, then deletes it after cleanup if the attempt passed |
-| `always` | Keeps every record |
+| `on-failure` | **Default.** Keeps records in memory during the attempt, then writes `<run-id>.json` after cleanup if the attempt did not pass |
+| `always` | Writes each record as soon as it's captured, and keeps it |
 | `never` | Writes nothing |
 
 Artifacts are always [redacted](/guide/redaction). The terminal reporter prints artifact paths for failing tests, and JSON and JUnit reports embed the redacted evidence.
