@@ -14,7 +14,23 @@ const runBudget = runLimit.extend({
   agent: runLimit.optional(),
   evaluator: runLimit.optional(),
 });
+const baselineChecks = z
+  .strictObject({
+    minSamples: positive,
+    maxPassRateDrop: z.number().nonnegative().optional(),
+    maxMedianIncreaseMs: z.number().nonnegative().optional(),
+    maxP95IncreaseMs: z.number().nonnegative().optional(),
+    maxCostIncrease: z.number().nonnegative().optional(),
+    maxModelCallsIncrease: z.number().nonnegative().optional(),
+    maxCriticalIncrease: z.number().nonnegative().optional(),
+  })
+  .refine(
+    (checks) => Object.entries(checks).some(([key, value]) => key !== 'minSamples' && value !== undefined),
+    'Configure at least one baseline rule.',
+  );
+export type BaselineChecks = z.infer<typeof baselineChecks>;
 const schema = z.strictObject({
+  baselineChecks: baselineChecks.optional(),
   include: z.array(z.string()),
   exclude: z.array(z.string()),
   mode: z.enum(['mock', 'live']),

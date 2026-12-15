@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { TestModule } from 'vitest/node';
 import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
+import type { BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
 
@@ -23,6 +24,7 @@ export interface RunReport {
   cases: CaseReport[];
   errors: string[];
   exitCode: number;
+  comparison?: Comparison[];
 }
 export function exitCode(outcomes: Outcome[], infrastructure = false) {
   return infrastructure || !outcomes.length || outcomes.includes('error')
@@ -169,6 +171,31 @@ export function terminal(run: RunReport) {
         for (const artifact of a.artifacts) lines.push('  Evidence ' + artifact);
       }
   }
+  if (run.comparison && !run.comparison.some((c) => c.rules)) {
+    lines.push('Baseline observations\n' + JSON.stringify(run.comparison, null, 2));
+  } else if (run.comparison) {
+    lines.push('Baseline comparison');
+    for (const c of run.comparison) {
+      lines.push('  ' + c.id + ': ' + c.state);
+      if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
+      for (const rule of c.rules ?? [])
+        lines.push(
+          '    ' +
+            rule.status.toUpperCase() +
+            ' ' +
+            rule.rule +
+            ': baseline ' +
+            (rule.baseline ?? '?') +
+            ', observed ' +
+            (rule.observed ?? '?') +
+            ', threshold ' +
+            rule.threshold +
+            ' ' +
+            rule.units +
+            (rule.reason ? ' (' + rule.reason + ')' : ''),
+        );
+    }
+  }
   return lines.join('\n');
 }
 function xml(v: string) {
@@ -180,6 +207,9 @@ function xml(v: string) {
     .replaceAll('"', '&quot;');
 }
 export function junit(run: RunReport) {
+  const decisions = (run.comparison ?? []).flatMap((comparison) =>
+    (comparison.rules ?? []).map((rule) => ({ id: comparison.id, rule })),
+  );
   const cases = run.cases.map((c) => {
     const element =
       c.verdict === 'error'
@@ -207,6 +237,19 @@ export function junit(run: RunReport) {
     );
   });
   cases.push(
+    ...decisions.map(({ id, rule }) => {
+      const details = xml(JSON.stringify(rule));
+      const body = rule.status === 'fail'
+        ? '<failure type="baseline">' + details + '</failure>'
+        : rule.status === 'inconclusive'
+          ? '<skipped type="inconclusive">' + details + '</skipped>'
+          : '';
+      return '<testcase name="' + xml(id + ' - ' + rule.rule) +
+        '" classname="Baseline comparison" status="' + rule.status + '">' +
+        body + '<system-out>' + details + '</system-out></testcase>';
+    }),
+  );
+  cases.push(
     ...run.errors.map((e) => '<testcase name="infrastructure"><error>' + xml(e) + '</error></testcase>'),
   );
   return (
@@ -215,9 +258,11 @@ export function junit(run: RunReport) {
     '" errors="' +
     (run.errors.length + run.cases.filter((c) => c.verdict === 'error').length) +
     '" failures="' +
-    run.cases.filter((c) => c.verdict === 'fail').length +
+    (run.cases.filter((c) => c.verdict === 'fail').length +
+      decisions.filter(({ rule }) => rule.status === 'fail').length) +
     '" skipped="' +
-    run.cases.filter((c) => ['skip', 'inconclusive'].includes(c.verdict)).length +
+    (run.cases.filter((c) => ['skip', 'inconclusive'].includes(c.verdict)).length +
+      decisions.filter(({ rule }) => rule.status === 'inconclusive').length) +
     '">' +
     cases.join('') +
     (run.runBudget ? '<system-out>' + xml(JSON.stringify(run.runBudget)) + '</system-out>' : '') +
@@ -238,13 +283,56 @@ const row = z.strictObject({
   modelCalls: z.number().nullable(),
   critical: z.int().nonnegative(),
 });
-const baseline = z.strictObject({ version: z.literal(1), cases: z.array(row) });
+const metric = z.enum(['passRate', 'median', 'p95', 'cost', 'modelCalls', 'critical']);
+type Metric = z.infer<typeof metric>;
+const rowV2 = row.extend({
+  completed: z.int().nonnegative(),
+  coverage: z.record(metric, z.boolean()),
+  agents: z.array(z.string()),
+});
+const baselineV2 = z.strictObject({
+  version: z.literal(2),
+  cases: z.array(rowV2),
+});
+const baseline = z.discriminatedUnion('version', [
+  z.strictObject({ version: z.literal(1), cases: z.array(row) }),
+  baselineV2,
+]);
+type BaselineRow = z.infer<typeof row> &
+  Partial<Pick<z.infer<typeof rowV2>, 'completed' | 'coverage' | 'agents'>>;
+export interface RuleDecision {
+  rule: string;
+  baseline: number | null;
+  observed: number | null;
+  threshold: number;
+  units: string;
+  status: 'pass' | 'fail' | 'inconclusive';
+  reason?: string;
+}
+export interface Comparison {
+  id: string;
+  state: string;
+  configChanged: boolean;
+  agentChanged: boolean;
+  evaluatorChanged: boolean;
+  before?: BaselineRow;
+  after?: BaselineRow;
+  rules?: RuleDecision[];
+}
 export function baselineData(run: RunReport) {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
     .map((c) => {
       const r = c.report,
         m = r?.metrics;
+      const attempts = r?.trials.flatMap((t) => t.attempts) ?? [];
+      const records = attempts.flatMap((a) => a.records);
+      const outcomesComplete =
+        !!r &&
+        r.trials.length === r.planned &&
+        r.trials.every((t) => t.verdict === 'pass' || t.verdict === 'fail');
+      const executionsComplete =
+        outcomesComplete && attempts.length > 0 && attempts.every((a) => a.records.length > 0);
       return {
         id: c.id,
         name: c.name,
@@ -252,25 +340,51 @@ export function baselineData(run: RunReport) {
         config: r?.configHash ?? null,
         evaluators: [
           ...new Set(
-            r?.trials.flatMap((t) =>
-              t.findings.flatMap((f) =>
+            attempts.flatMap((a) =>
+              a.findings.flatMap((f) =>
                 f.evaluation ? [fingerprint([f.evaluation.evaluator, f.expected])] : [],
               ),
-            ) ?? [],
+            ),
+          ),
+        ].sort(),
+        agents: [
+          ...new Set(
+            records.map((record) =>
+              fingerprint({
+                adapter: record.provenance.adapter,
+                agentHash: record.provenance.agentHash,
+                promptHash: record.provenance.promptHash,
+                requestedModel: record.provenance.requestedModel,
+                modelVersion: record.provenance.modelVersion,
+                sampling: record.provenance.sampling,
+                tools: record.provenance.tools,
+                toolDefinitions: record.provenance.toolDefinitions,
+                seed: record.provenance.seed,
+              }),
+            ),
           ),
         ].sort(),
         sample: r?.planned ?? 1,
+        completed: r?.trials.length ?? 0,
         passRate: r?.passRate ?? (c.verdict === 'pass' ? 1 : 0),
         median: m?.median ?? null,
         p95: m?.p95 ?? null,
         cost: m?.cost ?? null,
         modelCalls: m?.modelCalls ?? null,
         critical: r?.criticalViolations ?? 0,
+        coverage: {
+          passRate: outcomesComplete,
+          critical: outcomesComplete,
+          median: executionsComplete && m?.median != null,
+          p95: executionsComplete && m?.p95 != null,
+          cost: executionsComplete && m?.cost != null,
+          modelCalls: executionsComplete && m?.modelCalls != null,
+        },
       };
     });
   if (new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error('Duplicate case ID. Supply distinct caseId values.');
-  return baseline.parse({ version: 1, cases: rows });
+  return baselineV2.parse({ version: 2, cases: rows });
 }
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid baseline name.');
@@ -284,29 +398,148 @@ export async function saveBaseline(dir: string, name: string, run: RunReport) {
   });
   return path;
 }
-export async function compareBaseline(dir: string, name: string, run: RunReport) {
+const rules: {
+  rule: keyof BaselineChecks;
+  metric: Metric;
+  units: string;
+  direction: 'drop' | 'increase';
+  total?: boolean;
+  evaluator?: boolean;
+}[] = [
+  {
+    rule: 'maxPassRateDrop',
+    metric: 'passRate',
+    units: 'fraction',
+    direction: 'drop',
+    evaluator: true,
+  },
+  {
+    rule: 'maxMedianIncreaseMs',
+    metric: 'median',
+    units: 'ms',
+    direction: 'increase',
+  },
+  {
+    rule: 'maxP95IncreaseMs',
+    metric: 'p95',
+    units: 'ms',
+    direction: 'increase',
+  },
+  {
+    rule: 'maxCostIncrease',
+    metric: 'cost',
+    units: 'execution cost (including retries; excluding evaluator)',
+    direction: 'increase',
+    total: true,
+  },
+  {
+    rule: 'maxModelCallsIncrease',
+    metric: 'modelCalls',
+    units: 'calls',
+    direction: 'increase',
+    total: true,
+  },
+  {
+    rule: 'maxCriticalIncrease',
+    metric: 'critical',
+    units: 'violations',
+    direction: 'increase',
+    total: true,
+    evaluator: true,
+  },
+];
+export async function compareBaseline(
+  dir: string,
+  name: string,
+  run: RunReport,
+  checks?: BaselineChecks,
+): Promise<Comparison[]> {
   const prior = baseline.parse(JSON.parse(await readFile(baselinePath(dir, name), 'utf8'))),
     current = baselineData(run);
-  const beforeById = new Map(prior.cases.map((row) => [row.id, row]));
+  const beforeById = new Map<string, BaselineRow>(prior.cases.map((row) => [row.id, row]));
   if (beforeById.size !== prior.cases.length) throw Error('Duplicate case ID in baseline.');
-  const afterById = new Map(current.cases.map((row) => [row.id, row]));
+  const afterById = new Map<string, BaselineRow>(current.cases.map((row) => [row.id, row]));
   const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
   return [...ids].map((id) => {
     const before = beforeById.get(id),
       after = afterById.get(id);
+    const state = !before
+      ? 'added'
+      : !after
+        ? 'missing'
+        : before.fixture !== after.fixture
+          ? 'fixture changed'
+          : 'matched';
+    const configChanged = !!before && !!after && before.config !== after.config;
+    const agentChanged =
+      !!before?.agents && !!after?.agents && JSON.stringify(before.agents) !== JSON.stringify(after.agents);
+    const evaluatorChanged =
+      !!before && !!after && JSON.stringify(before.evaluators) !== JSON.stringify(after.evaluators);
+    const decisions =
+      checks &&
+      rules.flatMap((spec): RuleDecision[] => {
+        const threshold = checks[spec.rule];
+        if (threshold === undefined) return [];
+        const baselineValue = before?.[spec.metric] ?? null,
+          observed = after?.[spec.metric] ?? null;
+        let reason: string | undefined;
+        if (!before) reason = 'added';
+        else if (!after) reason = 'missing';
+        else if (!before.fixture || !after.fixture) reason = 'fixture_unavailable';
+        else if (before.fixture !== after.fixture) reason = 'fixture_changed';
+        else if (before.completed === undefined || after.completed === undefined)
+          reason = 'coverage_unavailable';
+        else if (before.completed < checks.minSamples || after.completed < checks.minSamples)
+          reason = 'insufficient_samples';
+        else if (before.completed !== before.sample || after.completed !== after.sample)
+          reason = 'incomplete_samples';
+        else if (spec.total && before.sample !== after.sample) reason = 'exposure_changed';
+        else if (spec.evaluator && evaluatorChanged) reason = 'evaluator_changed';
+        else if (
+          !before.coverage?.[spec.metric] ||
+          !after.coverage?.[spec.metric] ||
+          baselineValue === null ||
+          observed === null
+        )
+          reason = 'metric_unavailable';
+        const difference =
+          baselineValue === null || observed === null
+            ? 0
+            : spec.direction === 'drop'
+              ? baselineValue - observed
+              : observed - baselineValue;
+        // Allow for floating-point rounding at an exactly configured decimal boundary.
+        const rounding = threshold === 0 ? 0 : Number.EPSILON * 4 *
+          Math.max(Math.abs(baselineValue ?? 0), Math.abs(observed ?? 0), threshold);
+        return [
+          {
+            rule: spec.rule,
+            baseline: baselineValue,
+            observed,
+            threshold,
+            units: spec.units,
+            status: reason ? 'inconclusive' : difference - threshold > rounding ? 'fail' : 'pass',
+            ...(reason ? { reason } : {}),
+          },
+        ];
+      });
     return {
       id,
-      state: !before
-        ? 'added'
-        : !after
-          ? 'missing'
-          : before.fixture !== after.fixture
-            ? 'fixture changed'
-            : 'matched',
-      configChanged: before?.config !== after?.config,
-      evaluatorChanged: JSON.stringify(before?.evaluators) !== JSON.stringify(after?.evaluators),
+      state,
+      configChanged,
+      agentChanged,
+      evaluatorChanged,
       before,
       after,
+      ...(decisions ? { rules: decisions } : {}),
     };
   });
+}
+export function applyBaselineChecks(run: RunReport, comparison: Comparison[]): void {
+  run.comparison = comparison;
+  const outcomes: Outcome[] = comparison.flatMap((c) => (c.rules ?? []).map((r) => r.status));
+  run.exitCode = exitCode(
+    [...run.cases.map((c) => c.verdict), ...outcomes],
+    run.exitCode === 2 || !!run.errors.length,
+  );
 }
