@@ -1,0 +1,79 @@
+---
+description: Circuit's error classes, common error messages and process exit codes.
+---
+
+# Errors and exit codes
+
+## Error classes
+
+### `ExecutionError`
+
+Thrown by `run`, `runAgent` and `chat.send` when an execution doesn't complete: the agent threw, timed out or was cancelled.
+
+```ts
+try {
+  await run(agent, { input });
+} catch (error) {
+  if (error instanceof ExecutionError) {
+    error.execution.status; // 'failed' | 'cancelled' | 'timed_out'
+    error.execution.events; // everything captured before the failure
+  }
+}
+```
+
+### `InconclusiveError`
+
+Thrown by a matcher when the evidence can't decide. A trial that throws it is **inconclusive**, not failed. Throw it yourself from a [replay check](/guide/replay) or custom logic when you can't decide.
+
+### `InfrastructureError`
+
+Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down. It's the only error that triggers [retries](/guide/trials#retries). Without retries, it makes the test an **error**.
+
+```ts
+throw new InfrastructureError('fixture database unavailable');
+```
+
+### `ForbiddenToolError`
+
+What the agent receives when it calls a tool blocked with `tools.forbid`. The trace records a `tool.blocked` event.
+
+## How errors map to verdicts
+
+| Thrown | Trial verdict |
+| --- | --- |
+| Vitest assertion failure, `AssertionError` | `fail` |
+| `InconclusiveError` | `inconclusive` |
+| Anything else, including `InfrastructureError` and `ExecutionError` | `error` |
+
+::: tip Expected failures
+If a test *expects* the agent to fail, catch the `ExecutionError` and assert on `error.execution`. Otherwise the uncaught error marks the trial as an error, not a failure.
+:::
+
+## Common messages
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `Unmocked tool "x" was blocked.` | The agent called a tool with no mock in mock mode | Add `tools.mock('x', …)` |
+| `Unconfigured live tool "x" was blocked.` | Live mode, no handler | Add `tools.intercept('x', …)` |
+| `Forbidden tool "x" was blocked before execution.` | `tools.forbid('x')` | Intended. Assert on it. |
+| `No scripted response remains for tool "x".` | The mock's queue ran out with no fallback | Add `.resolve(…)` or more `resolveOnce` |
+| `No scripted model response remains; live fallback is disabled.` | More model calls than scripted responses | Script more responses, or check for a loop |
+| `No live model provider connected.` | Live mode with no provider | `model.connect(…)` or pass `model` to the adapter |
+| `Step or model call budget exhausted.` | A `steps` or `modelCalls` limit was hit | Raise the limit or fix the loop |
+| `Cost budget exhausted or usage unknown.` | Cost limit hit, or usage not reported | Report usage from your provider |
+| `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false` | Intended in locked-down environments |
+| `Evaluation is disabled.` | `toSatisfy` with `evaluation: false` | Intended in locked-down environments |
+| `An explicit evaluator is required.` | `toSatisfy` with no evaluator | Pass one, or set the test's `evaluator` option |
+| `baselineChecks requires --compare.` | Checks are configured but no baseline named | Add `--compare <name>` |
+| `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Everything passed |
+| `1` | At least one assertion failure |
+| `2` | Infrastructure or execution error, empty test selection, or interrupted run |
+| `3` | At least one inconclusive result |
+
+Precedence is `2` > `1` > `3` > `0`. `circuit test`, `circuit list` and `circuit replay` all follow it.

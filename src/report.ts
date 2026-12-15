@@ -13,6 +13,7 @@ type Outcome = Verdict | 'skip';
 export interface CaseReport {
   id: string;
   name: string;
+  idSource?: 'stable' | 'vitest';
   location: string;
   verdict: Outcome;
   message: string;
@@ -75,6 +76,7 @@ export function collectReport(
       const message = state.errors?.map((e) => e.message).join('\n') ?? '';
       cases.push({
         id: report?.testId ?? test.id,
+        idSource: report ? 'stable' : 'vitest',
         name: test.fullName,
         location,
         verdict: status,
@@ -121,6 +123,28 @@ export function terminal(run: RunReport) {
         ' inconclusive, ' +
         report.missing +
         ' missing',
+    );
+    function interval(
+      label: string,
+      value: NonNullable<CaseReport['report']>['recordedSuccessInterval'],
+    ) {
+      return value
+        ? '  ' +
+            label +
+            ' (' +
+            value.successes +
+            '/' +
+            value.total +
+            '): 95% Wilson interval [' +
+            (100 * value.lower).toFixed(1) +
+            '%, ' +
+            (100 * value.upper).toFixed(1) +
+            '%]'
+        : '  ' + label + ': unavailable (no trials in denominator)';
+    }
+    lines.push(interval('Recorded success', report.recordedSuccessInterval));
+    lines.push(
+      interval('Conclusive success', report.conclusiveSuccessInterval),
     );
     const m = report.metrics;
     if (m.executions)

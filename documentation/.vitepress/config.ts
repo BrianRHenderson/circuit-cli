@@ -1,0 +1,109 @@
+import { defineConfig } from 'vitepress';
+
+const repo = 'https://github.com/BrianRHenderson/circuit-cli';
+
+export default defineConfig({
+  title: 'Circuit',
+  description: 'Test TypeScript AI agents with Vitest. Mock tools and models, assert on frozen traces, measure pass rates.',
+  lang: 'en-US',
+  cleanUrls: true,
+  srcExclude: ['README.md'],
+  lastUpdated: true,
+  base: process.env.DOCS_BASE ?? '/',
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
+    ['meta', { name: 'theme-color', content: '#0d9488' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:title', content: 'Circuit | Test AI agents with Vitest' }],
+  ],
+  markdown: {
+    theme: { light: 'github-light', dark: 'github-dark' },
+  },
+  themeConfig: {
+    logo: '/logo.svg',
+    siteTitle: 'Circuit',
+    nav: [
+      { text: 'Guide', link: '/guide/quickstart', activeMatch: '/guide/' },
+      { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
+      {
+        text: '0.1.0-alpha',
+        items: [
+          { text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md` },
+          { text: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },
+        ],
+      },
+    ],
+    sidebar: [
+      {
+        text: 'Getting started',
+        items: [
+          { text: 'Introduction', link: '/' },
+          { text: 'Quickstart', link: '/guide/quickstart' },
+          { text: 'Core concepts', link: '/guide/concepts' },
+        ],
+      },
+      {
+        text: 'Writing tests',
+        items: [
+          { text: 'Running agents', link: '/guide/running-agents' },
+          { text: 'Mocking tools', link: '/guide/mocking-tools' },
+          { text: 'Scripting models', link: '/guide/scripting-models' },
+          { text: 'Assertions', link: '/guide/assertions' },
+          { text: 'Custom matchers', link: '/guide/custom-matchers' },
+          { text: 'Conversations', link: '/guide/conversations' },
+        ],
+      },
+      {
+        text: 'Reliability',
+        items: [
+          { text: 'Trials and pass rates', link: '/guide/trials' },
+          { text: 'Fixtures and cleanup', link: '/guide/fixtures' },
+          { text: 'Datasets', link: '/guide/datasets' },
+          { text: 'Budgets and timeouts', link: '/guide/budgets' },
+        ],
+      },
+      {
+        text: 'Evidence',
+        items: [
+          { text: 'Execution records', link: '/guide/execution-records' },
+          { text: 'Replay', link: '/guide/replay' },
+          { text: 'Redaction', link: '/guide/redaction' },
+          { text: 'Model-graded evaluation', link: '/guide/evaluation' },
+        ],
+      },
+      {
+        text: 'Integrations',
+        items: [
+          { text: 'Vercel AI SDK', link: '/guide/ai-sdk' },
+          { text: 'Live mode', link: '/guide/live-mode' },
+          { text: 'CI and baselines', link: '/guide/ci' },
+        ],
+      },
+      {
+        text: 'Reference',
+        items: [
+          { text: 'CLI', link: '/reference/cli' },
+          { text: 'Configuration', link: '/reference/config' },
+          { text: 'Matchers', link: '/reference/matchers' },
+          { text: 'API', link: '/reference/api' },
+          { text: 'Execution schema', link: '/reference/execution-schema' },
+          { text: 'Errors and exit codes', link: '/reference/errors' },
+        ],
+      },
+    ],
+    outline: { level: [2, 3], label: 'On this page' },
+    search: { provider: 'local' },
+    socialLinks: [
+      { icon: 'github', link: repo },
+      { icon: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },
+    ],
+    editLink: {
+      pattern: `${repo}/edit/main/documentation/:path`,
+      text: 'Edit this page on GitHub',
+    },
+    footer: {
+      message: 'Released under the MIT License.',
+      copyright: 'Copyright © Circuit contributors',
+    },
+  },
+});

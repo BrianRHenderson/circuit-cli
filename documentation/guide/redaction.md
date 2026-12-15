@@ -1,0 +1,85 @@
+---
+description: Keep secrets and personal data out of saved records, reports and evaluator calls.
+---
+
+# Redaction
+
+Records get saved to disk, attached to CI runs and sent to evaluators. Circuit redacts them on the way out.
+
+## Built-in rules
+
+With no configuration, Circuit masks:
+
+- common credential field names, such as `password`, `apiKey` and `authorization`
+- Basic and Bearer credentials in strings
+- selected provider token formats
+- credential assignments inside strings, such as `token=…`
+
+## Your rules
+
+Add application-specific rules in `circuit.config.ts`:
+
+```ts [circuit.config.ts]
+import { defineConfig } from 'circuit-cli/config';
+
+export default defineConfig({
+  redaction: {
+    keys: ['customerEmail', 'phone'],
+    secrets: ['customer-42', process.env.TEST_ACCOUNT_ID!],
+  },
+});
+```
+
+| Rule | Matches | Effect |
+| --- | --- | --- |
+| `keys` | Whole property names, **case-insensitive** | The property's value is replaced with `[REDACTED]` |
+| `secrets` | Literal text, **case-sensitive**, in strings and in user-defined property names | The matching span is replaced with `[REDACTED]` |
+
+```json
+// before, with secrets: ['customer-42']
+{ "customer-42": "ticket for customer-42" }
+
+// after
+{ "[REDACTED]": "ticket for [REDACTED]" }
+```
+
+Overlapping secret matches are masked across their full span, regardless of order. If masking would make two property names identical, redaction throws **before** writing evidence or calling an evaluator.
+
+Rules accumulate across config layers. A test can add rules; it can't remove the project's.
+
+## Where redaction applies
+
+| Path | Redacted? |
+| --- | --- |
+| Artifacts in `.circuit/` | ✅ always |
+| JSON and JUnit reports, `circuit list --reporter json` | ✅ always |
+| `circuit inspect` and `circuit replay` output | ✅ always |
+| Evidence sent to an evaluator | ✅ always |
+| Records your test code holds in memory | ❌ no, so assertions see real values |
+| Standalone helpers called outside tests | Only with options passed explicitly |
+
+## Standalone helpers
+
+```ts
+import { safeEvidence, redact, saveExecution, evaluate } from 'circuit-cli/evidence';
+
+const options = { keys: ['customerEmail'], secrets: ['customer-42'] };
+
+await saveExecution(safeEvidence(record, options), 'review.json');
+const cleaned = redact(anyJson, options);
+await evaluate(record, 'Explains the deadline', evaluator, options);
+```
+
+`safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
+
+## Limits
+
+::: warning Review before sharing
+Redaction is a safety net, not a guarantee. These can still leak:
+
+- free text that paraphrases a secret
+- derived values, like a hash or a substring of a secret
+- application logs and values your code sends outside the controlled path
+:::
+
+Avoid custom `keys` that collide with structural fields such as `id`.
