@@ -2,7 +2,7 @@
 
 Circuit tests TypeScript AI agents with Vitest. Run an agent, get a frozen trace of every tool and model call, and assert on what it did, over many trials with fresh fixtures each time. The default path runs offline, with no provider key.
 
-**[Read the documentation →](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/index.md)**
+**[Read the documentation →](https://brianrhenderson.github.io/circuit-cli/)**
 
 ## Install
 
@@ -64,21 +64,21 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
 
 | Feature | Guide |
 | --- | --- |
-| Adapters, capabilities and coverage | [Running agents](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/running-agents.md), [Core concepts](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/concepts.md) |
-| Tool mocks and scripted model responses | [Mocking tools](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/mocking-tools.md), [Scripting models](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/scripting-models.md) |
-| Matchers for tools, order, limits and schemas; custom matchers | [Assertions](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/assertions.md), [Custom matchers](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/custom-matchers.md) |
-| Repeated trials, pass-rate thresholds and Wilson intervals | [Trials and pass rates](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/trials.md) |
-| Per-trial fixtures and cleanup | [Fixtures and cleanup](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/fixtures.md) |
-| Multi-turn conversations, branching and simulated users | [Conversations](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/conversations.md) |
-| Datasets and seeded selection | [Datasets](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/datasets.md) |
-| Step, model-call and cost budgets, including run-wide limits | [Budgets and timeouts](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/budgets.md) |
-| Frozen execution records, artifacts and redaction | [Execution records](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/execution-records.md), [Redaction](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/redaction.md) |
-| Offline replay checks and trace diffs | [Replay](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/replay.md) |
-| Baselines, regression checks and reruns in CI | [CI and baselines](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/ci.md) |
-| Model-graded evaluation and calibration | [Model-graded evaluation](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/evaluation.md) |
-| Live mode, the Vercel AI SDK adapter and adapter conformance checks | [Live mode](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/live-mode.md), [Vercel AI SDK](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/ai-sdk.md), [Adapter conformance](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/guide/adapter-conformance.md) |
+| Adapters, capabilities and coverage | [Running agents](https://brianrhenderson.github.io/circuit-cli/guide/running-agents), [Core concepts](https://brianrhenderson.github.io/circuit-cli/guide/concepts) |
+| Tool mocks and scripted model responses | [Mocking tools](https://brianrhenderson.github.io/circuit-cli/guide/mocking-tools), [Scripting models](https://brianrhenderson.github.io/circuit-cli/guide/scripting-models) |
+| Matchers for tools, order, limits and schemas; custom matchers | [Assertions](https://brianrhenderson.github.io/circuit-cli/guide/assertions), [Custom matchers](https://brianrhenderson.github.io/circuit-cli/guide/custom-matchers) |
+| Repeated trials, pass-rate thresholds and Wilson intervals | [Trials and pass rates](https://brianrhenderson.github.io/circuit-cli/guide/trials) |
+| Per-trial fixtures and cleanup | [Fixtures and cleanup](https://brianrhenderson.github.io/circuit-cli/guide/fixtures) |
+| Multi-turn conversations, branching and simulated users | [Conversations](https://brianrhenderson.github.io/circuit-cli/guide/conversations) |
+| Datasets and seeded selection | [Datasets](https://brianrhenderson.github.io/circuit-cli/guide/datasets) |
+| Step, model-call and cost budgets, including run-wide limits | [Budgets and timeouts](https://brianrhenderson.github.io/circuit-cli/guide/budgets) |
+| Frozen execution records, artifacts and redaction | [Execution records](https://brianrhenderson.github.io/circuit-cli/guide/execution-records), [Redaction](https://brianrhenderson.github.io/circuit-cli/guide/redaction) |
+| Offline replay checks and trace diffs | [Replay](https://brianrhenderson.github.io/circuit-cli/guide/replay) |
+| Baselines, regression checks and reruns in CI | [CI and baselines](https://brianrhenderson.github.io/circuit-cli/guide/ci) |
+| Model-graded evaluation and calibration | [Model-graded evaluation](https://brianrhenderson.github.io/circuit-cli/guide/evaluation) |
+| Live mode, the Vercel AI SDK adapter and adapter conformance checks | [Live mode](https://brianrhenderson.github.io/circuit-cli/guide/live-mode), [Vercel AI SDK](https://brianrhenderson.github.io/circuit-cli/guide/ai-sdk), [Adapter conformance](https://brianrhenderson.github.io/circuit-cli/guide/adapter-conformance) |
 
-Reference: [Quick reference](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/quick-reference.md) · [CLI](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/cli.md) · [Configuration](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/config.md) · [Matchers](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/matchers.md) · [API](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/api.md) · [Execution schema](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/execution-schema.md) · [Errors and exit codes](https://github.com/BrianRHenderson/circuit-cli/blob/main/documentation/reference/errors.md)
+Reference: [Quick reference](https://brianrhenderson.github.io/circuit-cli/reference/quick-reference) · [CLI](https://brianrhenderson.github.io/circuit-cli/reference/cli) · [Configuration](https://brianrhenderson.github.io/circuit-cli/reference/config) · [Matchers](https://brianrhenderson.github.io/circuit-cli/reference/matchers) · [API](https://brianrhenderson.github.io/circuit-cli/reference/api) · [Execution schema](https://brianrhenderson.github.io/circuit-cli/reference/execution-schema) · [Errors and exit codes](https://brianrhenderson.github.io/circuit-cli/reference/errors)
 
 The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets and disposable fixtures.
 

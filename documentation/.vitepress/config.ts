@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 const repo = 'https://github.com/BrianRHenderson/circuit-cli';
+const base = process.env.DOCS_BASE ?? '/';
 
 export default defineConfig({
   title: 'Circuit',
@@ -9,9 +10,9 @@ export default defineConfig({
   cleanUrls: true,
   srcExclude: ['README.md'],
   lastUpdated: true,
-  base: process.env.DOCS_BASE ?? '/',
+  base,
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
     ['meta', { name: 'theme-color', content: '#0d9488' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: 'Circuit | Test AI agents with Vitest' }],

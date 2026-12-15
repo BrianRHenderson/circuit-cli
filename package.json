@@ -2,6 +2,12 @@
   "name": "circuit-cli",
   "version": "0.1.0",
   "description": "A local-first test framework for agentic applications",
+  "homepage": "https://brianrhenderson.github.io/circuit-cli/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BrianRHenderson/circuit-cli.git"
+  },
+  "bugs": "https://github.com/BrianRHenderson/circuit-cli/issues",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
