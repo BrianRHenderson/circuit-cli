@@ -80,7 +80,7 @@ Creates a minimal `circuit.config.ts`. It never overwrites an existing file.
 
 ### `circuit help`
 
-Prints a usage summary.
+Prints a usage summary. `circuit test --help` (or `circuit help test`) lists the test options.
 
 ## Options
 
@@ -95,7 +95,8 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--trials <n>` | `trials` | Trials per test |
 | `--min-pass-rate <0-1>` | `minPassRate` | Required pass rate |
 | `--timeout <ms>` | `timeout` | Per-execution timeout |
-| `--concurrency <n>` | `concurrency` | Trials at once |
+| `--concurrency <n>` | `concurrency` | Trials of one test at once |
+| `--file-concurrency <n>` | `fileConcurrency` | Test files at once. `1` runs files one after another. |
 | `--retries <n>` | `retries` | Retries for infrastructure errors |
 | `--reporter <list>` | `reporters` | Comma-separated: `terminal`, `json`, `junit` |
 | `--outputFile <path>` | | Write the machine reporter's output to a file. Also `--output-file`. |
@@ -106,8 +107,9 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--include-inconclusive` | | With `--rerun`, also select inconclusive cases |
 | `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
+| `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. Any command. |
 
-Other Vitest CLI options are passed through to Vitest.
+Other Vitest CLI options are passed through to Vitest. Run `npx vitest --help` to list them.
 
 ## Reporters
 

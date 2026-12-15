@@ -183,14 +183,36 @@ export async function evaluateRequirements(
 ) {
   return Promise.all(requirements.map((c) => evaluate(record, c, evaluator, options)));
 }
-export function openAIEvaluator(options: {
-  apiKey: string;
+export interface OpenAIEvaluatorOptions {
+  /** Required for api.openai.com. Optional when `baseURL` points at a server that needs no key. */
+  apiKey?: string;
   model: string;
+  /** An OpenAI-compatible API root. Default `https://api.openai.com/v1`. */
+  baseURL?: string;
+  /** Recorded as the evaluator's provider. Default `openai`. */
+  provider?: string;
   fetch?: typeof fetch;
   timeout?: number;
   maxModelCallCost?: number;
-}): Evaluator {
-  if (!options.apiKey || !options.model) throw Error('Configure a model and API key explicitly.');
+}
+/**
+ * A judge that runs a local Ollama model through Ollama's OpenAI-compatible API. No key and no
+ * network beyond `baseURL` (default `http://localhost:11434/v1`). Cost isn't reported.
+ */
+export function ollamaEvaluator(
+  options: Omit<OpenAIEvaluatorOptions, 'provider' | 'apiKey' | 'maxModelCallCost'>,
+): Evaluator {
+  return openAIEvaluator({
+    ...options,
+    baseURL: options.baseURL ?? 'http://localhost:11434/v1',
+    timeout: options.timeout ?? 120000,
+    provider: 'ollama',
+  });
+}
+export function openAIEvaluator(options: OpenAIEvaluatorOptions): Evaluator {
+  if (!options.model || (!options.apiKey && !options.baseURL))
+    throw Error('Configure a model and API key explicitly.');
+  const endpoint = (options.baseURL ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
   return {
     budgetAware: true,
     async evaluate(record, requirement, context) {
@@ -200,10 +222,10 @@ export function openAIEvaluator(options: {
         }
       ).modelCall(
         async () => ({
-          value: await (options.fetch ?? fetch)('https://api.openai.com/v1/chat/completions', {
+          value: await (options.fetch ?? fetch)(endpoint, {
             method: 'POST',
             headers: {
-              Authorization: 'Bearer ' + options.apiKey,
+              ...(options.apiKey ? { Authorization: 'Bearer ' + options.apiKey } : {}),
               'Content-Type': 'application/json',
             },
             signal: AbortSignal.timeout(options.timeout ?? 30000),
@@ -266,7 +288,7 @@ export function openAIEvaluator(options: {
         explanation: answer.explanation,
         evidence: answer.ids.map((eventId) => ({ eventId })),
         evaluator: {
-          provider: 'openai',
+          provider: options.provider ?? 'openai',
           model: options.model,
           version: body.model,
         },

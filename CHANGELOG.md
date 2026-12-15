@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Improvements from running Circuit against a local Ollama model.
+
+### Changed
+
+- An agent's own failure is now a failed trial, not an error. When the agent throws, times out or exhausts a `budget` or `testBudget`, `run` rejects with an `ExecutionError` whose new `origin` is `'agent'`, and the trial counts against `minPassRate` like an assertion. Infrastructure failures (`origin: 'infrastructure'`: an `InfrastructureError` anywhere in the `cause` chain, Node's `fetch failed`, network codes such as `ECONNREFUSED`, and HTTP 429 or 5xx `status`/`statusCode`) and harness faults (`origin: 'harness'`: invalid run options, outside cancellation, run-budget refusals and lost budget sessions) are still errors. Before, one throwing trial made the whole test an error whatever the pass rate.
+- Infrastructure failures inside the agent are now retried, like an `InfrastructureError` thrown from the test.
+- The terminal report leaves out tool, model and usage metrics that the adapter declares it can't observe, and evaluator cost when no evaluator ran. `?` now means a metric should have been observable but wasn't.
+
+### Added
+
+- `fileConcurrency` config option (project scope only, left out of `configHash`) and `--file-concurrency` flag cap how many test files run at once. `1` keeps tests that share one local model from queueing behind each other and skewing latency metrics.
+- `--env-file <path>` loads a dotenv file before the config and tests load.
+- `circuit test --help` lists Circuit's test options instead of Vitest's help.
+- Reports flag a setting a test chose that a CLI flag replaced, such as `--trials 10` on a test with `trials: 1`: a terminal line, and `cliOverrides` in the JSON report.
+- `ollamaEvaluator({ model })` judges with a local Ollama model, and `openAIEvaluator` accepts `baseURL` and `provider` for any OpenAI-compatible server. The API key is optional when `baseURL` is set.
+- `defineModelCall({ name, prompt, call, parse })` builds an adapter for code that makes one model call and no tool calls.
+- `circuit init` warns when the project's own Vitest is a different major than Circuit's. The quickstart explains how to run Circuit next to an existing Vitest suite.
+- `isInfrastructureError(error)` and `isTransportFailure(error)`.
+
 ## [0.1.0](https://www.npmjs.com/package/circuit-cli/v/0.1.0) - 2026-12-15
 
 First stable release, published under the `latest` tag. Changes since 0.1.0-alpha.4:

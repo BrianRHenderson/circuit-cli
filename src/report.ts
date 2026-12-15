@@ -143,28 +143,34 @@ export function terminal(run: RunReport) {
     lines.push(
       interval('Conclusive success', report.conclusiveSuccessInterval),
     );
-    const m = report.metrics;
-    if (m.executions)
+    for (const o of report.cliOverrides ?? [])
       lines.push(
-        '  Median ' +
-          m.median?.toFixed(1) +
-          ' ms, P95 ' +
-          m.p95?.toFixed(1) +
-          ' ms, model calls ' +
-          (m.modelCalls ?? '?') +
-          ', tools ' +
-          (m.toolCalls ?? '?') +
-          ', steps ' +
-          (m.steps ?? '?') +
-          ', tokens ' +
-          (m.tokens ?? '?') +
-          ', cost ' +
-          (m.cost ?? '?') +
-          ', average ' +
-          (m.averageCost ?? '?') +
-          ', evaluator cost ' +
-          (m.evaluator.cost ?? '?'),
+        '  CLI ' + o.setting + ' ' + JSON.stringify(o.cli) + ' replaced the test\'s ' + JSON.stringify(o.test),
       );
+    const m = report.metrics;
+    if (m.executions) {
+      // Leave out a metric the adapter declares it can't observe; keep '?' for metrics that should
+      // have been observable but weren't.
+      const records = report.trials.flatMap((t) => t.attempts.flatMap((a) => a.records));
+      const unobservable = (key: 'tools' | 'models' | 'usage') =>
+        records.length > 0 && records.every((r) => r.coverage?.[key] === 'unavailable');
+      const parts = [
+        'Median ' + m.median?.toFixed(1) + ' ms',
+        'P95 ' + m.p95?.toFixed(1) + ' ms',
+        ...(unobservable('models') ? [] : ['model calls ' + (m.modelCalls ?? '?')]),
+        ...(unobservable('tools') ? [] : ['tools ' + (m.toolCalls ?? '?')]),
+        ...(unobservable('models') ? [] : ['steps ' + (m.steps ?? '?')]),
+        ...(unobservable('usage')
+          ? []
+          : [
+              'tokens ' + (m.tokens ?? '?'),
+              'cost ' + (m.cost ?? '?'),
+              'average ' + (m.averageCost ?? '?'),
+            ]),
+        ...(m.evaluator.calls ? ['evaluator cost ' + (m.evaluator.cost ?? '?')] : []),
+      ];
+      lines.push('  ' + parts.join(', '));
+    }
     for (const t of report.trials)
       for (const a of t.attempts) {
         if (a.verdict !== 'pass') {

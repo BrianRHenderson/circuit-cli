@@ -429,7 +429,8 @@ it.each(['reserve', 'dispatch'] as const)('halts after a lost %s acknowledgement
 
 it('makes a swallowed agent session loss fatal before provider invocation', async () => {
   const { startBudgetCoordinator, budgetRequest } = await import('../src/run-budget-ipc.js');
-  const { createEnvironment, runAgent } = await import('../src/core.js');
+  const { createEnvironment, runAgent, ExecutionError } = await import('../src/core.js');
+  const { classify, runTrials } = await import('../src/trials.js');
   const coordinator = await startBudgetCoordinator({ modelCalls: 1 });
   try {
     const generation = (await budgetRequest(coordinator.endpoint, { action: 'generation' })).generation!;
@@ -441,11 +442,11 @@ it('makes a swallowed agent session loss fatal before provider invocation', asyn
       },
       async close() {},
     };
-    const env = {
+    const env = () => ({
       ...createEnvironment(),
       runBudget: { endpoint: coordinator.endpoint, generation, session },
-    };
-    await expect(
+    });
+    const catching = () =>
       runAgent(
         {
           name: 'catching',
@@ -461,10 +462,17 @@ it('makes a swallowed agent session loss fatal before provider invocation', asyn
           },
         },
         { input: null, mode: 'live' },
-        env,
-      ),
-    ).rejects.toThrow(/session lost/);
+        env(),
+      );
+    const error = await catching().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ExecutionError);
+    expect((error as InstanceType<typeof ExecutionError>).message).toMatch(/session lost/);
     expect(calls).toBe(0);
+    // A lost budget session is the harness's fault: it stays an error whatever the pass rate.
+    expect((error as InstanceType<typeof ExecutionError>).origin).toBe('harness');
+    expect(classify(error)).toBe('error');
+    const report = await runTrials(async () => void (await catching()), { trials: 2, minPassRate: 0 });
+    expect(report).toMatchObject({ errors: 2, failed: 0, verdict: 'error' });
   } finally {
     await coordinator.close();
   }

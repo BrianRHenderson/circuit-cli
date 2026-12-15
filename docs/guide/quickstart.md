@@ -54,10 +54,10 @@ npx circuit test
 ```txt
 PASS greets the user (tests/hello.circuit.test.ts:3)
   1/1 passed (100.0%), 0 failed, 0 errors, 0 inconclusive, 0 missing
-  Median 5.4 ms, P95 5.4 ms, model calls ?, tools ?, steps ?, tokens ?, cost ?, …
+  Median 5.4 ms, P95 5.4 ms
 ```
 
-Each test reports its verdict, pass count and metrics. A `?` means Circuit couldn't observe that metric. A plain function exposes no tool or model calls, for example.
+Each test reports its verdict, pass count and metrics. A plain function exposes no tool or model calls, so those metrics are left out. A `?` means a metric should have been observable but wasn't.
 
 Circuit uses Vitest discovery, so existing Vitest config, projects and setup files apply.
 
@@ -118,6 +118,23 @@ export default defineConfig({
   include: ['tests/**/*.circuit.test.ts'],
 });
 ```
+
+## Next to an existing Vitest suite
+
+Circuit runs its own Vitest (4.x). If your project already has a Vitest suite, Vitest's default include also matches `*.circuit.test.ts`, so plain `vitest` would load Circuit files under your Vitest too.
+
+Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vitest config, so an `exclude` there would hide its own files from Circuit as well:
+
+```json [package.json]
+{
+  "scripts": {
+    "test": "vitest run --exclude \"**/*.circuit.test.ts\"",
+    "test:agents": "circuit test"
+  }
+}
+```
+
+`circuit init` prints a reminder when it finds a different Vitest major in `package.json`.
 
 ## Next steps
 

@@ -119,8 +119,8 @@ All options: [Configuration](/reference/config).
 | Verdict | Comes from | Exit code |
 | --- | --- | --- |
 | `pass` | Pass rate met | `0` |
-| `fail` | Assertion failure, or pass rate not met | `1` |
-| `error` | Any other thrown error, including `ExecutionError` and `InfrastructureError` | `2` |
+| `fail` | Assertion failure, the agent threw or timed out, or pass rate not met | `1` |
+| `error` | `InfrastructureError`, harness faults and any other thrown error | `2` |
 | `inconclusive` | `InconclusiveError` or not enough evidence | `3` |
 
 When verdicts are mixed, the exit code follows the precedence `2` > `1` > `3` > `0`. See [Errors and exit codes](/reference/errors).

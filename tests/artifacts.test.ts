@@ -75,7 +75,7 @@ test('reports the expected verdicts', () => {
     ['passes', 'pass'],
     ['fails', 'fail'],
     ['retries', 'pass'],
-    ['throws', 'error'],
+    ['throws', 'fail'],
     ['always', 'pass'],
   ]);
 });
