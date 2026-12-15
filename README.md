@@ -431,6 +431,48 @@ Free-form language detection is heuristic. A successful event only proves what t
 
 Use `calibrate(cases, evaluator, repeats)` separately to review agreement, inconsistent verdicts and critical disagreements. The offline reference set in `tests/evaluation.test.ts` illustrates the procedure.
 
+For versioned, offline comparisons, assign stable IDs to reviewed recordings and use the same references for each evaluator:
+
+```ts
+import {
+  createCalibrationReport,
+  serializeCalibrationReport,
+  parseCalibrationReport,
+  compareCalibrationReports,
+} from "circuit-cli";
+
+const references = [
+  {
+    id: "refund-1",
+    record,
+    requirement: { criterion: "policy", critical: true },
+    expected: "fail" as const,
+  },
+];
+const oldReport = await createCalibrationReport(
+  references,
+  oldEvaluator,
+  "v1",
+  3,
+);
+const newReport = await createCalibrationReport(
+  references,
+  newEvaluator,
+  "v2",
+  3,
+);
+const saved = serializeCalibrationReport(oldReport); // store this JSON locally
+const comparison = compareCalibrationReports(
+  parseCalibrationReport(saved),
+  newReport,
+);
+console.log(comparison.paired, comparison.overallDelta);
+```
+
+A new pass for the critical expected failure appears under `paired` with `caseId: 'refund-1'`, `criterion: 'policy'`, a positive `delta.criticalFalsePasses`, and zero-based repeat indices for each version. Reports omit evidence, explanations, and exception text. Pass a redaction policy as the fifth argument when identifiers or evaluator labels contain sensitive values. IDs must be stable and unique per criterion after redaction; collisions are rejected.
+
+Recording hashes cover the entire execution, including IDs and timestamps. A changed recording produces a `recordingWarnings` entry while the pair and aggregate delta remain available. Added or removed keys, changed criterion definitions or expectations, and unequal repeat counts suppress `overallDelta` (set to `null`); inspect the corresponding comparison fields before drawing conclusions. Errors are counted separately from disagreements and verdict variation.
+
 ## Configuration and CLI
 
 `npx circuit init` creates `circuit.config.ts` without replacing an existing file. Configuration is optional. The example below restricts live calls and evaluation. By default, Circuit runs one mock trial at a time and permits explicit live mode and evaluator selection.

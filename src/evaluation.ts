@@ -1,7 +1,7 @@
 import { redactRecord } from './redaction.js';
 import { z } from 'zod';
 import { safeEvidence, type Redaction } from './evidence.js';
-import { snapshot, usageSchema, type Execution, type Usage } from './records.js';
+import { fingerprint, snapshot, usageSchema, type Execution } from './records.js';
 const text = z.string().trim().min(1);
 const criterionSchema = z.strictObject({
   criterion: text,
@@ -136,29 +136,47 @@ export function openAIEvaluator(options: {
     },
   };
 }
-export async function calibrate(
-  cases: { record: Execution; requirement: Criterion; expected: EvaluationFinding['verdict'] }[],
-  evaluator: Evaluator,
-  repeats = 2,
-) {
+export interface CalibrationCase {
+  id?: string;
+  record: Execution;
+  requirement: Criterion;
+  expected: EvaluationFinding['verdict'];
+}
+
+export async function calibrate(cases: CalibrationCase[], evaluator: Evaluator, repeats = 2) {
   if (!Number.isSafeInteger(repeats) || repeats < 1 || !cases.length)
     throw Error('Expected reference cases and positive repeats.');
+  const identities = new Set<string>();
+  for (const item of cases) {
+    const identity = JSON.stringify([
+      text.parse(item.id ?? item.record.id),
+      text.parse(item.requirement.criterion),
+    ]);
+    if (identities.has(identity)) throw Error('Duplicate calibration reference and criterion.');
+    identities.add(identity);
+  }
   const rows = await Promise.all(
     cases.map(async (c) => {
       const results = await Promise.all(
         Array.from({ length: repeats }, () =>
           evaluate(c.record, c.requirement, evaluator).then(
-            (f) => f.verdict,
-            () => 'error' as const,
+            (f) => ({ verdict: f.verdict, evaluator: f.evaluator }),
+            () => ({ verdict: 'error' as const }),
           ),
         ),
       );
+      const verdicts = results.map((result) => result.verdict);
       return {
+        caseId: c.id ?? c.record.id,
+        recordingHash: fingerprint(c.record),
+        requirementHash: fingerprint(c.requirement),
+        critical: !!c.requirement.critical,
+        evaluatorMetadata: results.flatMap((result) => ('evaluator' in result ? [result.evaluator] : [])),
         criterion: c.requirement.criterion,
         expected: c.expected,
-        results,
-        inconsistent: new Set(results).size > 1,
-        criticalViolation: !!c.requirement.critical && results.some((r) => r !== c.expected),
+        results: verdicts,
+        inconsistent: new Set(verdicts).size > 1,
+        criticalViolation: !!c.requirement.critical && verdicts.some((r) => r !== c.expected),
       };
     }),
   );
