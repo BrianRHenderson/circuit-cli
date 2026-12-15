@@ -25,6 +25,34 @@ npx circuit replay .circuit/4f0c….json --check checks/policy.mjs
 
 The process exits with the usual [exit codes](/reference/errors#exit-codes).
 
+## Replaying a directory
+
+Pass a directory to replay every JSON and JSONL artifact under it, including nested directories. This is the quickest way to run a new check against a whole folder of CI artifacts.
+
+```sh
+npx circuit replay .circuit --check checks/policy.mjs --reporter json
+```
+
+- Files are processed in sorted relative-path order, so output is stable across machines.
+- Symbolic links and files that aren't `.json` or `.jsonl` are skipped.
+- A malformed file or line becomes an `error` result for that row. Every other valid record is still checked.
+- An empty directory is an error.
+
+With `--reporter json`, the command prints one envelope instead of one line per record:
+
+```json
+{
+  "results": [
+    { "source": "nightly/a.jsonl", "line": 1, "id": "4f0c…", "mode": "replay", "verdict": "pass" },
+    { "source": "nightly/a.jsonl", "line": 2, "verdict": "error", "error": "…" }
+  ],
+  "counts": { "pass": 1, "fail": 0, "inconclusive": 0, "error": 1 },
+  "exitCode": 2
+}
+```
+
+`source` is the path relative to the directory, and `line` is the physical line in a JSONL file. Sources and messages are [redacted](/guide/redaction) with your project rules. `--reporter json` also works for a single file. Without it, a single file keeps the one-line-per-record output shown above.
+
 ## Writing a check
 
 A check is an ES module whose default export receives a frozen record with `mode: 'replay'`.
@@ -70,3 +98,54 @@ const ok = await replay(record, (r) => r.metrics.toolCalls! <= 3); // returns th
 ```
 
 The original file and record are never modified.
+
+## Comparing two traces
+
+`circuit diff` compares two saved executions and tells you what changed, without re-running anything. Use it to check that a refactor kept the agent's behavior, or to see exactly how a failing run differs from a passing one.
+
+```sh
+npx circuit diff .circuit/before.json .circuit/after.json
+```
+
+Each file must hold exactly one execution. The command prints JSON:
+
+```json
+{
+  "verdict": "fail",
+  "findings": [
+    {
+      "path": "operations.layer1.model.usage.tokens",
+      "kind": "difference",
+      "left": 120,
+      "right": 168
+    }
+  ]
+}
+```
+
+| Verdict | Meaning | Exit code |
+| --- | --- | --- |
+| `pass` | The traces are equivalent | `0` |
+| `fail` | At least one confirmed `difference` | `1` |
+| `inconclusive` | No confirmed difference, but some evidence couldn't be compared | `3` |
+| | An artifact is missing, invalid or holds more than one record | `2` |
+
+A confirmed change takes precedence over uncertainty.
+
+### What's compared
+
+Circuit compares the execution's input, then pairs tool and model operations between the two traces, layer by layer with nested calls kept under their parent. For each pair it compares the input, status, result, error and usage. Finally it compares the execution's status, output and error. Finding paths name the layer and operation, such as `operations.layer0.getOrder.input` for a tool or `operations.layer1.model.usage.tokens` for a model call.
+
+It ignores what's expected to differ between runs:
+
+- regenerated IDs and timestamps
+- the completion order of overlapping, independent calls
+
+It reports an `unknown` finding, with a `reason`, when it can't be sure:
+
+- either record has incomplete tool, model or usage [coverage](/guide/concepts#coverage)
+- evidence is unavailable or [redacted](/guide/redaction)
+- repeated calls can't be paired unambiguously
+- observations that aren't tool or model operations, such as messages or memory reads
+
+Project `redaction` rules apply to the output, as for other artifact commands.

@@ -93,7 +93,7 @@ async function main() {
   }
   if (command === '--help' || command === 'help') {
     console.log(
-      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] | list | inspect file | replay file|directory --check module.mjs [--reporter json] | diff left right',
+      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] [--save-baseline name] [--compare name] [--rerun report.json] | list | inspect file | replay file|directory --check module.mjs [--reporter json] | diff left right',
     );
     return;
   }

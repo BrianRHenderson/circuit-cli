@@ -110,6 +110,28 @@ const keywordJudge: Evaluator = {
 | `evaluator` | `{ provider, model, version? }` |
 | `usage` | Optional token and cost usage |
 
+### Budgets
+
+When a [run budget](/guide/budgets#run-budgets) is configured, an evaluator's model calls count against it. A custom evaluator that calls a model must declare `budgetAware: true` and send each request through the `context` passed as the third argument:
+
+```ts
+const judge: Evaluator = {
+  budgetAware: true,
+  async evaluate(evidence, criterion, context) {
+    const verdict = await context!.modelCall(
+      async () => {
+        const response = await callMyJudge(evidence, criterion);
+        return { value: response.finding, cost: response.cost, source: 'provider' };
+      },
+      0.02, // guaranteed maximum cost of this call
+    );
+    return verdict;
+  },
+};
+```
+
+An evaluator that doesn't declare `budgetAware` is blocked under a run budget, and the evaluation is inconclusive. A purely local evaluator can declare `budgetAware: true` and never call `modelCall`. Circuit always passes `context` when it runs an evaluator. Without a run budget, `modelCall` simply runs the call. The parameter is optional in the type only so evaluators can be called directly in your own tests.
+
 ### Validation
 
 Circuit doesn't take a judge's word for it:
@@ -137,6 +159,66 @@ const report = await calibrate(
 ```
 
 The report shows agreement with expected verdicts, verdicts that changed between repeats, and critical disagreements. The repository's [`tests/evaluation.test.ts`](https://github.com/BrianRHenderson/circuit-cli/blob/main/tests/evaluation.test.ts) has an offline reference set.
+
+## Comparing evaluator versions
+
+When you change a judge's prompt or model, check that it still agrees with your reviewed cases. Calibration reports turn a calibration run into a versioned JSON file you can store and compare later, without re-running the old judge.
+
+Give each reviewed recording a stable `id`, and use the same references for every version:
+
+```ts
+import { readFile, writeFile } from 'node:fs/promises';
+import {
+  createCalibrationReport,
+  serializeCalibrationReport,
+  parseCalibrationReport,
+  compareCalibrationReports,
+} from 'circuit-cli/evidence';
+
+const references = [
+  {
+    id: 'refund-1',
+    record,
+    requirement: { criterion: 'policy', critical: true },
+    expected: 'fail' as const,
+  },
+];
+
+const oldReport = await createCalibrationReport(references, oldJudge, 'v1', 3);
+await writeFile('calibration/v1.json', serializeCalibrationReport(oldReport));
+
+// Later, after changing the judge:
+const newReport = await createCalibrationReport(references, newJudge, 'v2', 3);
+const comparison = compareCalibrationReports(
+  parseCalibrationReport(await readFile('calibration/v1.json', 'utf8')),
+  newReport,
+);
+
+console.log(comparison.overallDelta);
+```
+
+`createCalibrationReport(cases, evaluator, version, repeats = 2, redaction?)` runs each case `repeats` times and records, per case and criterion, the verdicts, counts of passes, fails, inconclusive results, errors, disagreements, inconsistent verdicts and critical false passes, plus hashes of the requirement and recording. Reports never include evidence, explanations or exception text.
+
+### Reading a comparison
+
+Deltas are **right minus left**, so a positive `criticalFalsePasses` means the new judge passes more critical cases it should fail.
+
+| Field | Contains |
+| --- | --- |
+| `paired` | Each case and criterion in both reports, with both versions' results, zero-based repeat indices of critical false passes, and a `delta` of every count |
+| `overallDelta` | Summed deltas across paired cases, or `null` when the reports aren't comparable |
+| `added`, `removed` | Cases only in the right or left report |
+| `changedCriteria`, `changedCriterionSets`, `changedExpectations` | References whose criterion definition, set of criteria or expected verdict changed |
+| `recordingWarnings` | Cases whose recording hash changed |
+| `unequalRepeats` | Cases run a different number of times in each report |
+
+`overallDelta` is `null` when cases were added or removed, criteria or expectations changed, or repeat counts differ. Check those fields before drawing conclusions.
+
+A changed recording only produces a warning, since recording hashes cover the whole execution, including IDs and timestamps. Errors are counted separately from disagreements and verdict variation.
+
+### Redaction
+
+Pass a [redaction](/guide/redaction) policy as the fifth argument when case IDs, criteria or evaluator labels contain sensitive values. IDs must stay unique per criterion after redaction. A policy that would merge two IDs is rejected.
 
 ## Turning it off
 

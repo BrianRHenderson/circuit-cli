@@ -20,6 +20,8 @@ test(
 ```txt
 PASS answers the return-policy question (tests/policy.circuit.test.ts:3)
   19/20 passed (95.0%), 1 failed, 0 errors, 0 inconclusive, 0 missing
+  Recorded success (19/20): 95% Wilson interval [76.4%, 99.1%]
+  Conclusive success (19/20): 95% Wilson interval [76.4%, 99.1%]
   Median 842.0 ms, P95 1910.3 ms, model calls 40, tools 20, steps 40, tokens 51200, cost 0.031, …
 ```
 
@@ -92,6 +94,41 @@ test('uses the sandbox', { retries: 2 }, async ({ run }) => {
 
 Every attempt is kept in the report.
 
+## Confidence intervals
+
+19 passes out of 20 is a 95% pass rate, but with only 20 trials the agent's true rate could plausibly be much lower. Each report includes two-sided 95% [Wilson score intervals](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) so you can see how much the sample actually tells you.
+
+| Interval | Successes / denominator | Answers |
+| --- | --- | --- |
+| `recordedSuccessInterval` | `passed / planned` | How often did a scheduled trial produce a recorded pass? |
+| `conclusiveSuccessInterval` | `passed / (passed + failed)` | Among trials with a clear pass or fail, how often did it pass? |
+
+Missing, errored and inconclusive trials count in the planned denominator but have no pass-or-fail outcome, so they're left out of the conclusive interval. If no trial was conclusive, that interval is `null`, and the terminal shows it as unavailable.
+
+```ts
+import assert from 'node:assert/strict';
+import { runTrials } from 'circuit-cli';
+
+const report = await runTrials(
+  (_env, trial) => {
+    assert.ok(trial <= 5);
+  },
+  { trials: 10, minPassRate: 0.5 },
+);
+
+console.log(report.conclusiveSuccessInterval);
+// { method: 'wilson', confidence: 0.95, successes: 5, total: 10,
+//   lower: ~0.237, upper: ~0.763 }
+```
+
+JSON reports keep the unrounded bounds. The terminal rounds them to one decimal place.
+
+::: warning Descriptive only
+Intervals don't change the verdict or the `minPassRate` check. They assume trials are independent and similarly distributed. Correlated trials, such as ones sharing a cache or a rate-limited provider, or outcomes that go missing selectively, can make the bounds misleading.
+:::
+
+As a rule of thumb, even 20 out of 20 passes only rules out true pass rates below about 84%. If you need to tell 95% from 99%, you need far more trials.
+
 ## Metrics
 
 The report for each test includes:
@@ -120,5 +157,5 @@ const report = await runTrials(
   { trials: 10, minPassRate: 0.9 },
 );
 
-console.log(report.verdict, report.passed, report.planned);
+console.log(report.verdict, report.passed, report.planned, report.recordedSuccessInterval);
 ```

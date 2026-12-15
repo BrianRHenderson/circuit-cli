@@ -57,10 +57,10 @@ The default path runs **fully offline**. No API key, no network, no flaky provid
   <div class="feature"><strong>Offline by default</strong><p>Mock tools and script model replies. Live calls are opt-in and can be locked off.</p></div>
   <div class="feature"><strong>Behavioral matchers</strong><p>Assert which tools ran, their arguments, order and results, plus step, token and cost limits.</p></div>
   <div class="feature"><strong>Honest verdicts</strong><p>When the trace can't prove a claim, the result is <em>inconclusive</em>, not a false pass.</p></div>
-  <div class="feature"><strong>Trials and pass rates</strong><p>Run a case 20 times, require 95%, and mark checks that must hold every time.</p></div>
-  <div class="feature"><strong>Budgets</strong><p>Cap steps, model calls and spend per run or per test. Overruns are blocked before dispatch.</p></div>
-  <div class="feature"><strong>Evidence and replay</strong><p>Save redacted records, inspect them, and replay new checks without re-running the agent.</p></div>
-  <div class="feature"><strong>Baselines in CI</strong><p>Compare runs and fail the build on pass-rate, latency or cost regressions.</p></div>
+  <div class="feature"><strong>Trials and pass rates</strong><p>Run a case 20 times, require 95%, see a confidence interval, and mark checks that must hold every time.</p></div>
+  <div class="feature"><strong>Budgets</strong><p>Cap steps, model calls and spend per execution, per test or across a whole run. Overruns are blocked before dispatch.</p></div>
+  <div class="feature"><strong>Evidence and replay</strong><p>Save redacted records, replay new checks over a whole folder, and diff two traces without re-running the agent.</p></div>
+  <div class="feature"><strong>Baselines in CI</strong><p>Compare runs, fail the build on pass-rate, latency or cost regressions, and rerun only what failed.</p></div>
 </div>
 
 ## Installation
@@ -118,6 +118,7 @@ Circuit is one npm package with several entry points.
 | `circuit-cli/ai` | The optional [Vercel AI SDK adapter](/guide/ai-sdk). |
 | `circuit-cli/config` | `defineConfig` for `circuit.config.ts`. |
 | `circuit-cli/evidence` | Saving, loading, redacting, replaying and evaluating records. |
+| `circuit-cli/testing` | [Conformance checks](/guide/adapter-conformance) for adapter authors. |
 
 ## Next steps
 

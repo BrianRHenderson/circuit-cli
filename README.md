@@ -8,13 +8,11 @@ Full usage guides live in [`documentation/`](documentation/), a VitePress site. 
 
 Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or later.
 
-To test a local checkout, build a fresh tarball from the source you want to use.
+1. Install the latest pre-release in a test project with `npm install --save-dev circuit-cli@alpha`. Pre-releases are published under the `alpha` dist-tag, so installing without it may give you an older placeholder. The npm package name is `circuit-cli` and the command is `circuit`.
 
-1. Run `pnpm install`, `pnpm build`, and `npm pack` from the repository root.
+    To test a local checkout instead, run `pnpm install`, `pnpm build`, and `npm pack` from the repository root, then install the tarball printed by that run with `npm install --save-dev <path-to-tarball>`.
 
-2. Install the tarball printed by this run of `npm pack` in a test project with `npm install --save-dev <path-to-tarball>`. The npm package name is `circuit-cli` and the command is `circuit`.
-
-3. Create `tests/hello.circuit.test.ts`:
+2. Create `tests/hello.circuit.test.ts`:
 
     ```ts
     import { test, expect } from 'circuit-cli';
@@ -26,7 +24,7 @@ To test a local checkout, build a fresh tarball from the source you want to use.
     });
     ```
 
-4. Run `npx circuit test`.
+3. Run `npx circuit test`.
 
 Circuit uses Vitest discovery and TypeScript support. Existing Vitest project selection, setup files, and file patterns apply.
 
@@ -532,6 +530,8 @@ npx circuit test --reporter json --outputFile reports/circuit.json
 npx circuit test --reporter junit --outputFile reports/circuit.xml
 npx circuit test --save-baseline candidate
 npx circuit test --compare candidate
+npx circuit replay .circuit --check checks/policy.mjs --reporter json
+npx circuit diff .circuit/before.json .circuit/after.json
 ```
 
 `list --reporter json` returns an array of `{ file, name }` objects. Circuit redacts each field before serializing the array.
