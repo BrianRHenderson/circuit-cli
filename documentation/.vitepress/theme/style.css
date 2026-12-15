@@ -1,0 +1,84 @@
+:root {
+  --vp-c-brand-1: #0f766e;
+  --vp-c-brand-2: #0d9488;
+  --vp-c-brand-3: #14b8a6;
+  --vp-c-brand-soft: rgba(20, 184, 166, 0.14);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #0d9488 20%, #6366f1);
+  --vp-font-family-mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
+}
+
+.dark {
+  --vp-c-brand-1: #2dd4bf;
+  --vp-c-brand-2: #14b8a6;
+  --vp-c-brand-3: #0d9488;
+  --vp-c-brand-soft: rgba(45, 212, 191, 0.16);
+}
+
+/* Badge row on the introduction page */
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0 8px;
+}
+.badges img {
+  display: inline-block;
+  height: 20px;
+  margin: 0;
+}
+
+/* Centered intro header */
+.intro-hero {
+  text-align: center;
+  padding: 24px 0 8px;
+}
+.intro-hero img.logo {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 12px;
+}
+.intro-hero h1 {
+  font-size: 44px;
+  line-height: 1.1;
+  margin-bottom: 8px;
+}
+.intro-hero .tagline {
+  font-size: 18px;
+  color: var(--vp-c-text-2);
+  margin: 0 auto;
+  max-width: 560px;
+}
+.intro-hero .badges {
+  justify-content: center;
+}
+
+/* Feature grid */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+.feature-grid .feature {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--vp-c-bg-soft);
+}
+.feature-grid .feature strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.feature-grid .feature p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--vp-c-text-2);
+}
+
+/* Signature lines in the reference */
+.vp-doc .signature {
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+}

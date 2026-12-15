@@ -1,0 +1,116 @@
+---
+description: Test Vercel AI SDK ToolLoopAgent-based agents offline and live.
+---
+
+# Vercel AI SDK
+
+`circuit-cli/ai` runs a real Vercel AI SDK [`ToolLoopAgent`](https://ai-sdk.dev/docs/agents/building-agents), wired to Circuit's tools and model. You get full tool and model coverage with no adapter code.
+
+## Install
+
+The AI SDK packages are optional peer dependencies.
+
+::: code-group
+
+```sh [npm]
+npm install --save-dev ai@6 @ai-sdk/provider@3 zod@4
+```
+
+```sh [pnpm]
+pnpm add --save-dev ai@6 @ai-sdk/provider@3 zod@4
+```
+
+```sh [yarn]
+yarn add --dev ai@6 @ai-sdk/provider@3 zod@4
+```
+
+:::
+
+## Offline test
+
+```ts
+import { test, expect } from 'circuit-cli';
+import { aiAgent } from 'circuit-cli/ai';
+import { z } from 'zod';
+
+const assistant = aiAgent({
+  instructions: 'Look up the order before answering.',
+  tools: { getOrder: z.object({ id: z.string() }) },
+  maxSteps: 4,
+});
+
+test('uses a lookup', async ({ run, tools, model }) => {
+  tools.mock('getOrder', { status: 'shipped' });
+  model
+    .respondWithToolCall('getOrder', { id: 'ORD-123' })
+    .respondWithText('Your order shipped.');
+
+  const result = await run(assistant, { input: 'Where is ORD-123?' });
+
+  expect(result).toHaveCompletedTool('getOrder');
+  expect(result).toHaveStepsAtMost(2);
+  expect(result.output).toBe('Your order shipped.');
+});
+```
+
+Tools are declared as Zod object schemas. Circuit supplies their behavior through `tools.mock` (or `tools.intercept` in live mode), and the scripted `model` drives the loop.
+
+## Options
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `instructions` | `string` | System instructions |
+| `tools` | `Record<string, ZodObject>` | Tool names and input schemas |
+| `maxSteps` | `number` | Upper bound on model steps. Exhausting it fails the run. |
+| `model` | `LanguageModelV3` | A provider model, required for live mode |
+| `temperature` | `number` | Passed to generation |
+| `seed` | `number` | Passed to generation |
+| `pricing` | `{ perMillionInput, perMillionOutput, reference }` | Enables cost estimates |
+
+## What gets recorded
+
+- user and assistant messages
+- every model request, with its text and part kinds, and the normalized response
+- tool request, start and outcome events
+- the final output
+
+Parallel tool calls share their model response as parent and get distinct operation IDs, so `toHaveCalledToolsInOrder(…, 'completion')` works as expected.
+
+## Failure behavior
+
+| Situation | Result |
+| --- | --- |
+| Invalid tool arguments or unknown tool | Fails before the tool runs |
+| Provider error | Fails the run. **Provider retries are disabled**, so flakiness is visible. |
+| Tool failure or interruption | Fails the run |
+| `maxSteps` exhausted | Fails the run |
+| Abort or timeout | The signal reaches the SDK, the provider and every controlled tool |
+
+## Limitations
+
+- Non-streaming generation only.
+- Provider-executed tools aren't supported.
+- Raw provider bodies, hidden reasoning and binary content are not recorded.
+
+## Live runs
+
+```ts
+import { openai } from '@ai-sdk/openai';
+
+const live = aiAgent({
+  model: openai(process.env.CIRCUIT_LIVE_MODEL!),
+  tools: { getOrder: z.object({ id: z.string() }) },
+  maxSteps: 4,
+  pricing: { perMillionInput: 0.4, perMillionOutput: 1.6, reference: 'provider price list, Dec 2026' },
+});
+
+test('live smoke', { mode: 'live', trials: 3 }, async ({ run, tools }) => {
+  tools.intercept('getOrder', async ({ id }) => ({ id, status: 'shipped' }));
+  const result = await run(live, { input: 'Where is ORD-123?' });
+  expect(result).toHaveCompletedTool('getOrder');
+});
+```
+
+Circuit records the requested model, the provider-reported model ID and token totals when the provider exposes them. With `pricing`, it also estimates cost. The prices above are placeholders, so use your provider's.
+
+See [Live mode](/guide/live-mode) for the safety rules.
