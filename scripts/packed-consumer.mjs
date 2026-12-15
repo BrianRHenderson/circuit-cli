@@ -78,7 +78,7 @@ try {
   );
   await writeFile(
     join(dir, 'consumer.check.ts'),
-    `import { test, expect, defineAdapter } from '${packageName}';
+    `import { test, expect, defineAdapter, InfrastructureError } from '${packageName}';
 import { checkAdapterConformance } from '${packageName}/testing';
 const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
 test('installed package passes', async ({ run, conversation }) => {
@@ -107,6 +107,7 @@ test('installed package passes', async ({ run, conversation }) => {
 test('installed package fails', () => { expect(1).toBe(2); });
 test('insufficient coverage', async ({run}) => { expect(await run(()=>'yes',{input:null})).not.toHaveCalledTool('missing'); });
 test('application error', async ({run}) => { await run(()=>{throw Error('Bearer hidden-secret')},{input:null}); });
+test('infrastructure error', async ({run}) => { await run(()=>{throw new InfrastructureError('Bearer hidden-secret')},{input:null}); });
 test('soft checks', async ({run,soft}) => {
  const record=await run(()=>true,{input:null});
  await soft(()=>expect(record).toCompleteWithin(0));
