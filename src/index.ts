@@ -1,4 +1,5 @@
 import { redactRecord } from './redaction.js';
+import { startBudgetSession, type BudgetEndpoint } from './run-budget-ipc.js';
 import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
@@ -64,14 +65,23 @@ function settings() {
     project?: CircuitConfig;
     cli?: CircuitConfig;
     metadata?: Partial<Metadata>;
+    runBudgetEndpoint?: BudgetEndpoint;
     selection?: Record<string, { id: string; fixtureHash: string | null }>;
   };
 }
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   function prepare(options: CircuitTestOptions, datasetSelection?: DatasetSelectionManifest) {
     const { caseId, fixture, metadata, evaluator, setup, ...local } = options;
-    const { project, cli, metadata: projectMeta } = settings();
+    const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
+    if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
+    if (
+      !runBudgetEndpoint &&
+      [config.runBudget, config.runBudget.agent, config.runBudget.evaluator].some(
+        (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
+      )
+    )
+      throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = Math.min(
       2147483647,
@@ -86,104 +96,129 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         if (!expected || expected.id !== testId || expected.fixtureHash !== fixtureHash)
           throw Error('Rerun identity changed after preflight.');
       }
-      const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
-      const report = await runTrials(
-        async (env) => {
-          env.budgets = [ledger];
-          const softErrors: unknown[] = [];
-          async function capture(record: Execution) {
-            env.records.push(record);
-            if (config.artifacts !== 'never')
-              env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
-          }
-          const run: Run = async (agent, opts) => {
-            const limits = resolveConfig(
-              config,
-              { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
-              cli ?? {},
-            );
-            const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
-            try {
-              const result = await runAgent(
-                agent,
-                {
-                  ...opts,
-                  mode: limits.mode,
-                  signal,
-                  timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
-                  budget: limits.budget,
-                  testId,
-                  trial: env.trial,
-                  trialId: env.trialId,
-                  metadata: { ...projectMeta, ...metadata, ...opts.metadata, testHash, fixtureHash },
-                },
-                env,
+      const session = runBudgetEndpoint ? await startBudgetSession(runBudgetEndpoint) : undefined;
+      const generation = session?.generation;
+      try {
+        const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
+        const report = await runTrials(
+          async (env) => {
+            env.budgets = [ledger];
+            if (runBudgetEndpoint && generation)
+              env.runBudget = {
+                endpoint: runBudgetEndpoint,
+                generation,
+                session,
+                enforcement: config.runBudget.enforcement ?? 'hard',
+              };
+            const softErrors: unknown[] = [];
+            async function capture(record: Execution) {
+              env.records.push(record);
+              if (config.artifacts !== 'never')
+                env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
+            }
+            const run: Run = async (agent, opts) => {
+              const limits = resolveConfig(
+                config,
+                { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
+                cli ?? {},
               );
-              await capture(result);
-              return result;
-            } catch (error) {
-              if (error instanceof ExecutionError) await capture(error.execution);
-              throw error;
-            }
-          };
-          const context = Object.assign(Object.create(ctx), env, {
-            run,
-            conversation: conversations(run),
-            async soft(check: () => MaybePromise<void>) {
+              const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
               try {
-                await check();
+                const result = await runAgent(
+                  agent,
+                  {
+                    ...opts,
+                    mode: limits.mode,
+                    signal,
+                    timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
+                    budget: limits.budget,
+                    testId,
+                    trial: env.trial,
+                    trialId: env.trialId,
+                    metadata: {
+                      ...projectMeta,
+                      ...metadata,
+                      ...opts.metadata,
+                      testHash,
+                      fixtureHash,
+                    },
+                  },
+                  env,
+                );
+                await capture(result);
+                return result;
               } catch (error) {
-                softErrors.push(error);
+                if (error instanceof ExecutionError) await capture(error.execution);
+                throw error;
               }
-            },
-          });
-          await assertionScope.run(
-            {
-              findings: env.findings,
-              redaction: config.redaction,
-              evaluator,
-              evaluationEnabled: config.evaluation,
-            },
-            async () => fn(context),
-          );
-          for (const verdict of ['error', 'fail', 'inconclusive'])
-            if (softErrors.some((error) => classify(error) === verdict))
-              throw softErrors.find((error) => classify(error) === verdict);
-        },
-        {
-          ...config,
-          timeout: Math.min(2147483647, config.timeout + 500),
-          signal: ctx.signal,
-          setup,
-          async finalize(result) {
-            if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
-              await Promise.all(result.artifacts.map((file) => unlink(file)));
-              result.artifacts.length = 0;
-            }
-            result.records = result.records.map((record) => safeEvidence(record, config.redaction));
+            };
+            const context = Object.assign(Object.create(ctx), env, {
+              run,
+              conversation: conversations(run),
+              async soft(check: () => MaybePromise<void>) {
+                try {
+                  await check();
+                } catch (error) {
+                  softErrors.push(error);
+                }
+              },
+            });
+            await assertionScope.run(
+              {
+                findings: env.findings,
+                redaction: config.redaction,
+                evaluator,
+                evaluationEnabled: config.evaluation,
+                runBudget: env.runBudget,
+              },
+              async () => fn(context),
+            );
+            for (const verdict of ['error', 'fail', 'inconclusive'])
+              if (softErrors.some((error) => classify(error) === verdict))
+                throw softErrors.find((error) => classify(error) === verdict);
           },
-        },
-      );
-      const summary: TestReport = {
-        ...report,
-        testId,
-        fixtureHash,
-        configHash: fingerprint({ ...config, redaction: { keys: config.redaction.keys ?? [] } }),
-        ...(datasetSelection ? { datasetSelection } : {}),
-      };
-      Object.assign(ctx.task.meta, { circuit: redactRecord(summary, config.redaction) });
-      if (report.verdict === 'pass') return;
-      const details = report.trials
-        .filter((t) => t.verdict !== 'pass')
-        .map((t) => 'Trial ' + t.trial + ' ' + [t.error, ...t.cleanupErrors].filter(Boolean).join(' | '))
-        .join('\n');
-      const message = String(
-        redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
-      );
-      if (report.verdict === 'inconclusive') throw new InconclusiveError(message);
-      const error = Error(message);
-      error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
-      throw error;
+          {
+            ...config,
+            timeout: Math.min(2147483647, config.timeout + 500),
+            signal: ctx.signal,
+            setup,
+            async finalize(result) {
+              if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
+                await Promise.all(result.artifacts.map((file) => unlink(file)));
+                result.artifacts.length = 0;
+              }
+              result.records = result.records.map((record) => safeEvidence(record, config.redaction));
+            },
+          },
+        );
+        const summary: TestReport = {
+          ...report,
+          testId,
+          fixtureHash,
+          configHash: fingerprint({
+            ...config,
+            redaction: { keys: config.redaction.keys ?? [] },
+          }),
+          ...(datasetSelection ? { datasetSelection } : {}),
+        };
+        Object.assign(ctx.task.meta, {
+          circuit: redactRecord(summary, config.redaction),
+        });
+        if (report.verdict === 'pass') return;
+        const details = report.trials
+          .filter((t) => t.verdict !== 'pass')
+          .map((t) => 'Trial ' + t.trial + ' ' + [t.error, ...t.cleanupErrors].filter(Boolean).join(' | '))
+          .join('\n');
+        const message = String(
+          redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
+        );
+        if (report.verdict === 'inconclusive') throw new InconclusiveError(message);
+        const error = Error(message);
+        error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
+        throw error;
+      } finally {
+        await session?.close();
+      }
     }
     return { timeout, execute, registration: { caseId, fixtureHash } };
   }
@@ -215,12 +250,26 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
   return Object.assign(api, { each });
 }
 type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
-const native = base.extend<Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>>({
+const native = base.extend<NativeFixtures>({
   tools: async ({}, use) => use(createEnvironment().tools),
   model: async ({}, use) => use(createEnvironment().model),
   run: async ({ tools, model, task }, use) =>
     use((agent, opts) => runAgent(agent, { ...opts, testId: task.id }, { tools, model })),
   conversation: async ({ run }, use) => use(conversations(run)),
+});
+const nativeExtend = new Proxy(native.extend, {
+  apply(target, _this, args) {
+    if (settings().runBudgetEndpoint)
+      throw Error('test.extend is unsupported with runBudget; use Circuit tests.');
+    return Reflect.apply(target, native, args);
+  },
+});
+const nativeFor = new Proxy(native.for, {
+  apply(target, _this, args) {
+    if (settings().runBudgetEndpoint)
+      throw Error('test.for is unsupported with runBudget; use Circuit tests.');
+    return Reflect.apply(target, native, args);
+  },
 });
 export type TestRegistration = CircuitTest & {
   skip: CircuitTest;
@@ -236,8 +285,8 @@ export function suiteTest(options: CircuitConfig = {}): TestRegistration {
     skip: configured(options, base.skip),
     only: configured(options, base.only),
     concurrent: configured(options, base.concurrent),
-    extend: native.extend,
-    for: native.for,
+    extend: nativeExtend,
+    for: nativeFor,
     todo: base.todo,
   });
 }

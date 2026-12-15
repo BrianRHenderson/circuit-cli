@@ -5,6 +5,15 @@ const budget = z.strictObject({
   steps: z.int().nonnegative().optional(),
   cost: z.number().nonnegative().optional(),
 });
+const runLimit = z.strictObject({
+  modelCalls: z.int().nonnegative().optional(),
+  cost: z.number().nonnegative().optional(),
+});
+const runBudget = runLimit.extend({
+  enforcement: z.enum(['hard', 'soft']).optional(),
+  agent: runLimit.optional(),
+  evaluator: runLimit.optional(),
+});
 const baselineChecks = z
   .strictObject({
     minSamples: positive,
@@ -37,6 +46,7 @@ const schema = z.strictObject({
   reporters: z.array(z.enum(['terminal', 'json', 'junit'])),
   budget,
   testBudget: budget,
+  runBudget,
   evaluation: z.boolean(),
   redaction: z.strictObject({
     keys: z.array(z.string()).optional(),
@@ -64,6 +74,7 @@ const defaults: Config = {
   reporters: ['terminal'],
   budget: {},
   testBudget: {},
+  runBudget: {},
   evaluation: true,
   redaction: {},
 };
