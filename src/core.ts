@@ -180,13 +180,17 @@ export async function runAgent<I, O>(
       }
     if (fatal) throw fatal;
   }
-  /** Runs `fn`; a failure becomes the execution's fatal error before it propagates. */
+  /** Records a run-budget or coordinator failure: fatal to the execution, and not the agent's fault. */
+  function harnessFatal(error: unknown) {
+    fatal = error as Error;
+    harnessFault = true;
+  }
+  /** Runs `fn`; a failure becomes the execution's fatal harness error before it propagates. */
   async function latchFatal<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();
     } catch (error) {
-      fatal = error as Error;
-      harnessFault = true;
+      harnessFatal(error);
       throw error;
     }
   }
@@ -352,7 +356,7 @@ export async function runAgent<I, O>(
         try {
           runBudget?.session?.assertActive();
         } catch (error) {
-          fatal = error as Error;
+          harnessFatal(error);
           throw error;
         }
         signal.throwIfAborted();
@@ -386,7 +390,7 @@ export async function runAgent<I, O>(
               id: budgetId,
             });
           } catch (failure) {
-            fatal = failure as Error;
+            harnessFatal(failure);
           }
         }
         if (!closed && !responded)
