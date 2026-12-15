@@ -2,6 +2,8 @@
 
 Circuit tests TypeScript agents with Vitest. Run a plain function, inspect an immutable trace, assert which tools ran, and repeat a case with fresh fixtures. The default path runs offline without a provider key.
 
+Full usage guides live in [`documentation/`](documentation/), a VitePress site. Run `pnpm install && pnpm dev` there to browse it locally.
+
 ## First test
 
 Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or later.
