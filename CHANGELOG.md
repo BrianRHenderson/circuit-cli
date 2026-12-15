@@ -7,6 +7,27 @@
 - With `artifacts: 'on-failure'` (the default), execution records are kept in memory and written only after a trial's verdict is not `pass`. Passing trials no longer write and then delete files, but a crash mid-trial no longer leaves its records on disk.
 - `BudgetLedger` validates budgets with the same schema as config: unknown keys are rejected, and the error now reads `Invalid budget: <details>`.
 
+## [0.1.0-alpha.5](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.5) - 2026-12-15
+
+### Added
+
+- Baseline regression checks. Configure `baselineChecks` with `minSamples` and tolerances for pass rate, median and P95 latency, execution cost, model calls and critical violations, then run `circuit test --compare <name>`. Each stable case passes, fails or is inconclusive, and the result feeds the exit code. Checks need enough samples, matching fixtures and complete metrics before they decide. ([#1](https://github.com/BrianRHenderson/circuit-cli/pull/1))
+- `circuit diff <left> <right>` compares two single-execution artifacts offline and prints a JSON verdict with findings. Regenerated IDs, timestamps and the completion order of overlapping calls are ignored. Incomplete, redacted or ambiguous evidence is reported as unknown. ([#2](https://github.com/BrianRHenderson/circuit-cli/pull/2))
+- `circuit test --rerun <report.json>` reruns the failed cases from an earlier JSON report under the current settings and filters. Missing, ambiguous or changed cases abort before any test runs. `--include-errors`, `--include-inconclusive` and `--allow-fallback-ids` widen the selection, and the JSON report records the selection under `rerun`. ([#3](https://github.com/BrianRHenderson/circuit-cli/pull/3))
+- `circuit replay <directory>` replays every JSON and JSONL artifact under a directory in sorted path order, skipping symbolic links and other files. Valid records are still checked when another file or line is malformed. `--reporter json` prints one envelope with each result's source and line, verdict counts and the exit code, for directories and single files. ([#4](https://github.com/BrianRHenderson/circuit-cli/pull/4))
+- Trial reports include two-sided 95% Wilson intervals for recorded success (`recordedSuccessInterval`) and conclusive success (`conclusiveSuccessInterval`). The terminal shows rounded bounds. The intervals are descriptive and don't change verdicts. ([#5](https://github.com/BrianRHenderson/circuit-cli/pull/5))
+- `selectDataset(cases, { ids, tags, sample, seed })` filters a dataset and samples it deterministically from a seed, returning the rows and a manifest of the selection with case fingerprints. `test.each` accepts the selection directly, and each selected case's JSON report includes the redacted manifest. ([#6](https://github.com/BrianRHenderson/circuit-cli/pull/6))
+- A new `circuit-cli/testing` entry point with `checkAdapterConformance`, which runs offline probes for cancellation, blocked tools, parallel tools and model usage against an adapter's declared capabilities. Declared capabilities without a fixture fail, and diagnostics never include fixture values or exception text. ([#7](https://github.com/BrianRHenderson/circuit-cli/pull/7))
+- Versioned calibration reports: `createCalibrationReport`, `serializeCalibrationReport`, `parseCalibrationReport` and `compareCalibrationReports` compare evaluator versions on the same stable references, with per-case deltas, recording-hash warnings and optional redaction. ([#8](https://github.com/BrianRHenderson/circuit-cli/pull/8))
+- Run-wide budgets. `runBudget` in `circuit.config.ts` caps model calls and cost across every test worker in a CLI run, with optional `agent` and `evaluator` ceilings. Hard enforcement, the default, requires a guaranteed per-call maximum (`maxModelCallCost` on adapters, `aiAgent` and `openAIEvaluator`). Custom evaluators opt in with `budgetAware: true` and dispatch through `context.modelCall`. Terminal and JSON reports show spending, pending reservations and blocked operations. ([#9](https://github.com/BrianRHenderson/circuit-cli/pull/9))
+- A usage documentation site in `documentation/`, built with VitePress. ([#11](https://github.com/BrianRHenderson/circuit-cli/pull/11))
+
+### Changed
+
+- When `baselineChecks` is configured, `circuit test` requires `--compare`.
+- When `runBudget` is enabled, `runBudget` must be set at project scope, tests must run through the Circuit CLI, and Vitest's `test.extend` and `test.for` are unavailable.
+- A blocked evaluation under a run budget is inconclusive.
+
 ## [0.1.0-alpha.4](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.4) - 2026-12-13
 
 ### Fixed

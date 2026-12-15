@@ -64,6 +64,7 @@ You usually don't rewrite your agent. Pass `context.callTool` and `context.callM
 | `name` | `string` | Recorded as `provenance.adapter` |
 | `capabilities` | `Capabilities` | What the adapter observes and controls. See below. |
 | `metadata` | `Partial<Metadata>` | Optional extra provenance, such as `requestedModel` or `promptHash` |
+| `maxModelCallCost` | `number` | Optional guaranteed upper bound on each model call's cost. Required for hard [run budgets](/guide/budgets#run-budgets) with a cost limit. |
 | `execute` | `(input, context) => Output` | Runs the agent once |
 
 ### Capabilities
@@ -78,6 +79,8 @@ You usually don't rewrite your agent. Pass `context.callTool` and `context.callM
 | `streaming` | `boolean` | Supports streamed model responses |
 | `cancellation` | `boolean` | Stops when `signal` aborts |
 | `live` | `boolean` | May run in [live mode](/guide/live-mode) |
+
+Circuit relies on these declarations being accurate. Use [adapter conformance checks](/guide/adapter-conformance) to verify them.
 
 ## The execution context
 

@@ -1,5 +1,5 @@
 ---
-description: Cap steps, model calls and cost per run or per test, and handle timeouts.
+description: Cap steps, model calls and cost per execution, per test or across a whole run, and handle timeouts.
 ---
 
 # Budgets and timeouts
@@ -44,6 +44,81 @@ Budgets gate controlled model requests through `context.callModel`.
 
 ::: warning The adapter boundary
 Circuit can only police calls that go through the context. A direct SDK call in your agent is invisible to budgets.
+:::
+
+## Run budgets
+
+`budget` and `testBudget` are checked inside one test worker. To cap a whole run, across every test file and worker, set `runBudget` in `circuit.config.ts` and run through the Circuit CLI:
+
+```ts [circuit.config.ts]
+import { defineConfig } from 'circuit-cli/config';
+
+export default defineConfig({
+  runBudget: {
+    modelCalls: 100,
+    cost: 2,
+    agent: { modelCalls: 80 },
+    evaluator: { modelCalls: 20 },
+  },
+});
+```
+
+The CLI starts a coordinator that every worker asks before each controlled model call. Here it allows at most 100 model dispatches in total, including retries and [evaluator](/guide/evaluation) calls, and at most 2 units of spend.
+
+| Option | Description |
+| --- | --- |
+| `modelCalls` | Total controlled model dispatches in the run |
+| `cost` | Total spend in the run, in one currency |
+| `agent` | `{ modelCalls?, cost? }` ceiling for agent calls |
+| `evaluator` | `{ modelCalls?, cost? }` ceiling for evaluator calls |
+| `enforcement` | `'hard'` (default) or `'soft'`. Applies to cost limits. |
+
+The `agent` and `evaluator` limits are **ceilings, not reserved shares**: in the example, agent calls can use up to 80, but if they use 80, only 20 remain for evaluators.
+
+### Hard enforcement
+
+By default, Circuit never risks going over a cost cap. Before each call it reserves the call's **guaranteed maximum** cost, and blocks the call if the reservation would exceed the cap. When the provider reports the real cost, the reservation is settled.
+
+That means every call needs a declared maximum, even when it's zero:
+
+```ts
+const agent = defineAdapter<string, string>({
+  name: 'support',
+  capabilities: { tools: 'complete', models: 'complete', usage: 'complete' },
+  maxModelCallCost: 0.01, // guaranteed upper bound for each call
+  async execute(input, context) {
+    // ...
+  },
+});
+```
+
+`aiAgent` and `openAIEvaluator` accept `maxModelCallCost` too. A call without a guarantee is blocked before dispatch.
+
+A reported cost is treated as confirmed unless it's marked `source: 'estimate'`. For estimated or unknown costs, hard mode keeps the full reservation, so they can't push spend past the cap.
+
+### Soft enforcement
+
+`enforcement: 'soft'` accepts calls without a guaranteed maximum and costs that are unknown. New calls stop once **accounted** spending reaches the cap, so a single call can overrun it. The report records missing costs and overruns.
+
+`modelCalls` limits stay strict in both modes.
+
+### Evaluators
+
+A blocked evaluation is **inconclusive**. Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're blocked. See [Custom evaluators](/guide/evaluation#budgets).
+
+### Reports
+
+Terminal and JSON reports include spending in exact billionth units, pending reservations and every blocked operation.
+
+### Restrictions
+
+- `runBudget` must be set in the project config, not in `suiteTest` or test options.
+- Tests must run through `circuit test`. Running Vitest directly with a run budget configured is an error.
+- Vitest's `test.extend` and `test.for` are unavailable. Use Circuit tests instead.
+- If a worker loses its connection to the coordinator, later calls from that worker are blocked once the loss is detected. A call reserved just before the loss may still start.
+
+::: warning The adapter boundary
+As with every budget, the coordinator can only count calls that go through `context.callModel` or `context.modelCall`.
 :::
 
 ## Timeouts

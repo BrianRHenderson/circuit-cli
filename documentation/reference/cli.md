@@ -50,13 +50,29 @@ Prints the redacted records in a JSON or JSONL file.
 npx circuit inspect .circuit/4f0c….json
 ```
 
-### `circuit replay <file> --check <module>`
+### `circuit replay <file|directory> --check <module>`
 
-Runs a check module against saved records. See [Replay](/guide/replay).
+Runs a check module against saved records. Pass a file, or a directory to replay every JSON and JSONL artifact under it. See [Replay](/guide/replay).
 
 ```sh
 npx circuit replay .circuit/4f0c….json --check checks/policy.mjs
+npx circuit replay .circuit --check checks/policy.mjs --reporter json
 ```
+
+| Flag | Description |
+| --- | --- |
+| `--check <module>` | **Required.** An ES module whose default export checks one record |
+| `--reporter json` | Print a single JSON envelope with every result, verdict counts and the exit code. `json` is the only accepted value. |
+
+### `circuit diff <left> <right>`
+
+Compares two single-execution artifacts and prints a JSON verdict with findings. See [Comparing two traces](/guide/replay#comparing-two-traces).
+
+```sh
+npx circuit diff .circuit/before.json .circuit/after.json
+```
+
+Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.
 
 ### `circuit init`
 
@@ -84,7 +100,11 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--reporter <list>` | `reporters` | Comma-separated: `terminal`, `json`, `junit` |
 | `--outputFile <path>` | | Write the machine reporter's output to a file. Also `--output-file`. |
 | `--save-baseline <name>` | | Save this run as a [baseline](/guide/ci#baselines) |
-| `--compare <name>` | | Compare with a saved baseline |
+| `--compare <name>` | | Compare with a saved baseline. Required when `baselineChecks` is configured. |
+| `--rerun <report.json>` | | Rerun the failed cases from an earlier JSON report. `test` only, not with `--watch`. See [Rerunning failures](/guide/ci#rerunning-failures). |
+| `--include-errors` | | With `--rerun`, also select cases whose verdict was `error` |
+| `--include-inconclusive` | | With `--rerun`, also select inconclusive cases |
+| `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
 
 Other Vitest CLI options are passed through to Vitest.
@@ -94,7 +114,7 @@ Other Vitest CLI options are passed through to Vitest.
 | Reporter | Output |
 | --- | --- |
 | `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test |
-| `json` | The full run report: every case, trial and attempt, findings, metrics and any baseline comparison |
+| `json` | The full run report: every case, trial and attempt, findings, metrics, confidence intervals, dataset selection manifests, run-budget spending, rerun selection and any baseline comparison |
 | `junit` | JUnit XML. Inconclusive tests are `<skipped type="inconclusive">`; trial details go in `<system-out>`. |
 
 `--outputFile` requires exactly one of `json` or `junit`. `terminal` can be combined with it:
@@ -112,4 +132,4 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 | `2` | Infrastructure or execution error, including an empty test selection |
 | `3` | At least one result was inconclusive |
 
-With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`.
+With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`. `circuit replay` and `circuit diff` use the same codes.

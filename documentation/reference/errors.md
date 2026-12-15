@@ -66,6 +66,18 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `An explicit evaluator is required.` | `toSatisfy` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `baselineChecks requires --compare.` | Checks are configured but no baseline named | Add `--compare <name>` |
 | `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
+| `Model call budget exhausted` | A [run budget](/guide/budgets#run-budgets) `modelCalls` limit was reached | Raise the limit or reduce calls |
+| `Cost budget exhausted` | A run budget cost cap would be exceeded | Raise the cap or lower `maxModelCallCost` |
+| `A guaranteed per-call maximum is required for a hard cost budget` | Hard cost enforcement and no `maxModelCallCost` | Set `maxModelCallCost`, or use `enforcement: 'soft'` |
+| `Evaluator must declare budget-aware model dispatch` | A custom evaluator under a run budget without `budgetAware: true` | Route calls through `context.modelCall` and set `budgetAware: true` |
+| `runBudget must be configured at project scope.` | `runBudget` in `suiteTest` or test options | Move it to `circuit.config.ts` |
+| `runBudget requires the Circuit CLI coordinator.` | A run budget with Vitest run directly | Run `circuit test` |
+| `test.extend is unsupported with runBudget; use Circuit tests.` | `test.extend` or `test.for` with a run budget | Use Circuit tests |
+| `Rerun flags require --rerun.` | `--include-errors`, `--include-inconclusive` or `--allow-fallback-ids` alone | Add `--rerun <report.json>` |
+| `--rerun cannot be used with --watch.` | Both flags given | Drop one |
+| `Rerun report has no selected cases.` | Nothing in the report matches the selected verdicts | Add `--include-errors` or `--include-inconclusive`, or there's nothing to rerun |
+| `Replay supports only --reporter json.` | Another reporter passed to `replay` | Use `--reporter json` or omit it |
+| `Expected one execution per artifact.` | `circuit diff` given a file with several records | Split the file, or pick one record |
 
 ## Exit codes
 
@@ -76,4 +88,6 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `2` | Infrastructure or execution error, empty test selection, or interrupted run |
 | `3` | At least one inconclusive result |
 
-Precedence is `2` > `1` > `3` > `0`. `circuit test`, `circuit list` and `circuit replay` all follow it.
+Precedence is `2` > `1` > `3` > `0`. `circuit test`, `circuit list`, `circuit replay` and `circuit diff` all follow it.
+
+With [`baselineChecks`](/guide/ci#regression-checks), a regression beyond tolerance exits `1` and a check that can't be compared exits `3`. A [rerun](/guide/ci#rerunning-failures) whose cases are missing, ambiguous or changed exits `2` before any test runs.

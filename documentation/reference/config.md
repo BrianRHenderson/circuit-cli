@@ -53,6 +53,7 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `budget` | `{ steps?, modelCalls?, cost? }` | `{}` | Limits for each execution |
 | `testBudget` | `{ steps?, modelCalls?, cost? }` | `{}` | Limits across all trials and retries of a test |
+| `runBudget` | `{ modelCalls?, cost?, agent?, evaluator?, enforcement? }` | `{}` | Limits across the whole CLI run, every worker included. Project config only. See [Run budgets](/guide/budgets#run-budgets). |
 
 See [Budgets and timeouts](/guide/budgets).
 
@@ -88,7 +89,7 @@ Three kinds of setting merge instead of overriding:
 | `allowLive`, `evaluation` | Once `false`, stays `false` |
 | `redaction` | `keys` and `secrets` **accumulate** |
 
-Discovery and reporting settings (`include`, `exclude`, `isolation`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file.
+Discovery and reporting settings (`include`, `exclude`, `isolation`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` can only be set there: setting it in `suiteTest` or test options is an error.
 
 ## Per-suite and per-test options
 
@@ -110,7 +111,7 @@ test('tightens them', { trials: 10, budget: { modelCalls: 2 } }, async ({ run })
 
 The returned function also has `skip`, `only`, `concurrent`, `each`, `extend`, `for` and `todo`, like Vitest's `test`.
 
-Individual tests accept every config option above, plus:
+Individual tests accept every config option above except `runBudget`, plus:
 
 | Option | Description |
 | --- | --- |

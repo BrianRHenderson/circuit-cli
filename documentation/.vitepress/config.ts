@@ -51,6 +51,7 @@ export default defineConfig({
           { text: 'Assertions', link: '/guide/assertions' },
           { text: 'Custom matchers', link: '/guide/custom-matchers' },
           { text: 'Conversations', link: '/guide/conversations' },
+          { text: 'Adapter conformance', link: '/guide/adapter-conformance' },
         ],
       },
       {

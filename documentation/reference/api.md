@@ -4,7 +4,7 @@ description: Every export of circuit-cli and its entry points.
 
 # API
 
-Circuit is one package with five entry points. The main entry re-exports everything from `core`, `evidence` and `config`, so in test files you can import anything from `circuit-cli`.
+Circuit is one package with six entry points. The main entry re-exports everything from `core`, `evidence` and `config`, so in test files you can import anything from `circuit-cli` except the `ai` adapter and the `testing` helpers.
 
 ## `circuit-cli`
 
@@ -15,7 +15,7 @@ The entry point for test files. Importing it registers Circuit's matchers on Vit
 ```ts
 test(name: string, fn: (ctx) => void | Promise<void>, timeout?: number): void
 test(name: string, options: CircuitTestOptions, fn: (ctx) => void | Promise<void>): void
-test.each(rows)(name, (row, ctx) => void | Promise<void>): void
+test.each(rows | selection)(name, (row, ctx) => void | Promise<void>): void
 ```
 
 A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials](/guide/trials). Also has `skip`, `only`, `concurrent`, `todo`, `extend` and `for`.
@@ -63,7 +63,7 @@ runTrials(
 ): Promise<TrialReport>
 ```
 
-The trial lifecycle without a Vitest test. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `criticalViolations`, `metrics` and every `trials` outcome.
+The trial lifecycle without a Vitest test. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
 
 ### `processAgent(modulePath, exportName?)`
 
@@ -82,6 +82,17 @@ loadDataset<T>(path: string, schema?: object | boolean): Promise<DatasetCase<T>[
 
 See [Datasets](/guide/datasets).
 
+### `selectDataset(cases, options?)`
+
+```ts
+selectDataset<T>(
+  cases: readonly DatasetCase<T>[],
+  options?: { ids?: string[]; tags?: string[]; sample?: number; seed?: string },
+): { rows: DatasetCase<T>[]; manifest: DatasetSelectionManifest }
+```
+
+Filters and deterministically samples a dataset. Pass the result to `test.each`. See [Selecting cases](/guide/datasets#selecting-cases).
+
 ## `circuit-cli/core`
 
 For running agents outside Vitest. Importing it doesn't touch Vitest.
@@ -93,6 +104,7 @@ defineAdapter<I, O>(adapter: {
   name: string;
   capabilities: Capabilities;
   metadata?: Partial<Metadata>;
+  maxModelCallCost?: number;
   execute(input: I, context: ExecutionContext): O | Promise<O>;
 }): Adapter<I, O>
 ```
@@ -137,16 +149,41 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `redact(value, redaction?)` | Redact any JSON value |
 | `evaluate(record, criterion, evaluator, redaction?)` | Run one [evaluation](/guide/evaluation) |
 | `evaluateRequirements(record, criteria, evaluator, redaction?)` | Run several |
-| `openAIEvaluator({ apiKey, model })` | The built-in OpenAI judge |
+| `openAIEvaluator({ apiKey, model, maxModelCallCost? })` | The built-in OpenAI judge |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
+| `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
+| `serializeCalibrationReport(report)` | Validate a report and return it as JSON |
+| `parseCalibrationReport(json)` | Parse and validate a saved report |
+| `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `Criterion`, `EvaluationFinding`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `Criterion`, `EvaluationFinding`, `CalibrationReport`, `Redaction`.
+
+An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets).
 
 ## `circuit-cli/ai`
 
 ### `aiAgent(options?)`
 
 Returns an adapter around a Vercel AI SDK `ToolLoopAgent`. See [Vercel AI SDK](/guide/ai-sdk#options) for options. Requires the optional peers `ai@6`, `@ai-sdk/provider@3` and `zod@4`.
+
+## `circuit-cli/testing`
+
+Runner-independent helpers for adapter authors. Importing it doesn't touch Vitest.
+
+### `checkAdapterConformance(fixtures)`
+
+```ts
+checkAdapterConformance<I, O>(fixtures: {
+  createAdapter: () => Adapter<I, O>;
+  cancellation?: () => CancellationScenario<I, O>;
+  blockedTool?: () => BlockScenario<I, O>;
+  parallelTools?: () => ParallelScenario<I, O>;
+  modelUsage?: () => Scenario<I, O>;
+  timeout?: number;
+}): Promise<{ scenario: string; status: 'pass' | 'fail' | 'unsupported'; diagnostic: string }[]>
+```
+
+Runs offline probes against an adapter's declared capabilities. See [Adapter conformance](/guide/adapter-conformance).
 
 ## `circuit-cli/config`
 
