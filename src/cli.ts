@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { redactRecord } from './redaction.js';
+import { startBudgetCoordinator } from './run-budget-ipc.js';
 import { manifest } from './package.js';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -279,7 +280,13 @@ async function main() {
     throw Error('baselineChecks requires --compare.');
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
+  const hasBudget = [config.runBudget, config.runBudget.agent, config.runBudget.evaluator].some(
+    (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
+  );
+  const coordinator =
+    command === 'test' && hasBudget ? await startBudgetCoordinator(config.runBudget) : undefined;
   process.env.CIRCUIT_SETTINGS = JSON.stringify({
+    runBudgetEndpoint: coordinator?.endpoint,
     project,
     cli,
     metadata: await provenance(),
@@ -328,8 +335,12 @@ async function main() {
   let code = 2;
   let rerunInfo: { selectedIds: string[]; warnings: string[] } | undefined;
   const reporter: Reporter = {
+    onTestRunStart() {
+      coordinator?.reset();
+    },
     async onTestRunEnd(modules, errors, reason) {
       const report = collectReport(modules, errors, redaction);
+      if (coordinator) report.runBudget = coordinator.snapshot();
       if (rerunInfo) Object.assign(report, { rerun: rerunInfo });
       if (
         options.testNamePattern &&
@@ -420,6 +431,7 @@ async function main() {
     silent: true,
   });
   if (!watch) {
+    await coordinator?.close();
     process.exitCode = code;
     return;
   }
@@ -428,6 +440,7 @@ async function main() {
     if (closing) return;
     closing = true;
     await ctx.close();
+    await coordinator?.close();
     process.exitCode = code;
     process.stdin.pause();
   };

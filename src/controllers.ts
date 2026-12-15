@@ -1,5 +1,6 @@
 import { snapshot, type Usage } from './records.js';
 import { MAX_TIMER_MS } from './internal.js';
+import type { BudgetEndpoint, startBudgetSession } from './run-budget-ipc.js';
 
 export type MaybePromise<T> = T | Promise<T>;
 export type ToolHandler = (input: unknown, signal: AbortSignal) => MaybePromise<unknown>;
@@ -105,7 +106,10 @@ export class ModelController {
     return this;
   }
   respond(result: unknown, usage: Usage = {}) {
-    this.queue.push(() => ({ result: responseSchema.parse(snapshot(result)), usage }));
+    this.queue.push(() => ({
+      result: responseSchema.parse(snapshot(result)),
+      usage,
+    }));
     return this;
   }
   respondWithText(text: string, usage?: Usage) {
@@ -183,6 +187,12 @@ export interface Environment {
   tools: ToolController;
   model: ModelController;
   budgets?: BudgetLedger[];
+  runBudget?: {
+    endpoint: BudgetEndpoint;
+    generation: string;
+    enforcement?: 'hard' | 'soft';
+    session?: Awaited<ReturnType<typeof startBudgetSession>>;
+  };
 }
 export function createEnvironment(): Environment {
   return { tools: new ToolController(), model: new ModelController() };

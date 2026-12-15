@@ -40,6 +40,7 @@ export interface AssertionScope {
   redaction?: Redaction;
   evaluator?: Evaluator;
   evaluationEnabled?: boolean;
+  runBudget?: import('./controllers.js').Environment['runBudget'];
 }
 export const assertionScope = new AsyncLocalStorage<AssertionScope>();
 const bySubject = new WeakMap<object, Finding[]>();
@@ -293,7 +294,7 @@ const builtins = {
     if (scope?.evaluationEnabled === false) throw Error('Evaluation is disabled.');
     const selected = evaluator ?? scope?.evaluator;
     if (!selected) throw Error('An explicit evaluator is required.');
-    const result = await evaluate(value, criterion, selected, scope?.redaction);
+    const result = await evaluate(value, criterion, selected, scope?.redaction, scope?.runBudget);
     return {
       pass: result.verdict === 'inconclusive' ? null : result.verdict === 'pass',
       expected: criterion,

@@ -1,4 +1,5 @@
 import { manifest } from './package.js';
+import { budgetRequest } from './run-budget-ipc.js';
 import { eventSchema } from './records.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -38,6 +39,8 @@ export interface Adapter<I, O> {
   name: string;
   capabilities: Capabilities;
   metadata?: Partial<Metadata>;
+  /** Guaranteed upper bound for each model dispatch, in the run currency. */
+  maxModelCallCost?: number;
   execute(input: I, context: ExecutionContext): MaybePromise<O>;
 }
 export type Agent<I, O> = ((input: I) => MaybePromise<O>) | Adapter<I, O>;
@@ -116,6 +119,7 @@ export async function runAgent<I, O>(
     timedOut = false,
     external: AbortSignal | undefined;
   let fatal: Error | undefined;
+  let adapterMaximum: number | undefined;
   const pending = new Map<string, (error: unknown) => void>();
   const ledgers = [...(env.budgets ?? [])];
   const eventIds = new Set<string>();
@@ -193,12 +197,28 @@ export async function runAgent<I, O>(
       const request = record({ type: 'tool.requested', operationId, name, input: args }, parentId);
       const blocked = env.tools.blockedReason(name, mode);
       if (blocked) {
-        record({ type: 'tool.blocked', operationId, name, error: serializeError(blocked) }, request);
+        record(
+          {
+            type: 'tool.blocked',
+            operationId,
+            name,
+            error: serializeError(blocked),
+          },
+          request,
+        );
         throw blocked;
       }
       const begin = record({ type: 'tool.started', operationId, name }, request);
       pending.set(operationId, (error) =>
-        record({ type: 'tool.cancelled', operationId, name, error: serializeError(error) }, begin),
+        record(
+          {
+            type: 'tool.cancelled',
+            operationId,
+            name,
+            error: serializeError(error),
+          },
+          begin,
+        ),
       );
       try {
         const result = await env.tools.invoke(name, args, signal, mode);
@@ -225,25 +245,109 @@ export async function runAgent<I, O>(
       signal.throwIfAborted();
       markPartial('models');
       const operationId = randomUUID(),
-        request = record({ type: 'model.requested', operationId, input: prompt });
+        request = record({
+          type: 'model.requested',
+          operationId,
+          input: prompt,
+        });
       pending.set(operationId, (error) =>
         record({ type: 'model.failed', operationId, error: serializeError(error) }, request),
       );
-      let responded = false;
+      const budgetId = JSON.stringify({
+        run: env.runBudget?.generation,
+        case: testId,
+        trial,
+        attempt: trialId,
+        execution: id,
+        category: 'agent',
+        operation: operationId,
+      });
+      let responded = false,
+        dispatched = false,
+        settled = false;
       try {
         eachLedger((ledger) => ledger.attempt());
+        let reserved = false;
+        if (env.runBudget) {
+          const { endpoint, generation } = env.runBudget;
+          try {
+            await budgetRequest(endpoint, {
+              action: 'reserve',
+              generation,
+              id: budgetId,
+              category: 'agent',
+              maximum: adapterMaximum,
+            });
+          } catch (error) {
+            fatal = error as Error;
+            throw error;
+          }
+          reserved = true;
+          if (signal.aborted) {
+            await budgetRequest(endpoint, {
+              action: 'cancel',
+              generation,
+              id: budgetId,
+            });
+            signal.throwIfAborted();
+          }
+          try {
+            await budgetRequest(endpoint, {
+              action: 'dispatch',
+              generation,
+              id: budgetId,
+            });
+            dispatched = true;
+          } catch (error) {
+            fatal = error as Error;
+            throw error;
+          }
+        }
         for (const ledger of ledgers) ledger.dispatch();
+        try {
+          env.runBudget?.session?.assertActive();
+        } catch (error) {
+          fatal = error as Error;
+          throw error;
+        }
+        signal.throwIfAborted();
         const reply = await (mode === 'live' && provider
           ? provider(signal)
           : env.model.invoke(prompt, signal, mode));
         signal.throwIfAborted();
         const result = responseSchema.parse(snapshot(reply.result)),
           usage = usageSchema.parse(snapshot(reply.usage ?? {}));
+        if (reserved && env.runBudget) {
+          try {
+            await budgetRequest(env.runBudget.endpoint, {
+              action: 'settle',
+              generation: env.runBudget.generation,
+              id: budgetId,
+              cost:
+                env.runBudget.enforcement !== 'soft' && usage.source === 'estimate' ? undefined : usage.cost,
+            });
+            settled = true;
+          } catch (error) {
+            fatal = error as Error;
+            throw error;
+          }
+        }
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;
         eachLedger((ledger) => ledger.charge(usage.cost));
         return result;
       } catch (error) {
+        if (dispatched && !settled && env.runBudget) {
+          try {
+            await budgetRequest(env.runBudget.endpoint, {
+              action: 'settle',
+              generation: env.runBudget.generation,
+              id: budgetId,
+            });
+          } catch (failure) {
+            fatal = failure as Error;
+          }
+        }
         if (!closed && !responded)
           record({ type: 'model.failed', operationId, error: serializeError(error) }, request);
         throw error;
@@ -255,6 +359,7 @@ export async function runAgent<I, O>(
   try {
     const adapter = typeof agent === 'function' ? functionAdapter(agent) : agent;
     name = z.string().trim().min(1).parse(adapter.name);
+    adapterMaximum = adapter.maxModelCallCost;
     const identifier = z.string().trim().min(1);
     testId = identifier.parse(options.testId ?? name);
     trialId = identifier.parse(options.trialId ?? trialId);
@@ -264,7 +369,13 @@ export async function runAgent<I, O>(
       .parse(options.trial ?? 1);
     turnId = identifier.nullable().parse(options.turnId ?? null);
     mode = z.enum(['mock', 'live']).parse(options.mode ?? 'mock');
-    meta = metadataSchema.parse(snapshot({ ...unknownMetadata, ...adapter.metadata, ...options.metadata }));
+    meta = metadataSchema.parse(
+      snapshot({
+        ...unknownMetadata,
+        ...adapter.metadata,
+        ...options.metadata,
+      }),
+    );
     const original = options.input;
     input = snapshot(original);
     inputAvailable = true;
@@ -295,7 +406,10 @@ export async function runAgent<I, O>(
     if (fatal) throw fatal;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
     if (result !== undefined) output = snapshot(result);
-    record({ type: 'agent.completed', ...(output === undefined ? {} : { result: output }) });
+    record({
+      type: 'agent.completed',
+      ...(output === undefined ? {} : { result: output }),
+    });
   } catch (error) {
     status = timedOut ? 'timed_out' : signal.aborted ? 'cancelled' : 'failed';
     failure = serializeError(error);
