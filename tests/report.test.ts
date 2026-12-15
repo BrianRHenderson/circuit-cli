@@ -3,13 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import {
+  applyBaselineChecks,
+  baselineData,
+  junit,
+  terminal,
   classifyTestOutcome,
   compareBaseline,
   exitCode,
   saveBaseline,
   type RunReport,
 } from '../src/report.js';
-import { runTrials, runAgent, defineAdapter, createEnvironment } from '../src/index.js';
+import { runTrials, runAgent, defineAdapter, createEnvironment, defineConfig } from '../src/index.js';
 test('preserves exit precedence including infrastructure and no tests', () => {
   expect(exitCode([])).toBe(2);
   expect(exitCode(['skip', 'pass'])).toBe(0);
@@ -112,4 +116,209 @@ test('separates estimated model usage and latency from evaluation costs', async 
     ],
   });
   expect(report.metrics.p95!).toBeGreaterThanOrEqual(report.metrics.median!);
+});
+
+test('validates baseline rules and positive sample requirements', () => {
+  for (const value of [-1, Infinity, NaN])
+    expect(() =>
+      defineConfig({
+        baselineChecks: { minSamples: 1, maxCostIncrease: value },
+      }),
+    ).toThrow();
+  expect(() => defineConfig({ baselineChecks: { minSamples: 0, maxCostIncrease: 0 } })).toThrow();
+  expect(() => defineConfig({ baselineChecks: { minSamples: 1 } })).toThrow();
+});
+
+test('includes baseline decisions and their counts in JUnit reports', () => {
+  const decision = { rule: 'maxCostIncrease', baseline: 1, observed: 2, threshold: 0, units: 'cost' };
+  const report: RunReport = {
+    version: 1, errors: [], exitCode: 1,
+    cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
+    comparison: [{
+      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
+      rules: [
+        { ...decision, status: 'fail' },
+        { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
+        { ...decision, rule: 'maxMedianIncreaseMs', status: 'pass' },
+      ],
+    }],
+  };
+  const output = junit(report);
+  expect(output).toContain('tests="4" errors="0" failures="1" skipped="1"');
+  expect(output).toContain('name="a&lt;&amp; - maxCostIncrease"');
+  expect(output).toContain('<failure type="baseline">');
+  expect(output).toContain('<skipped type="inconclusive">');
+  expect(output).toContain('metric_unavailable');
+});
+
+test('enforces per-case thresholds and preserves exit precedence and format agreement', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'checks-'));
+  try {
+    const trial = await runTrials(
+      async (env) => {
+        env.model.respondWithText('ok', {
+          cost: 1,
+          source: 'estimate',
+          pricing: 'test',
+        });
+        const adapter = defineAdapter<string, string>({
+          name: 'agent',
+          capabilities: { tools: 'complete', models: 'complete' },
+          async execute(input, ctx) {
+            await ctx.callModel(input);
+            return input;
+          },
+        });
+        env.records.push(await runAgent(adapter, { input: 'x' }, env));
+      },
+      { trials: 2 },
+    );
+    const row = {
+      id: 'a',
+      name: 'a',
+      location: 'x',
+      verdict: 'pass' as const,
+      message: '',
+      report: {
+        ...trial,
+        fixtureHash: 'fixture',
+        configHash: 'config',
+        testId: 'a',
+      },
+    };
+    const before: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 0,
+      cases: [row, { ...row, id: 'b', report: structuredClone(row.report) }],
+    };
+    await saveBaseline(dir, 'test', before);
+    const checks = {
+      minSamples: 2,
+      maxPassRateDrop: 0,
+      maxMedianIncreaseMs: 0,
+      maxP95IncreaseMs: 0,
+      maxCostIncrease: 0,
+      maxModelCallsIncrease: 0,
+      maxCriticalIncrease: 0,
+    };
+    const same = await compareBaseline(dir, 'test', before, checks);
+    expect(same.flatMap((c) => c.rules!).every((r) => r.status === 'pass')).toBe(true);
+    for (const [field, rule, delta] of [
+      ['passRate', 'maxPassRateDrop', -0.25],
+      ['median', 'maxMedianIncreaseMs', 1],
+      ['p95', 'maxP95IncreaseMs', 1],
+      ['cost', 'maxCostIncrease', 1],
+      ['modelCalls', 'maxModelCallsIncrease', 1],
+      ['criticalViolations', 'maxCriticalIncrease', 1],
+    ] as const) {
+      const report = structuredClone(before);
+      const changed = report.cases[0]!.report!;
+      if (field === 'passRate' || field === 'criticalViolations') changed[field] += delta;
+      else changed.metrics[field] = changed.metrics[field]! + delta;
+      const boundary = { ...checks, [rule]: Math.abs(delta) };
+      const atBoundary = await compareBaseline(dir, 'test', report, boundary);
+      expect(atBoundary[0]!.rules!.find((r) => r.rule === rule)!.status).toBe('pass');
+      const result = await compareBaseline(dir, 'test', report, checks);
+      expect(result[0]!.rules!.filter((r) => r.status === 'fail').map((r) => r.rule)).toEqual([rule]);
+      expect(result[1]!.rules!.every((r) => r.status === 'pass')).toBe(true);
+    }
+    const decimalBoundary = structuredClone(before);
+    decimalBoundary.cases[0]!.report!.passRate = 0.7;
+    const decimalResult = await compareBaseline(dir, 'test', decimalBoundary, { minSamples: 2, maxPassRateDrop: 0.3 });
+    expect(decimalResult[0]!.rules![0]!.status).toBe('pass');
+    const report = structuredClone(before);
+    report.cases[0]!.report!.configHash = 'changed';
+    const agentOnly = await compareBaseline(dir, 'test', report, checks);
+    applyBaselineChecks(report, agentOnly);
+    expect(report.exitCode).toBe(0);
+    expect(terminal(report)).toContain('WARNING');
+    expect(JSON.parse(JSON.stringify(report)).comparison[0].rules[0].status).toBe('pass');
+    const savedPath = join(dir, 'baselines', 'test.json');
+    const saved = JSON.parse(await readFile(savedPath, 'utf8'));
+    saved.cases[0].evaluators = ['different'];
+    await writeFile(savedPath, JSON.stringify(saved));
+    const changed = await compareBaseline(dir, 'test', report, checks);
+    applyBaselineChecks(report, changed);
+    expect(report.exitCode).toBe(3);
+    expect(terminal(report)).toContain('evaluator_changed');
+    expect(JSON.parse(JSON.stringify(report)).comparison[0].rules[0]).toMatchObject({
+      status: 'inconclusive',
+      reason: 'evaluator_changed',
+    });
+    report.cases[0]!.report!.metrics.cost! += 1;
+    applyBaselineChecks(report, await compareBaseline(dir, 'test', report, checks));
+    expect(report.exitCode).toBe(1);
+    expect(terminal(report)).toContain('FAIL maxCostIncrease');
+    report.exitCode = 2;
+    applyBaselineChecks(report, await compareBaseline(dir, 'test', report, checks));
+    expect(report.exitCode).toBe(2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('marks unknown, missing and incomplete evidence incomparable, including v1 baselines', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'coverage-'));
+  try {
+    const trial = await runTrials(() => {}, { trials: 2 });
+    const row = {
+      id: 'a',
+      name: 'a',
+      location: 'x',
+      verdict: 'pass' as const,
+      message: '',
+      report: {
+        ...trial,
+        fixtureHash: 'fixture',
+        configHash: 'config',
+        testId: 'a',
+      },
+    };
+    const run: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 0,
+      cases: [row],
+    };
+    const checks = { minSamples: 2, maxPassRateDrop: 0, maxCostIncrease: 0 };
+    await saveBaseline(dir, 'v2', run);
+    const saved = baselineData(run);
+    expect(saved.version).toBe(2);
+    const v1 = {
+      version: 1,
+      cases: saved.cases.map(({ completed, coverage, agents, ...rest }) => rest),
+    };
+    await writeFile(join(dir, 'baselines', 'v1.json'), JSON.stringify(v1));
+    const old = await compareBaseline(dir, 'v1', run, checks);
+    expect(old[0]!.rules!.map((r) => r.reason)).toEqual(['coverage_unavailable', 'coverage_unavailable']);
+    expect((await compareBaseline(dir, 'v1', run))[0]!.before?.passRate).toBe(1);
+    const unavailable = await compareBaseline(dir, 'v2', run, checks);
+    expect(unavailable[0]!.rules![1]).toMatchObject({
+      reason: 'metric_unavailable',
+      status: 'inconclusive',
+    });
+    const exposure = structuredClone(run);
+    exposure.cases[0]!.report!.planned = 3;
+    expect((await compareBaseline(dir, 'v2', exposure, checks))[0]!.rules![1]!.reason).toBe(
+      'incomplete_samples',
+    );
+    const noFixture = structuredClone(run);
+    noFixture.cases[0]!.report!.fixtureHash = null;
+    expect((await compareBaseline(dir, 'v2', noFixture, checks))[0]!.rules![0]!.reason).toBe(
+      'fixture_unavailable',
+    );
+    const incomplete = structuredClone(run);
+    incomplete.cases[0]!.report!.trials.pop();
+    expect((await compareBaseline(dir, 'v2', incomplete, checks))[0]!.rules![0]!.reason).toBe(
+      'insufficient_samples',
+    );
+    const missing = { ...run, cases: [{ ...row, id: 'new' }] };
+    expect((await compareBaseline(dir, 'v2', missing, checks)).map((c) => c.rules![0]!.reason)).toEqual([
+      'missing',
+      'added',
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
