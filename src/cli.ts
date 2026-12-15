@@ -21,6 +21,7 @@ import {
   terminal,
 } from './report.js';
 import { classify } from './trials.js';
+import { compareTraces } from './trace-diff.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -75,12 +76,22 @@ async function main() {
   }
   if (command === '--help' || command === 'help') {
     console.log(
-      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] | list | inspect file | replay file --check module.mjs',
+      'circuit init | test [files] [-t pattern] [--watch] [--project name] [--mode mock|live] [--trials N] [--reporter terminal|json|junit] | list | inspect file | replay file --check module.mjs | diff left right',
     );
     return;
   }
   const project = await configFile();
   redaction = project.redaction ?? {};
+  if (command === 'diff') {
+    const [left, right] = args;
+    if (!left || !right || args.length !== 2) throw Error('Specify exactly two execution artifacts.');
+    const [a, b] = await Promise.all([loadExecutions(left), loadExecutions(right)]);
+    if (a.length !== 1 || b.length !== 1) throw Error('Expected one execution per artifact.');
+    const result = compareTraces(a[0]!, b[0]!, redaction);
+    console.log(JSON.stringify(redactRecord(result, redaction), null, 2));
+    process.exitCode = exitCode([result.verdict]);
+    return;
+  }
   if (command === 'inspect' || command === 'replay') {
     const check = take('--check'),
       file = args.shift();
