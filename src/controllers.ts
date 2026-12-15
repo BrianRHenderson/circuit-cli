@@ -1,4 +1,5 @@
 import { snapshot, type Usage } from './records.js';
+import { MAX_TIMER_MS } from './internal.js';
 
 export type MaybePromise<T> = T | Promise<T>;
 export type ToolHandler = (input: unknown, signal: AbortSignal) => MaybePromise<unknown>;
@@ -27,7 +28,7 @@ export class ToolMock {
     return this;
   }
   delay(ms: number) {
-    if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) throw Error('Invalid delay');
+    if (!Number.isFinite(ms) || ms < 0 || ms > MAX_TIMER_MS) throw Error('Invalid delay');
     this.entry.delayMs = ms;
     return this;
   }

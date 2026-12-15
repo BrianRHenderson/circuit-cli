@@ -1,10 +1,12 @@
 import { redactRecord } from './redaction.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { TestModule } from 'vitest/node';
 import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
+import { verdictForName } from './internal.js';
 import type { BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
@@ -34,11 +36,6 @@ export function exitCode(outcomes: Outcome[], infrastructure = false) {
         ? 3
         : 0;
 }
-function verdict(name?: string): Verdict {
-  if (name === 'InconclusiveError') return 'inconclusive';
-  if (['CircuitFailure', 'AssertionError', 'JestExtendError'].includes(name ?? '')) return 'fail';
-  return 'error';
-}
 export function classifyTestOutcome(
   state: string,
   errorNames: (string | undefined)[],
@@ -46,7 +43,7 @@ export function classifyTestOutcome(
 ): Outcome {
   if (state === 'skipped') return 'skip';
   if (state === 'passed') return 'pass';
-  const outcomes = errorNames.map(verdict);
+  const outcomes = errorNames.map(verdictForName);
   if (outcomes.includes('error')) return 'error';
   if (outcomes.includes('fail')) return 'fail';
   if (outcomes.includes('inconclusive')) return 'inconclusive';
@@ -469,9 +466,9 @@ export async function compareBaseline(
           : 'matched';
     const configChanged = !!before && !!after && before.config !== after.config;
     const agentChanged =
-      !!before?.agents && !!after?.agents && JSON.stringify(before.agents) !== JSON.stringify(after.agents);
+      !!before?.agents && !!after?.agents && !isDeepStrictEqual(before.agents, after.agents);
     const evaluatorChanged =
-      !!before && !!after && JSON.stringify(before.evaluators) !== JSON.stringify(after.evaluators);
+      !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
     const decisions =
       checks &&
       rules.flatMap((spec): RuleDecision[] => {

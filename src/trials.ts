@@ -7,6 +7,7 @@ import {
   type MaybePromise,
 } from './core.js';
 import type { Finding, Verdict } from './matchers.js';
+import { MAX_TIMER_MS, raceAbort, verdictForName } from './internal.js';
 export type Cleanup = () => MaybePromise<void>;
 export interface TrialEnvironment extends Environment {
   trialId: string;
@@ -50,12 +51,7 @@ export class InfrastructureError extends Error {
 }
 export function classify(error: unknown): Verdict {
   if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
-  const name = serializeError(error).name;
-  return name === 'InconclusiveError'
-    ? 'inconclusive'
-    : name === 'AssertionError' || name === 'CircuitFailure'
-      ? 'fail'
-      : 'error';
+  return verdictForName(serializeError(error).name);
 }
 export function summarizeMetrics(attempts: Attempt[]) {
   const records = attempts.flatMap((t) => t.records),
@@ -141,7 +137,7 @@ export async function runTrials(
     !Number.isSafeInteger(retries) ||
     retries < 0 ||
     (options.timeout !== undefined &&
-      (!Number.isSafeInteger(options.timeout) || options.timeout < 1 || options.timeout > 2147483647))
+      (!Number.isSafeInteger(options.timeout) || options.timeout < 1 || options.timeout > MAX_TIMER_MS))
   )
     throw Error('Invalid trials, minPassRate, timeout, retries or concurrency.');
   const outcomes: TrialOutcome[] = [];
@@ -184,20 +180,23 @@ export async function runTrials(
       };
       let timer: NodeJS.Timeout | undefined,
         retryable = false;
+      const markError = (error: unknown) => {
+        result.cleanupErrors.push(serializeError(error).message);
+        result.verdict = 'error';
+        retryable = false;
+      };
       try {
         signal.throwIfAborted();
         if (options.timeout)
           timer = setTimeout(() => abort.abort(Error('Trial timed out.')), options.timeout);
-        await Promise.race([
+        await raceAbort(
           (async () => {
             await options.setup?.(env);
             signal.throwIfAborted();
             await callback(env, trial);
           })(),
-          new Promise<never>((_, reject) =>
-            signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
-          ),
-        ]);
+          signal,
+        );
         if (result.critical) result.verdict = 'fail';
       } catch (error) {
         result.verdict = classify(error);
@@ -210,17 +209,13 @@ export async function runTrials(
           try {
             await cleanup();
           } catch (error) {
-            result.cleanupErrors.push(serializeError(error).message);
-            result.verdict = 'error';
-            retryable = false;
+            markError(error);
           }
       }
       try {
         await options.finalize?.(result);
       } catch (error) {
-        result.cleanupErrors.push(serializeError(error).message);
-        result.verdict = 'error';
-        retryable = false;
+        markError(error);
       }
       attempts.push(result);
       if (!retryable) break;

@@ -30,6 +30,7 @@ import {
   type Metadata,
   type Observation,
 } from './records.js';
+import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
 export * from './records.js';
 export * from './controllers.js';
 
@@ -117,13 +118,26 @@ export async function runAgent<I, O>(
   let fatal: Error | undefined;
   const pending = new Map<string, (error: unknown) => void>();
   const ledgers = [...(env.budgets ?? [])];
+  const eventIds = new Set<string>();
+  function eachLedger(fn: (ledger: BudgetLedger) => void) {
+    for (const ledger of ledgers)
+      try {
+        fn(ledger);
+      } catch (error) {
+        fatal = error as Error;
+      }
+    if (fatal) throw fatal;
+  }
+  function markPartial(key: 'tools' | 'models' | 'memory' | 'messages') {
+    if (!caps[key] || caps[key] === 'unavailable') caps = { ...caps, [key]: 'partial' };
+  }
   const now = () =>
     new Date(Math.max(Date.now(), Date.parse(events.at(-1)?.timestamp ?? startedAt))).toISOString();
   function record(event: Observation, parentId: string | null = started) {
     if (closed) throw Error('Execution has ended.');
     const eventId = randomUUID();
     try {
-      if (parentId && !events.some((e) => e.id === parentId)) throw Error('Unknown event parent');
+      if (parentId && !eventIds.has(parentId)) throw Error('Unknown event parent');
       const captured = snapshot({
         ...event,
         id: eventId,
@@ -135,6 +149,7 @@ export async function runAgent<I, O>(
       });
       eventSchema.parse(captured);
       events.push(captured);
+      eventIds.add(eventId);
       return eventId;
     } catch (error) {
       fatal = Error(serializeError(error).message);
@@ -163,16 +178,16 @@ export async function runAgent<I, O>(
       signal.throwIfAborted();
       if (event.type === 'message') {
         messageSchema.parse(event.message);
-        if (!caps.messages || caps.messages === 'unavailable') caps = { ...caps, messages: 'partial' };
+        markPartial('messages');
       } else if (event.type === 'memory.read' || event.type === 'memory.write') {
         z.string().trim().min(1).parse(event.name);
-        if (!caps.memory || caps.memory === 'unavailable') caps = { ...caps, memory: 'partial' };
+        markPartial('memory');
       } else if (event.type !== 'output') throw Error('Unsupported event type');
       return record(event);
     },
     async callTool<T>(toolName: string, args: unknown, parentId?: string) {
       signal.throwIfAborted();
-      if (caps.tools === 'unavailable') caps = { ...caps, tools: 'partial' };
+      markPartial('tools');
       const name = z.string().trim().min(1).parse(toolName),
         operationId = randomUUID();
       const request = record({ type: 'tool.requested', operationId, name, input: args }, parentId);
@@ -208,7 +223,7 @@ export async function runAgent<I, O>(
     },
     async callModel(prompt: unknown = null, provider?: (signal: AbortSignal) => Promise<ModelReply>) {
       signal.throwIfAborted();
-      if (caps.models === 'unavailable') caps = { ...caps, models: 'partial' };
+      markPartial('models');
       const operationId = randomUUID(),
         request = record({ type: 'model.requested', operationId, input: prompt });
       pending.set(operationId, (error) =>
@@ -216,13 +231,7 @@ export async function runAgent<I, O>(
       );
       let responded = false;
       try {
-        for (const ledger of ledgers)
-          try {
-            ledger.attempt();
-          } catch (error) {
-            fatal = error as Error;
-          }
-        if (fatal) throw fatal;
+        eachLedger((ledger) => ledger.attempt());
         for (const ledger of ledgers) ledger.dispatch();
         const reply = await (mode === 'live' && provider
           ? provider(signal)
@@ -232,13 +241,7 @@ export async function runAgent<I, O>(
           usage = usageSchema.parse(snapshot(reply.usage ?? {}));
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;
-        for (const ledger of ledgers)
-          try {
-            ledger.charge(usage.cost);
-          } catch (error) {
-            fatal = error as Error;
-          }
-        if (fatal) throw fatal;
+        eachLedger((ledger) => ledger.charge(usage.cost));
         return result;
       } catch (error) {
         if (!closed && !responded)
@@ -269,9 +272,9 @@ export async function runAgent<I, O>(
     history = snapshot(z.array(messageSchema).parse(snapshot(options.history ?? [])));
     if (
       options.timeout !== undefined &&
-      (!Number.isFinite(options.timeout) || options.timeout <= 0 || options.timeout > 2147483647)
+      (!Number.isFinite(options.timeout) || options.timeout <= 0 || options.timeout > MAX_TIMER_MS)
     )
-      throw Error('Timeout must be a positive number of milliseconds no greater than 2147483647.');
+      throw Error('Timeout must be a positive number of milliseconds no greater than ' + MAX_TIMER_MS + '.');
     if (options.budget) ledgers.push(new BudgetLedger(options.budget));
     const declared = capabilitySchema.parse(snapshot(adapter.capabilities));
     if (mode === 'live' && !declared.live) throw Error('Live mode requires an explicit live adapter.');
@@ -287,12 +290,7 @@ export async function runAgent<I, O>(
       }, options.timeout);
     caps = declared;
     const work = Promise.resolve().then(() => adapter.execute(original, context));
-    const result = await Promise.race([
-      work,
-      new Promise<never>((_, reject) =>
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
-      ),
-    ]);
+    const result = await raceAbort(work, signal);
     signal.throwIfAborted();
     if (fatal) throw fatal;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
@@ -334,12 +332,7 @@ export async function runAgent<I, O>(
       output: outputAvailable ? 'complete' : 'unavailable',
       memory: caps.memory ?? 'unavailable',
       messages: caps.messages ?? 'unavailable',
-      usage:
-        summary.tokens !== null && summary.cost !== null
-          ? 'complete'
-          : summary.tokens !== null || summary.cost !== null
-            ? 'partial'
-            : 'unavailable',
+      usage: usageCoverage(summary),
     },
     metrics: summary,
     provenance: {

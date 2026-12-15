@@ -17,6 +17,7 @@ import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig } from './config.js';
 import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
+import { MAX_TIMER_MS } from './internal.js';
 export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
@@ -79,7 +80,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = Math.min(
-      2147483647,
+      MAX_TIMER_MS,
       config.timeout * Math.ceil(config.trials / config.concurrency) * (1 + config.retries) + 5000,
     );
     async function execute(ctx: TestContext, fn: Callback) {
@@ -145,13 +146,14 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             },
             async () => fn(context),
           );
-          for (const verdict of ['error', 'fail', 'inconclusive'])
-            if (softErrors.some((error) => classify(error) === verdict))
-              throw softErrors.find((error) => classify(error) === verdict);
+          for (const verdict of ['error', 'fail', 'inconclusive']) {
+            const error = softErrors.find((e) => classify(e) === verdict);
+            if (error) throw error;
+          }
         },
         {
           ...config,
-          timeout: Math.min(2147483647, config.timeout + 500),
+          timeout: Math.min(MAX_TIMER_MS, config.timeout + 500),
           signal: ctx.signal,
           setup,
           async finalize(result) {
@@ -207,7 +209,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
   return Object.assign(api, { each });
 }
 type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
-const native = base.extend<Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>>({
+const native = base.extend<NativeFixtures>({
   tools: async ({}, use) => use(createEnvironment().tools),
   model: async ({}, use) => use(createEnvironment().model),
   run: async ({ tools, model, task }, use) =>

@@ -3,6 +3,7 @@ import { ToolLoopAgent, stepCountIs, tool, type ToolSet } from 'ai';
 import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import { z } from 'zod';
 import { defineAdapter, fingerprint, type ModelResponse, type Usage } from './core.js';
+import { toolCalls } from './internal.js';
 
 export interface AIOptions {
   model?: LanguageModelV3;
@@ -46,8 +47,7 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: AIOptions['p
   return { result, usage };
 }
 function scripted(response: ModelResponse): LanguageModelV3GenerateResult {
-  const calls =
-    response.type === 'tool_calls' ? response.calls : response.type === 'tool_call' ? [response] : [];
+  const calls = toolCalls(response);
   return {
     content:
       response.type === 'text'
@@ -145,11 +145,7 @@ export function aiAgent(options: AIOptions = {}) {
               return normalized(original, options.pricing);
             },
           );
-          for (const call of response.type === 'tool_calls'
-            ? response.calls
-            : response.type === 'tool_call'
-              ? [response]
-              : []) {
+          for (const call of toolCalls(response)) {
             if (!Object.hasOwn(schemas, call.name)) throw Error('Unknown tool ' + call.name);
             if (!schemas[call.name]!.safeParse(call.input).success)
               throw Error('Invalid arguments for tool ' + call.name);
