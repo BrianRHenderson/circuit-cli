@@ -68,6 +68,19 @@ test('format: no numbers added', { mode: 'live', trials: 10, minPassRate: 0.9 },
 
 In mock mode, script the reply with `model.respondWithText(…)`. `call` may return the text alone or `{ text, usage }`. Put the app's own output validation in `parse`: if it throws, the trial fails and counts against the pass rate.
 
+## When the provider is down
+
+A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors carrying an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.
+
+A provider that turns an HTTP error into a plain `Error('HTTP 503')` hides that. Throw an `InfrastructureError` instead, or keep the original error as `cause`:
+
+```ts
+if (!response.ok) {
+  const error = new Error('Ollama returned ' + response.status);
+  throw response.status >= 500 ? new InfrastructureError(error.message) : error;
+}
+```
+
 ## Running against one local model
 
 `concurrency` limits trials within one test, but Vitest still runs test files in parallel workers. With a single local GPU or a rate-limited provider, those workers queue for the same model, and latency, P95 and baseline checks measure the queue instead of the agent. Run files one at a time:

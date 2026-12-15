@@ -60,7 +60,7 @@ Circuit applies these rules in order:
 3. **Inconclusive** if any trial was inconclusive.
 4. **Pass** otherwise.
 
-When the agent itself throws, times out or exhausts its budget, `run` rejects with an `ExecutionError` and the trial **fails**, just like an assertion. For LLM code that's the most common real failure (the model returned something the app's own validation rejects), so it counts against `minPassRate` instead of overriding it. An `InfrastructureError` thrown inside the agent still makes the trial an error, and is retried.
+When the agent itself throws, times out or exhausts its budget, `run` rejects with an `ExecutionError` and the trial **fails**, just like an assertion. For LLM code that's the most common real failure (the model returned something the app's own validation rejects), so it counts against `minPassRate` instead of overriding it. An `InfrastructureError` inside the agent, or a transport failure such as a refused connection or an HTTP 429 or 5xx from the provider, still makes the trial an error, and is retried. See [`ExecutionError`](/reference/errors#executionerror) for the exact rules.
 
 The denominator is always the planned count. With `trials: 20, minPassRate: 0.95`, you need 19 passes out of 20.
 
@@ -81,7 +81,7 @@ A single critical failure fails the test, and reports count critical violations 
 
 ## Retries
 
-Only an `InfrastructureError` triggers a retry, whether the test throws it or the agent does (inside `run`). A normal assertion failure consumes the trial, because retrying behavioral failures would hide exactly the flakiness you're trying to measure.
+Only infrastructure failures trigger a retry: an `InfrastructureError`, whether the test throws it or the agent does (inside `run`, also as an error's `cause`), and transport failures from the agent, such as a model server that refuses connections or answers 503. A normal assertion failure consumes the trial, because retrying behavioral failures would hide exactly the flakiness you're trying to measure.
 
 ```ts
 import { InfrastructureError } from 'circuit-cli';

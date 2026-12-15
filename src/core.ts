@@ -71,10 +71,44 @@ export interface RunOptions<I> {
 }
 /**
  * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
- * exhausted its budget. `harness` means Circuit or the run around the agent failed: invalid run
- * options, cancellation from outside, or a run budget the agent didn't own.
+ * exhausted its budget. `infrastructure` means the failure was an `InfrastructureError` or a
+ * transport failure (see `isTransportFailure`), anywhere in its `cause` chain. `harness` means
+ * Circuit or the run around the agent failed: invalid run options, cancellation from outside, or a
+ * run budget the agent didn't own.
  */
-export type FailureOrigin = 'agent' | 'harness';
+export type FailureOrigin = 'agent' | 'infrastructure' | 'harness';
+const transportCodes = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+/**
+ * True when `error`, or any error in its `cause` chain, is an `InfrastructureError` or a transport
+ * failure: Node's `fetch failed`, a network error code such as `ECONNREFUSED`, or an error carrying
+ * an HTTP 429 or 5xx `status`/`statusCode` (as provider SDKs such as the AI SDK do).
+ */
+export function isTransportFailure(error: unknown): boolean {
+  for (let current = error, depth = 0; current && typeof current === 'object' && depth < 8; depth++) {
+    const e = current as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; statusCode?: unknown; cause?: unknown };
+    if (e.name === 'InfrastructureError') return true;
+    if (e.name === 'TypeError' && e.message === 'fetch failed') return true;
+    if (typeof e.code === 'string' && transportCodes.has(e.code)) return true;
+    const status = typeof e.statusCode === 'number' ? e.statusCode : e.status;
+    if (typeof status === 'number' && (status === 429 || (status >= 500 && status < 600))) return true;
+    current = e.cause;
+  }
+  return false;
+}
 export class ExecutionError extends Error {
   constructor(
     message: string,
@@ -166,7 +200,8 @@ export async function runAgent<I, O>(
     external: AbortSignal | undefined;
   let fatal: Error | undefined;
   let executing = false,
-    harnessFault = false;
+    harnessFault = false,
+    transport = false;
   let adapterMaximum: number | undefined;
   const pending = new Map<string, (error: unknown) => void>();
   const ledgers = [...(env.budgets ?? [])];
@@ -459,6 +494,7 @@ export async function runAgent<I, O>(
   } catch (error) {
     status = timedOut ? 'timed_out' : signal.aborted ? 'cancelled' : 'failed';
     failure = serializeError(error);
+    transport = isTransportFailure(error);
     finishPending(error);
     record({ type: 'agent.failed', error: failure });
   } finally {
@@ -509,7 +545,7 @@ export async function runAgent<I, O>(
     throw new ExecutionError(
       'Agent ' + status + ': ' + failure.message,
       execution,
-      !executing || harnessFault || status === 'cancelled' ? 'harness' : 'agent',
+      !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
     );
   return execution as CompletedExecution<I, O>;
 }

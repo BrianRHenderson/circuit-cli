@@ -15,6 +15,7 @@ import {
   runAgent,
   runTrials,
   evaluate,
+  suiteTest,
 } from '../src/index.js';
 import { terminal, type RunReport } from '../src/report.js';
 
@@ -64,6 +65,42 @@ describe('agent errors and the pass rate', () => {
     );
     expect(report.verdict).toBe('pass');
     expect(report.trials[0]!.attempts).toHaveLength(2);
+  });
+
+  test('provider transport failures are infrastructure errors and are retried', async () => {
+    const cases: unknown[] = [
+      new TypeError('fetch failed', { cause: Object.assign(Error('connect'), { code: 'ECONNREFUSED' }) }),
+      Object.assign(Error('read'), { code: 'ECONNRESET' }),
+      Object.assign(Error('Service Unavailable'), { statusCode: 503 }),
+      Object.assign(Error('Too Many Requests'), { status: 429 }),
+      Error('my wrapper', { cause: new InfrastructureError('provider down') }),
+    ];
+    for (const thrown of cases) {
+      const error = await failure(runAgent(() => Promise.reject(thrown), { input: null }));
+      expect(error.origin).toBe('infrastructure');
+      expect(classify(error)).toBe('error');
+    }
+    for (const thrown of [Object.assign(Error('Bad Request'), { status: 400 }), Error('HTTP 503')]) {
+      const error = await failure(runAgent(() => Promise.reject(thrown), { input: null }));
+      expect(error.origin).toBe('agent');
+    }
+    let calls = 0;
+    const report = await runTrials(
+      async () => {
+        await runAgent(() => {
+          if (calls++ === 0) throw new TypeError('fetch failed');
+          return 'ok';
+        }, { input: null });
+      },
+      { trials: 1, retries: 1 },
+    );
+    expect(report).toMatchObject({ verdict: 'pass' });
+    expect(report.trials[0]!.attempts).toHaveLength(2);
+  });
+
+  test('a real refused connection is an infrastructure error', async () => {
+    const error = await failure(runAgent(() => fetch('http://127.0.0.1:1/'), { input: null }));
+    expect(error.origin).toBe('infrastructure');
   });
 
   test('harness faults and outside cancellation stay errors', async () => {
@@ -153,6 +190,25 @@ test('ollamaEvaluator calls the local OpenAI-compatible endpoint without a key',
   expect(request!.headers).not.toHaveProperty('Authorization');
 });
 
+test('ollamaEvaluator keeps its defaults when options are explicitly undefined', async () => {
+  const record = await runAgent(() => 'ok', { input: null });
+  let url = '';
+  const judge = ollamaEvaluator({
+    model: 'local',
+    baseURL: undefined,
+    timeout: undefined,
+    async fetch(target) {
+      url = String(target);
+      return Response.json({
+        model: 'local',
+        choices: [{ message: { content: JSON.stringify({ verdict: 'inconclusive', ids: [], explanation: 'n/a' }) } }],
+      });
+    },
+  });
+  await evaluate(record, 'anything', judge);
+  expect(url).toBe('http://localhost:11434/v1/chat/completions');
+});
+
 test('the terminal report leaves out metrics the adapter cannot observe', async () => {
   const unit = defineAdapter({
     name: 'unit',
@@ -192,6 +248,10 @@ test('the terminal report leaves out metrics the adapter cannot observe', async 
   expect(text).toContain("CLI trials 10 replaced the test's 1");
 });
 
+test('fileConcurrency is rejected below project scope', () => {
+  expect(() => suiteTest({ fileConcurrency: 1 })('never registered', () => {})).toThrow(/project scope/);
+});
+
 describe('CLI', { timeout: 30000 }, () => {
   function cli(cwd: string, ...args: string[]) {
     return spawnSync(
@@ -219,6 +279,16 @@ describe('CLI', { timeout: 30000 }, () => {
       const result = cli(dir, 'init');
       expect(result.stdout).toContain('Created circuit.config.ts');
       expect(result.stderr).toContain('vitest ^3.2.7');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  test('init skips the warning for ranges without a version number', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ devDependencies: { vitest: 'workspace:*' } }));
+      const result = cli(dir, 'init');
+      expect(result.stderr).not.toContain('vitest workspace');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -99,7 +99,9 @@ function warnOnVitestMismatch() {
     const theirs = pkg.devDependencies?.vitest ?? pkg.dependencies?.vitest;
     const ours = manifest.dependencies?.vitest;
     const major = (range?: string) => range?.match(/\d+/)?.[0];
-    if (theirs && ours && major(theirs) !== major(ours))
+    const [a, b] = [major(theirs), major(ours)];
+    // Skip ranges with no version number, such as workspace:*, catalog: or latest.
+    if (a && b && a !== b)
       console.warn(
         'Note: this project uses vitest ' +
           theirs +

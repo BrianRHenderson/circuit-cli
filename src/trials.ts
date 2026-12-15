@@ -50,22 +50,29 @@ export class InfrastructureError extends Error {
     this.name = 'InfrastructureError';
   }
 }
-/** True for an `InfrastructureError`, or an execution that failed because of one. */
+/**
+ * True for an `InfrastructureError` (also as a `cause`), or an execution that failed because of
+ * one or of a transport failure. These are the errors that trigger retries.
+ */
 export function isInfrastructureError(error: unknown) {
-  return (
-    error instanceof InfrastructureError ||
-    (error instanceof ExecutionError && error.execution.error?.name === 'InfrastructureError')
-  );
+  return error instanceof ExecutionError ? error.origin === 'infrastructure' : isTransportFailureCause(error);
+}
+function isTransportFailureCause(error: unknown) {
+  for (let current = error, depth = 0; current instanceof Error && depth < 8; depth++) {
+    if (current instanceof InfrastructureError || current.name === 'InfrastructureError') return true;
+    current = current.cause;
+  }
+  return false;
 }
 /**
  * Maps a thrown value to a trial verdict. An `ExecutionError` from the agent's own code (it threw,
  * timed out or ran out of budget) is a behavioural failure and counts against the pass rate. One
- * caused by an `InfrastructureError`, or by the harness around the agent, is an error.
+ * caused by infrastructure (an `InfrastructureError` or a transport failure) or by the harness
+ * around the agent is an error.
  */
 export function classify(error: unknown): Verdict {
   if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
-  if (error instanceof ExecutionError)
-    return error.origin === 'agent' && !isInfrastructureError(error) ? 'fail' : 'error';
+  if (error instanceof ExecutionError) return error.origin === 'agent' ? 'fail' : 'error';
   return verdictForName(serializeError(error).name);
 }
 export function summarizeMetrics(attempts: Attempt[]) {

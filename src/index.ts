@@ -83,7 +83,10 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { caseId, fixture, metadata, evaluator, setup, ...local } = options;
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
+    if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
+      throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
+    const { fileConcurrency: _scheduling, ...hashedConfig } = config;
     const cliOverrides: CliOverride[] = [];
     for (const setting of ['trials', 'minPassRate', 'concurrency', 'retries', 'timeout', 'mode'] as const) {
       const chosen = local[setting] ?? suite[setting];
@@ -218,8 +221,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           testId,
           ...(cliOverrides.length ? { cliOverrides } : {}),
           fixtureHash,
+          // fileConcurrency only schedules files, so it doesn't change what a test measures.
           configHash: fingerprint({
-            ...config,
+            ...hashedConfig,
             redaction: { keys: config.redaction.keys ?? [] },
           }),
           ...(datasetSelection ? { datasetSelection } : {}),

@@ -203,9 +203,9 @@ export function ollamaEvaluator(
   options: Omit<OpenAIEvaluatorOptions, 'provider' | 'apiKey' | 'maxModelCallCost'>,
 ): Evaluator {
   return openAIEvaluator({
-    baseURL: 'http://localhost:11434/v1',
-    timeout: 120000,
     ...options,
+    baseURL: options.baseURL ?? 'http://localhost:11434/v1',
+    timeout: options.timeout ?? 120000,
     provider: 'ollama',
   });
 }
