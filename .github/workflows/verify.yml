@@ -1,5 +1,9 @@
 name: Verify
-on: [push, pull_request]
+on:
+  # Pushes to main only; branch pushes are covered by their pull_request run.
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   checks:
     strategy:
