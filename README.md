@@ -256,6 +256,31 @@ For hard termination, `processAgent<Input, Output>(modulePath, exportName)` runs
 
 Use `test.each(cases)('case $id', async (row, { run }) => { ... })`. The optional schema checks each row. Use `caseId` and `fixture` on an individual test for explicit baseline identity.
 
+Select rows before registering tests and keep the manifest for reproduction:
+
+```ts
+import { dataset, selectDataset, test } from "circuit-cli";
+
+const cases = dataset([
+  { id: "a", tags: ["fast"], input: 1 },
+  { id: "b", tags: ["slow"], input: 2 },
+  { id: "c", tags: ["fast"], input: 3 },
+  { id: "d", tags: ["fast"], input: 4 },
+]);
+const selection = selectDataset(cases, {
+  ids: ["a", "c", "d"],
+  tags: ["fast"],
+  sample: 2,
+  seed: "fixed",
+});
+// selection.manifest.cases contains IDs ['d', 'c'] and their content fingerprints.
+test.each(selection)("process $id", async (row) => {
+  // Exercise row.value.input here.
+});
+```
+
+ID and tag filters intersect; any requested tag matches. Without sampling, rows retain source order. Sampling requires a nonempty string seed and ranks IDs using a versioned hash, so source order and content edits do not change the chosen IDs. The manifest records the algorithm, filters, sample size, seed, and selected IDs and content fingerprints; it is included in each selected case's redacted JSON report. The report's `fixtureHash` continues to hash the entire wrapped row and differs from the dataset content fingerprint. Compare manifest fingerprints when replaying to detect edits to explicitly identified cases. Content-derived IDs change when their contents change. Unknown IDs, empty matches, invalid tags, and a sample larger than the matching set throw errors.
+
 Vitest's `test.extend` and `test.for` remain available for native single-run fixtures. Use Circuit `setup` and `onCleanup` for repeated trials.
 
 See `examples/support-agent.ts`, `examples/refunds.circuit.test.ts`, `examples/orders.json` and `examples/refunds.jsonl` for return deadlines, unavailable orders, authorized refunds, duplicates and rollback.
