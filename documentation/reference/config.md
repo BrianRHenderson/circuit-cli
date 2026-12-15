@@ -1,0 +1,123 @@
+---
+description: Every circuit.config.ts option, its default, and how layers combine.
+---
+
+# Configuration
+
+Configuration is optional. When present, it lives in `circuit.config.ts` at your project root.
+
+```ts [circuit.config.ts]
+import { defineConfig } from 'circuit-cli/config';
+
+export default defineConfig({
+  include: ['tests/**/*.circuit.test.ts'],
+  allowLive: false,
+  trials: 3,
+  budget: { steps: 8 },
+  redaction: { keys: ['customerEmail'] },
+});
+```
+
+`defineConfig` validates the object strictly: unknown keys and invalid values are errors. Run `npx circuit init` to create a starter file, or pass `--circuit-config <path>` to load another one.
+
+## Options
+
+### Discovery
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `include` | `string[]` | `[]` (Vitest's defaults) | Test file globs |
+| `exclude` | `string[]` | `[]` (Vitest's defaults) | Globs to skip |
+| `isolation` | `'worker' \| 'process'` | `'worker'` | `'process'` runs test files in isolated Vitest forks |
+
+### Execution
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `mode` | `'mock' \| 'live'` | `'mock'` | Dependency mode. See [Live mode](/guide/live-mode). |
+| `allowLive` | `boolean` | `true` | `false` forbids live mode at every layer |
+| `timeout` | `number` | `5000` | Per-execution timeout, ms. Positive integer. |
+
+### Trials
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `trials` | `number` | `1` | Trials per test. Positive integer. |
+| `minPassRate` | `number` | `1` | Required pass rate, `0` to `1` |
+| `concurrency` | `number` | `1` | Trials run at once |
+| `retries` | `number` | `0` | Retries per trial for `InfrastructureError` |
+
+### Budgets
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `budget` | `{ steps?, modelCalls?, cost? }` | `{}` | Limits for each execution |
+| `testBudget` | `{ steps?, modelCalls?, cost? }` | `{}` | Limits across all trials and retries of a test |
+
+See [Budgets and timeouts](/guide/budgets).
+
+### Evidence
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `artifacts` | `'on-failure' \| 'always' \| 'never'` | `'on-failure'` | When to keep records on disk |
+| `directory` | `string` | `'.circuit'` | Where artifacts and baselines are written |
+| `redaction` | `{ keys?: string[], secrets?: string[] }` | `{}` | Extra [redaction](/guide/redaction) rules |
+| `evaluation` | `boolean` | `true` | `false` forbids evaluator calls at every layer |
+
+### Reporting
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `reporters` | `('terminal' \| 'json' \| 'junit')[]` | `['terminal']` | Output formats. See [Reporters](/reference/cli#reporters). |
+| `baselineChecks` | object | none | Regression rules. See [CI and baselines](/guide/ci#regression-checks). |
+
+## Precedence
+
+Settings are resolved from five layers. Later layers win.
+
+```txt
+defaults → circuit.config.ts → suiteTest(options) → test options → CLI flags
+```
+
+Three kinds of setting merge instead of overriding:
+
+| Setting | Rule |
+| --- | --- |
+| `budget`, `testBudget` | Each limit takes the **tightest** value from any layer |
+| `allowLive`, `evaluation` | Once `false`, stays `false` |
+| `redaction` | `keys` and `secrets` **accumulate** |
+
+Discovery and reporting settings (`include`, `exclude`, `isolation`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file.
+
+## Per-suite and per-test options
+
+`suiteTest(options)` returns a `test` function with defaults for every test registered through it:
+
+```ts
+import { suiteTest, expect } from 'circuit-cli';
+
+const test = suiteTest({ trials: 5, budget: { modelCalls: 3 } });
+
+test('inherits the suite settings', async ({ run }) => {
+  // trials: 5, modelCalls ≤ 3
+});
+
+test('tightens them', { trials: 10, budget: { modelCalls: 2 } }, async ({ run }) => {
+  // trials: 10, modelCalls ≤ 2
+});
+```
+
+The returned function also has `skip`, `only`, `concurrent`, `each`, `extend`, `for` and `todo`, like Vitest's `test`.
+
+Individual tests accept every config option above, plus:
+
+| Option | Description |
+| --- | --- |
+| `caseId` | Stable identity for [baselines](/guide/ci) |
+| `fixture` | Data hashed into the fixture fingerprint |
+| `metadata` | Extra provenance for every record in the test |
+| `evaluator` | Default evaluator for `toSatisfy` |
+| `setup(env)` | Per-trial setup. See [Fixtures](/guide/fixtures#setup). |
+
+A numeric third argument is treated as `timeout`, as in Vitest: `test(name, fn, 10_000)`.

@@ -1,0 +1,228 @@
+import { isDeepStrictEqual } from 'node:util';
+import { safeEvidence, type Redaction } from './evidence.js';
+import type { AgentEvent, Execution } from './records.js';
+
+export type TraceFinding = {
+  path: string;
+  kind: 'difference' | 'unknown';
+  left?: unknown;
+  right?: unknown;
+  reason?: string;
+};
+export type TraceDiff = {
+  verdict: 'pass' | 'fail' | 'inconclusive';
+  findings: TraceFinding[];
+};
+type Request = Extract<AgentEvent, { type: 'tool.requested' | 'model.requested' }>;
+type Operation = {
+  request: Request;
+  end: AgentEvent;
+  parent?: Operation;
+  layer: number;
+  key: string;
+};
+
+function operations(record: Execution): Operation[] {
+  const ops = new Map<string, Operation>();
+  const eventOp = new Map<string, Operation | undefined>();
+  const events = new Map(record.events.map((e) => [e.id, e]));
+  for (const e of record.events) {
+    if (e.type === 'tool.requested' || e.type === 'model.requested') {
+      let parentId = e.parentId,
+        parent: Operation | undefined;
+      while (parentId && !parent) {
+        parent = eventOp.get(parentId);
+        parentId = events.get(parentId)?.parentId ?? null;
+      }
+      const op: Operation = {
+        request: e,
+        end: e,
+        parent,
+        layer: 0,
+        key: e.type === 'tool.requested' ? `tool:${e.name}` : 'model',
+      };
+      ops.set(e.operationId, op);
+      eventOp.set(e.id, op);
+    } else if ('operationId' in e) {
+      const op = ops.get(e.operationId)!;
+      op.end = e;
+      eventOp.set(e.id, op);
+    } else eventOp.set(e.id, undefined);
+  }
+  const all = [...ops.values()];
+  // A sibling that finished before this request is a predecessor. Overlapping
+  // siblings are concurrent; their completion order does not establish causality.
+  for (const op of all) {
+    const predecessors = all.filter(
+      (p) => p !== op && p.parent === op.parent && p.end.sequence < op.request.sequence,
+    );
+    op.layer = Math.max(op.parent ? op.parent.layer + 1 : 0, ...predecessors.map((p) => p.layer + 1));
+  }
+  return all;
+}
+function hasMask(value: unknown): boolean {
+  return typeof value === 'string'
+    ? value.includes('[REDACTED]')
+    : !!value &&
+        typeof value === 'object' &&
+        Object.entries(value).some(([k, v]) => hasMask(k) || hasMask(v));
+}
+function observable(op: Operation) {
+  const end = op.end;
+  return {
+    input: op.request.input,
+    status: end.type,
+    ...('result' in end ? { result: end.result } : {}),
+    ...('error' in end ? { error: end.error } : {}),
+    ...('usage' in end ? { usage: end.usage } : {}),
+  };
+}
+
+/** Compare validated, redacted executions without invoking an adapter. */
+export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?: Redaction): TraceDiff {
+  const left = safeEvidence(leftRaw, options),
+    right = safeEvidence(rightRaw, options);
+  const findings: TraceFinding[] = [];
+  const unknown = (path: string, reason: string) => findings.push({ path, kind: 'unknown', reason });
+  const compare = (a: unknown, b: unknown, path: string): void => {
+    if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
+      const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
+      if (keys.some(hasMask)) {
+        unknown(path, 'redacted object keys');
+        return;
+      }
+      for (const key of keys)
+        compare((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], `${path}.${key}`);
+    } else if (hasMask(a) || hasMask(b)) unknown(path, 'redacted evidence');
+    else if (!isDeepStrictEqual(a, b)) findings.push({ path, kind: 'difference', left: a, right: b });
+  };
+  const first = () => findings.some((f) => f.kind === 'difference');
+  if (left.provenance.redacted || right.provenance.redacted) unknown('trace', 'evidence was redacted');
+  if (!left.inputAvailable || !right.inputAvailable) unknown('input', 'input unavailable');
+  else compare(left.input, right.input, 'input');
+  if (!first()) {
+    const a = operations(left),
+      b = operations(right);
+    for (const key of ['tools', 'models'] as const)
+      if (left.coverage[key] !== 'complete' || right.coverage[key] !== 'complete')
+        unknown(`coverage.${key}`, 'operation coverage is incomplete');
+    if (
+      left.events.some((e) => ['message', 'memory.read', 'memory.write', 'output'].includes(e.type)) ||
+      right.events.some((e) => ['message', 'memory.read', 'memory.write', 'output'].includes(e.type))
+    )
+      unknown('events', 'non-operation observations are not compared');
+    const paired = new Map<Operation, Operation>();
+    const layers = Math.max(0, ...a.map((op) => op.layer), ...b.map((op) => op.layer));
+    for (let layer = 0; layer <= layers && !first(); layer++) {
+      const aa = a.filter((op) => op.layer === layer),
+        bb = b.filter((op) => op.layer === layer);
+      const keys = [...new Set([...aa.map((op) => op.key), ...bb.map((op) => op.key)])].sort();
+      for (const key of keys) {
+        const groupA = aa.filter((op) => op.key === key),
+          groupB = bb.filter((op) => op.key === key);
+        if (
+          groupA.some((op) => op.parent && !paired.has(op.parent)) ||
+          groupB.some((op) => op.parent && ![...paired.values()].includes(op.parent))
+        ) {
+          unknown(`operations.layer${layer}.${key}`, 'ambiguous parent');
+          continue;
+        }
+        if (hasMask(key) || [...aa, ...bb].some((op) => hasMask(op.key))) {
+          unknown(`operations.layer${layer}`, 'redacted operation name');
+          continue;
+        }
+        // Parent matches constrain nested operations even if names recur elsewhere.
+        const parents = [
+          ...new Set([
+            ...groupA.map((op) => op.parent),
+            ...groupB.map((op) =>
+              op.parent ? [...paired].find(([, p]) => p === op.parent)?.[0] : undefined,
+            ),
+          ]),
+        ];
+        for (const parent of parents) {
+          const x = groupA.filter((op) => op.parent === parent),
+            y = groupB.filter((op) => (parent ? op.parent === paired.get(parent) : !op.parent));
+          const path = `operations.layer${layer}.${key}`;
+          if (parent && !paired.has(parent)) {
+            unknown(path, 'ambiguous parent');
+            continue;
+          }
+          const field = key === 'model' ? 'models' : 'tools';
+          if (x.length !== y.length) {
+            if (left.coverage[field] === 'complete' && right.coverage[field] === 'complete')
+              findings.push({
+                path: `${path}.count`,
+                kind: 'difference',
+                left: x.length,
+                right: y.length,
+              });
+            else unknown(`${path}.count`, 'operation coverage is incomplete');
+          }
+          if (
+            x.length > 1 &&
+            y.length > 1 &&
+            (x.some((op) => a.some((child) => child.parent === op)) ||
+              y.some((op) => b.some((child) => child.parent === op)))
+          ) {
+            unknown(path, 'ambiguous parent pairing');
+            continue;
+          }
+          const remaining = [...y];
+          const residual: Operation[] = [];
+          for (const op of x) {
+            const index = remaining.findIndex(
+              (other) =>
+                !hasMask(observable(op)) &&
+                !hasMask(observable(other)) &&
+                isDeepStrictEqual(observable(op), observable(other)),
+            );
+            if (index < 0) residual.push(op);
+            else paired.set(op, remaining.splice(index, 1)[0]!);
+          }
+          if (residual.length === 1 && remaining.length === 1) paired.set(residual[0]!, remaining[0]!);
+          else if (residual.length && remaining.length) unknown(path, 'ambiguous pairing');
+          for (const op of x) {
+            const other = paired.get(op);
+            if (!other) continue;
+            const l = observable(op),
+              r = observable(other);
+            compare(l.input, r.input, `${path}.input`);
+            compare(l.status, r.status, `${path}.status`);
+            if ('result' in l || 'result' in r) compare(l.result, r.result, `${path}.result`);
+            if ('error' in l || 'error' in r) compare(l.error, r.error, `${path}.error`);
+            if ('usage' in l || 'usage' in r) {
+              if (left.coverage.usage !== 'complete' || right.coverage.usage !== 'complete')
+                unknown(`${path}.usage`, 'usage coverage is incomplete');
+              if (l.usage && r.usage) {
+                const fields = [...new Set([...Object.keys(l.usage), ...Object.keys(r.usage)])].sort();
+                for (const field of fields) {
+                  const lv = (l.usage as Record<string, unknown>)[field],
+                    rv = (r.usage as Record<string, unknown>)[field];
+                  if (lv === undefined || rv === undefined)
+                    unknown(`${path}.usage.${field}`, 'usage field unavailable');
+                  else compare(lv, rv, `${path}.usage.${field}`);
+                }
+              } else unknown(`${path}.usage`, 'usage unavailable');
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!first()) {
+    compare(left.status, right.status, 'status');
+    if (left.outputAvailable && right.outputAvailable) compare(left.output, right.output, 'output');
+    else if (
+      left.outputAvailable !== right.outputAvailable ||
+      left.status === 'completed' ||
+      right.status === 'completed'
+    )
+      unknown('output', 'output unavailable');
+    if (left.error || right.error) compare(left.error, right.error, 'error');
+  }
+  return {
+    verdict: first() ? 'fail' : findings.length ? 'inconclusive' : 'pass',
+    findings,
+  };
+}
