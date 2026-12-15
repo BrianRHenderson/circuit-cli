@@ -266,6 +266,14 @@ npx circuit replay .circuit/run-id.json --check checks/policy.mjs
 
 The check module runs in Node and receives a frozen record with `mode: 'replay'` and its original source. The original artifact stays unchanged. A check can throw an assertion, return a boolean, or return a structured evaluator verdict.
 
+Replay all JSON and JSONL artifacts in a directory, including nested directories:
+
+```sh
+npx circuit replay .circuit --check checks/policy.mjs --reporter json
+```
+
+The JSON envelope contains `results` with relative `source`, physical `line`, verdict, and available ID or error, plus verdict `counts` and `exitCode`. For example, three passing records and one malformed line produce counts `{ "pass": 3, "fail": 0, "inconclusive": 0, "error": 1 }` and exit code 2. Valid records are still checked when another row is malformed. Files are processed in sorted relative-path order; symbolic links and non-JSON files are skipped. An empty directory is an error. File replay keeps its existing output unless `--reporter json` is explicitly requested.
+
 Circuit does not start the agent or its dependencies during replay. Only use trusted check modules.
 
 ```js
