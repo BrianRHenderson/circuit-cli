@@ -274,6 +274,14 @@ export default function check(record) {
 }
 ```
 
+Compare two single-execution artifacts offline:
+
+```sh
+npx circuit diff .circuit/before.json .circuit/after.json
+```
+
+The command prints JSON with a `verdict` and `findings`. Equivalent traces return `pass` (exit 0); a confirmed change returns `fail` (exit 1), for example a finding at `operations.layer1.model.usage.tokens`. Incomplete or redacted evidence can produce `inconclusive` (exit 3); invalid artifacts return exit 2. A confirmed change takes precedence over uncertainty. IDs, timestamps and the completion order of overlapping independent calls are ignored. Repeated calls that cannot be paired unambiguously and non-operation observations are reported as unknown. Configure project redaction as for other artifact commands.
+
 ### Redaction
 
 Circuit masks common credential fields, Basic and Bearer credentials, selected provider token formats and credential assignments in strings. Configure application-specific rules under `redaction` in `circuit.config.ts`.
@@ -395,6 +403,27 @@ The CLI reports the case location, pass rate, metrics, failed requirements, rele
 The process exits with 2 for infrastructure or execution errors, including empty selection, 1 for assertion failures, 3 for inconclusive outcomes and 0 otherwise, in that precedence order.
 
 Circuit saves each named baseline once under `<directory>/baselines` (default `.circuit/baselines`). Names accept ASCII letters, digits, underscores and hyphens. Duplicate case IDs in either run cause comparison to fail. Comparisons show added and missing cases, changed fixture fingerprints, sample size, pass rate, median and P95 latency, model calls, cost, critical violations, and configuration and evaluator differences.
+
+To enforce baseline checks in CI, first run `npx circuit test --save-baseline main` with checks disabled, then configure them in `circuit.config.ts`:
+
+```ts
+import { defineConfig } from 'circuit-cli/config';
+
+export default defineConfig({
+  baselineChecks: {
+    minSamples: 5,
+    maxPassRateDrop: 0.02,     // absolute fraction (two percentage points)
+    maxMedianIncreaseMs: 50,
+    maxP95IncreaseMs: 100,
+    maxCostIncrease: 0.10,     // total execution cost, including retries; excludes evaluator cost
+    maxModelCallsIncrease: 2,  // total across trials and retries
+    maxCriticalIncrease: 0,
+  },
+});
+```
+
+Run `npx circuit test --compare main --reporter terminal,json`. Rules apply to each stable case ID. A change equal to its tolerance passes (exit 0); a larger regression fails (exit 1). An incomparable check produces exit 3 unless another check fails. Infrastructure errors take precedence and produce exit 2. Checks require `--compare`; comparisons without this configuration remain observational. Totals require equal planned trial counts. Both runs must have at least `minSamples` completed trials, matching known fixtures, and complete data for the metric. For example, a missing fixture fingerprint or an older v1 baseline has insufficient evidence and yields an inconclusive check; save a fresh baseline with explicit `fixture` or `test.each` rows. Agent/configuration changes produce a warning and comparisons continue. An evaluator change makes pass-rate and critical-violation checks inconclusive while independent latency and execution-cost checks continue.
+
 
 Treat these as observations. Different fixtures, settings and sample sizes can change the result.
 
