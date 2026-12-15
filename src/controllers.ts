@@ -1,6 +1,5 @@
 import { snapshot, type Usage } from './records.js';
-import { MAX_TIMER_MS } from './internal.js';
-import { budgetSchema } from './config.js';
+import { budgetSchema, MAX_TIMER_MS } from './internal.js';
 import { z } from 'zod';
 import type { BudgetEndpoint, startBudgetSession } from './run-budget-ipc.js';
 

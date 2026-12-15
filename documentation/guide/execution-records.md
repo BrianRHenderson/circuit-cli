@@ -75,7 +75,7 @@ The `artifacts` setting controls which records Circuit writes to `.circuit/` (or
 | Value | Behavior |
 | --- | --- |
 | `on-failure` | **Default.** Keeps records in memory during the attempt, then writes `<run-id>.json` after cleanup if the attempt did not pass |
-| `always` | Keeps every record |
+| `always` | Writes each record as soon as it's captured, and keeps it |
 | `never` | Writes nothing |
 
 Artifacts are always [redacted](/guide/redaction). The terminal reporter prints artifact paths for failing tests, and JSON and JUnit reports embed the redacted evidence.

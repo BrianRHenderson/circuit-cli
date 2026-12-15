@@ -34,7 +34,7 @@ A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials]
 | `critical(fn)` | Run a check that must pass in every trial |
 | `onCleanup(fn)` | Register cleanup, run in reverse order |
 | `trial`, `trialId`, `signal` | Trial number, ID and abort signal |
-| `records`, `findings`, `artifacts` | What the trial has produced so far |
+| `records`, `findings`, `artifacts` | What the trial has produced so far. Under `artifacts: 'on-failure'`, `artifacts` is filled only after a non-passing trial ends |
 
 Vitest's own test context (`task`, `expect`, `skip`, …) is available too.
 

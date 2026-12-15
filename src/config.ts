@@ -1,11 +1,6 @@
 import { z } from 'zod';
+import { budgetSchema } from './internal.js';
 const positive = z.int().positive();
-/** Per-run and per-test budget limits: counts are integers, cost is a decimal. */
-export const budgetSchema = z.strictObject({
-  modelCalls: z.int().nonnegative().optional(),
-  steps: z.int().nonnegative().optional(),
-  cost: z.number().nonnegative().optional(),
-});
 const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({

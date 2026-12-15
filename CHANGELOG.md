@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Changed
-
-- With `artifacts: 'on-failure'` (the default), execution records are kept in memory and written only after a trial's verdict is not `pass`. Passing trials no longer write and then delete files, but a crash mid-trial no longer leaves its records on disk.
-- `BudgetLedger` validates budgets with the same schema as config: unknown keys are rejected, and the error now reads `Invalid budget: <details>`.
-
 ## [0.1.0-alpha.5](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.5) - 2026-12-15
 
 ### Added
@@ -27,6 +20,12 @@
 - When `baselineChecks` is configured, `circuit test` requires `--compare`.
 - When `runBudget` is enabled, `runBudget` must be set at project scope, tests must run through the Circuit CLI, and Vitest's `test.extend` and `test.for` are unavailable.
 - A blocked evaluation under a run budget is inconclusive.
+- With `artifacts: 'on-failure'` (the default), execution records stay in memory during an attempt and are written only after cleanup if the attempt did not pass. Passing attempts no longer write and then delete files, but a crash mid-attempt leaves no records on disk. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+- `BudgetLedger` validates budgets with the same schema as `budget` and `testBudget` in config. Unknown keys are rejected, and the error reads `Invalid budget: <details>`. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+
+### Performance
+
+- Recording an event checks its parent in constant time instead of scanning earlier events. `--rerun` fingerprints each collected test once instead of once per report row. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
 
 ## [0.1.0-alpha.4](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.4) - 2026-12-13
 

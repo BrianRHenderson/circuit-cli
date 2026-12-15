@@ -59,6 +59,8 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `No scripted response remains for tool "x".` | The mock's queue ran out with no fallback | Add `.resolve(…)` or more `resolveOnce` |
 | `No scripted model response remains; live fallback is disabled.` | More model calls than scripted responses | Script more responses, or check for a loop |
 | `No live model provider connected.` | Live mode with no provider | `model.connect(…)` or pass `model` to the adapter |
+| `Invalid budget: …` | A `budget` or `testBudget` has an unknown key, a negative value, or a non-integer `steps` or `modelCalls` | Use `steps`, `modelCalls` (whole numbers) and `cost` |
+| `Invalid modelCalls limit.` (and other metrics) | A metric matcher such as `toHaveModelCallsAtMost` got a negative or fractional count | Pass a whole number. `toCostAtMost` and `toCompleteWithin` accept decimals |
 | `Step or model call budget exhausted.` | A `steps` or `modelCalls` limit was hit | Raise the limit or fix the loop |
 | `Cost budget exhausted or usage unknown.` | Cost limit hit, or usage not reported | Report usage from your provider |
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false` | Intended in locked-down environments |

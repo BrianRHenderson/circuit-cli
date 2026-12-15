@@ -91,4 +91,4 @@ Vitest's `test.extend` and `test.for` are still available for single-run fixture
 | `critical(fn)` | Run a check that must pass in every trial |
 | `trial`, `trialId` | The trial number (from 1) and its unique ID |
 | `signal` | Aborts when the trial times out or the run is cancelled |
-| `records`, `findings`, `artifacts` | What this trial has produced so far |
+| `records`, `findings`, `artifacts` | What this trial has produced so far. With the default `artifacts: 'on-failure'`, files are written after the trial, so `artifacts` stays empty while it runs |

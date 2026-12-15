@@ -1,4 +1,5 @@
 // Shared helpers for src/ modules. Not re-exported from the package entry points.
+import { z } from 'zod';
 import type { Coverage, ModelResponse } from './records.js';
 import type { Verdict } from './matchers.js';
 
@@ -32,3 +33,10 @@ export function verdictForName(name?: string): Verdict {
   if (name === 'AssertionError' || name === 'CircuitFailure' || name === 'JestExtendError') return 'fail';
   return 'error';
 }
+
+/** Per-run and per-test budget limits: counts are integers, cost is a decimal. */
+export const budgetSchema = z.strictObject({
+  modelCalls: z.int().nonnegative().optional(),
+  steps: z.int().nonnegative().optional(),
+  cost: z.number().nonnegative().optional(),
+});
