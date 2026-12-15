@@ -101,6 +101,40 @@ Use `context.observe` for message, memory read/write and output events. For exam
 
 Circuit relies on accurate declarations. Direct SDK calls, network access, database mutations, and other code outside the controlled path remain the application's responsibility.
 
+## Reusable adapter conformance checks
+
+The runner-independent `circuit-cli/testing` entry point runs local probes against adapter declarations. Supply a fresh adapter for each scenario and fixtures that exercise its real integration path. For example, an adapter that only declares model and usage coverage can be checked without a provider or test runner:
+
+```ts
+import { defineAdapter } from "circuit-cli/core";
+import { checkAdapterConformance } from "circuit-cli/testing";
+
+const createAdapter = () =>
+  defineAdapter<string, string>({
+    name: "local-model",
+    capabilities: {
+      tools: "unavailable",
+      models: "complete",
+      usage: "complete",
+    },
+    async execute(input, context) {
+      const response = await context.callModel(input);
+      return response.type === "text" ? response.text : "unexpected tool call";
+    },
+  });
+const results = await checkAdapterConformance({
+  createAdapter,
+  modelUsage: () => ({ adapter: createAdapter(), input: "hello" }),
+});
+// modelUsage: pass; cancellation, blockedTool, parallelTools and live: unsupported
+if (results.some((result) => result.status === "fail"))
+  throw Error("Adapter conformance failed");
+```
+
+Declare cancellation or tool interception and omit the corresponding fixture and the result is `fail`. For cancellation, provide `started` and `cleaned` promises that reflect the adapter's actual in-flight operation and its abort cleanup. For a blocked tool, provide its name and a counter for the real side effect. For parallel tools, provide two distinct expected inputs; the helper releases their mocked responses in reverse order. A `cleanup` callback on each fixture must release any work it starts, including when a probe fails. `timeout` bounds each asynchronous phase (default 1000 ms). Diagnostics exclude fixture values and exception text.
+
+Probes use mock mode and controlled tools and model responses. A pass applies only to the exercised fixture, not every possible adapter path. Partial declarations do not become complete coverage. Memory, messages, conversation, streaming, model interception, and live behavior cannot be verified by this helper. An undeclared capability is reported as unsupported; a declared capability produces a fail result requiring separate verification. The helper never enables live mode. Arbitrary code that bypasses the context can still access external resources, so fixtures must be local and offline. Synchronous code that blocks the event loop cannot be interrupted by a timer.
+
 ## Optional AI SDK adapter
 
 Install `ai@6`, `@ai-sdk/provider@3` and `zod@4` in the consumer. The adapter runs a real Vercel AI SDK [ToolLoopAgent](https://ai-sdk.dev/docs/agents/building-agents) with a fresh model wrapper and local tool set for each execution.
