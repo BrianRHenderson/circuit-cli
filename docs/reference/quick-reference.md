@@ -39,7 +39,7 @@ test('looks up the order', { trials: 5, minPassRate: 0.8 }, async ({ run, tools,
 });
 ```
 
-A plain function works too: `run((name: string) => 'Hi ' + name, { input: 'Ada' })`. See [Running agents](/guide/running-agents).
+A plain function works too: `run((name: string) => 'Hi ' + name, { input: 'Ada' })`. For code that makes one model call and no tool calls, use `defineModelCall`. See [Running agents](/guide/running-agents) and [Live mode](/guide/live-mode).
 
 ## Test context
 
@@ -105,7 +105,8 @@ Set in `circuit.config.ts`, `suiteTest(options)`, a test's options or on the CLI
 | `trials` | `1` | Trials per test |
 | `minPassRate` | `1` | Required pass rate, `0` to `1` |
 | `concurrency` | `1` | Trials run at once |
-| `retries` | `0` | Retries for `InfrastructureError` only |
+| `fileConcurrency` | Vitest's | Test files run at once. Project config or `--file-concurrency` only |
+| `retries` | `0` | Retries for infrastructure errors only (`InfrastructureError`, refused connections, HTTP 429/5xx) |
 | `timeout` | `5000` | Per-execution timeout in ms |
 | `mode` | `'mock'` | `'mock'` or `'live'` |
 | `budget` / `testBudget` | `{}` | `{ steps?, modelCalls?, cost? }` per execution / per test |
@@ -120,7 +121,7 @@ All options: [Configuration](/reference/config).
 | --- | --- | --- |
 | `pass` | Pass rate met | `0` |
 | `fail` | Assertion failure, the agent threw or timed out, or pass rate not met | `1` |
-| `error` | `InfrastructureError`, harness faults and any other thrown error | `2` |
+| `error` | `InfrastructureError`, transport failures (refused connection, HTTP 429/5xx), harness faults and any other thrown error | `2` |
 | `inconclusive` | `InconclusiveError` or not enough evidence | `3` |
 
 When verdicts are mixed, the exit code follows the precedence `2` > `1` > `3` > `0`. See [Errors and exit codes](/reference/errors).
@@ -129,7 +130,7 @@ When verdicts are mixed, the exit code follows the precedence `2` > `1` > `3` > 
 
 | Command | Does |
 | --- | --- |
-| `circuit test [files]` | Run tests. `-t`, `--trials`, `--min-pass-rate`, `--mode`, `--reporter terminal,json,junit`, `--outputFile` |
+| `circuit test [files]` | Run tests. `-t`, `--trials`, `--min-pass-rate`, `--mode`, `--reporter terminal,json,junit`, `--outputFile`, `--file-concurrency`, `--env-file`. `circuit test --help` lists them all |
 | `circuit test --save-baseline <name>` / `--compare <name>` | Save or compare a [baseline](/guide/ci) |
 | `circuit test --rerun <report.json>` | Rerun failures from an earlier JSON report |
 | `circuit list [-t pattern]` | List tests without running them |
@@ -145,8 +146,8 @@ All flags: [CLI](/reference/cli).
 | Import | For |
 | --- | --- |
 | `circuit-cli` | Test files. Registers matchers, and re-exports `core`, `evidence` and `config` |
-| `circuit-cli/core` | `runAgent`, `defineAdapter`, `createEnvironment` outside Vitest |
-| `circuit-cli/evidence` | `safeEvidence`, `saveExecution`, `loadExecution`, `evaluate`, `openAIEvaluator` |
+| `circuit-cli/core` | `runAgent`, `defineAdapter`, `defineModelCall`, `createEnvironment` outside Vitest |
+| `circuit-cli/evidence` | `safeEvidence`, `saveExecution`, `loadExecution`, `evaluate`, `openAIEvaluator`, `ollamaEvaluator` |
 | `circuit-cli/config` | `defineConfig`, `resolveConfig` |
 | `circuit-cli/ai` | `aiAgent` for the [Vercel AI SDK](/guide/ai-sdk) |
 | `circuit-cli/testing` | `checkAdapterConformance` |

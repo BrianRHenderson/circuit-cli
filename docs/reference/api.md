@@ -217,3 +217,8 @@ Merges config layers with Circuit's [precedence rules](/reference/config#precede
 ## Errors
 
 `ExecutionError`, `InconclusiveError`, `InfrastructureError` and `ForbiddenToolError`. See [Errors and exit codes](/reference/errors).
+
+| Helper | Description |
+| --- | --- |
+| `isInfrastructureError(error)` | True for an `InfrastructureError` (also as a `cause`), or an `ExecutionError` whose `origin` is `'infrastructure'`. These are the errors Circuit retries. |
+| `isTransportFailure(error)` | True when the error or its `cause` chain is an `InfrastructureError`, Node's `fetch failed`, a network code such as `ECONNREFUSED`, or an HTTP 429 or 5xx `status`/`statusCode` |
