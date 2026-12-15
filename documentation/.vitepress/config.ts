@@ -83,6 +83,7 @@ export default defineConfig({
       {
         text: 'Reference',
         items: [
+          { text: 'Quick reference', link: '/reference/quick-reference' },
           { text: 'CLI', link: '/reference/cli' },
           { text: 'Configuration', link: '/reference/config' },
           { text: 'Matchers', link: '/reference/matchers' },
