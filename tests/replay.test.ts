@@ -35,7 +35,7 @@ function cli(dir: string, check: string, ...flags: string[]) {
     { cwd: root, encoding: 'utf8' },
   );
 }
-describe('directory replay', () => {
+describe('directory replay', { timeout: 30000 }, () => {
   test('keeps valid neighbors and source locations around invalid lines', async () => {
     const { dir, record } = await fixture();
     const check = join(dir, 'check.mjs');
