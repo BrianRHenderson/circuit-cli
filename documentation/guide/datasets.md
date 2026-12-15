@@ -68,6 +68,81 @@ IDs must be unique and non-empty. Datasets must be non-empty arrays.
 
 Each test's baseline identity comes from the test name and the case ID, and the row is hashed as its fixture, so a changed row shows up as a changed fixture in comparisons.
 
+## Selecting cases
+
+`selectDataset` picks a subset of cases before you register tests: by ID, by tag, or a seeded random sample. The same inputs always select the same cases, and the result carries a manifest you can keep to reproduce the run.
+
+```ts
+import { dataset, selectDataset, test } from 'circuit-cli';
+
+const cases = dataset([
+  { id: 'a', tags: ['fast'], input: 1 },
+  { id: 'b', tags: ['slow'], input: 2 },
+  { id: 'c', tags: ['fast'], input: 3 },
+  { id: 'd', tags: ['fast'], input: 4 },
+]);
+
+const selection = selectDataset(cases, {
+  ids: ['a', 'c', 'd'],
+  tags: ['fast'],
+  sample: 2,
+  seed: 'fixed',
+});
+
+test.each(selection)('process $id', async ({ value }, { run }) => {
+  // Runs for 'd' and 'c'
+});
+```
+
+`test.each` accepts the selection directly.
+
+| Option | Description |
+| --- | --- |
+| `ids` | Keep only these case IDs |
+| `tags` | Keep rows whose `tags` array contains **any** of these tags |
+| `sample` | Pick this many of the matching rows |
+| `seed` | **Required with `sample`.** A non-empty string |
+
+`ids` and `tags` intersect: a row must pass both. Without `sample`, rows keep their source order.
+
+### Deterministic sampling
+
+Sampling ranks the matching IDs with a versioned hash of the seed and each ID (`circuit-dataset-selection-v1`). So:
+
+- the same seed picks the same IDs on every machine
+- reordering the source file doesn't change the pick
+- editing a row's contents doesn't change the pick, as long as it has an explicit `id`
+
+Change the seed to draw a different sample.
+
+### The manifest
+
+```ts
+selection.manifest;
+// {
+//   algorithm: 'circuit-dataset-selection-v1',
+//   filters: { ids: ['a', 'c', 'd'], tags: ['fast'] },
+//   sample: 2,
+//   seed: 'fixed',
+//   cases: [{ id: 'd', fingerprint: '…' }, { id: 'c', fingerprint: '…' }],
+// }
+```
+
+The manifest is included, redacted, in the JSON report of each selected case. When you replay a selection later, compare its fingerprints with the current dataset to spot rows that were edited since.
+
+::: info Two different hashes
+The manifest's `fingerprint` hashes the row's content. The report's `fixtureHash` hashes the whole wrapped case that `test.each` passes as the fixture. They're not interchangeable.
+:::
+
+### Errors
+
+`selectDataset` validates the whole dataset first, then throws when:
+
+- an ID in `ids` doesn't exist
+- `tags` is invalid, or a row's `tags` isn't an array of strings
+- nothing matches the filters
+- `sample` is larger than the number of matching rows, or is given without a seed
+
 ## Single tests
 
 For a hand-written test, set the identity explicitly:

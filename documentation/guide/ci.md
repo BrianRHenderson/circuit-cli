@@ -37,6 +37,38 @@ Uploading `.circuit/` keeps the redacted records of failing trials, which you ca
 `0` pass, `1` assertion failure, `2` error, `3` inconclusive. Treat `3` as a failure in CI unless you have a reason not to. See [exit codes](/reference/errors#exit-codes).
 :::
 
+## Rerunning failures
+
+When a CI run fails, rerun only the failed cases from its JSON report instead of the whole suite. This is handy for checking a fix, or for running the failures with more trials to see whether they're flaky.
+
+```sh
+npx circuit test --reporter json --outputFile reports/first.json
+npx circuit test --rerun reports/first.json --trials 3 --reporter json
+```
+
+The second command runs each case that failed in `first.json`, under the **current** settings: here, three trials each. The report is a selection list, never a source of configuration, so it can't restore old settings or credentials.
+
+| Flag | Adds to the selection |
+| --- | --- |
+| `--include-errors` | Cases whose verdict was `error` |
+| `--include-inconclusive` | Inconclusive cases |
+| `--allow-fallback-ids` | Cases recorded with a Vitest fallback ID, matched against the current task ID, with a warning |
+
+Current file, project and `-t` filters still apply. Cases they exclude are reported separately rather than silently dropped.
+
+### Safety checks
+
+Before any test runs, Circuit checks every selected case against the current test files. The rerun aborts, with exit code `2`, when a case:
+
+- no longer exists, or matches more than one test
+- has a different fixture fingerprint than the one in the report
+
+A case recorded without a fixture fingerprint still runs, with an unverifiable-fixture warning.
+
+Fallback IDs appear when a test failed before Circuit could record its identity. They're rejected by default because Vitest task IDs can change when test order changes.
+
+The JSON output lists the selected IDs and any warnings under `rerun`, and diagnostics also go to stderr. `--rerun` works with `circuit test` only, and not with `--watch`.
+
 ## Baselines
 
 A baseline is a saved summary of a run, keyed by stable case IDs.
@@ -144,3 +176,7 @@ Different fixtures, settings and sample sizes can move results. Use enough trial
 ## Where to keep baselines
 
 The baseline directory must exist in CI. Either commit `.circuit/baselines/` to the repository, or restore it from a cache or artifact produced on your main branch.
+
+## Capping spend across a run
+
+`budget` and `testBudget` cap one execution or one test. To cap a whole CI run across every worker, for example when the suite calls a live model or an LLM judge, configure [`runBudget`](/guide/budgets#run-budgets).
