@@ -184,6 +184,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             setup,
             async finalize(result) {
               if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
+                // Circuit's own records are never written for a passing attempt; this only
+                // removes files that test code added to `artifacts` itself.
                 await Promise.all(result.artifacts.map((file) => unlink(file)));
                 result.artifacts.length = 0;
               } else if (config.artifacts === 'on-failure') {

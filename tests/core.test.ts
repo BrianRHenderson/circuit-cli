@@ -7,6 +7,7 @@ import {
   createEnvironment,
   ExecutionError,
   BudgetLedger,
+  classify,
   InconclusiveError,
   runTrials,
   evaluate,
@@ -345,4 +346,9 @@ vitestTest('validates budgets with the config schema', () => {
   vitestExpect(() => new BudgetLedger({ cost: -1 })).toThrow('Invalid budget');
   vitestExpect(() => new BudgetLedger({ cost: Infinity })).toThrow('Invalid budget');
   vitestExpect(() => new BudgetLedger({ tokens: 1 } as never)).toThrow('Invalid budget');
+});
+
+vitestTest('classifies errors named JestExtendError as failures', () => {
+  vitestExpect(classify(Object.assign(Error('x'), { name: 'JestExtendError' }))).toBe('fail');
+  vitestExpect(classify(Error('x'))).toBe('error');
 });

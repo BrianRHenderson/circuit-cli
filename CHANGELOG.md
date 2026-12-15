@@ -21,7 +21,11 @@
 - When `runBudget` is enabled, `runBudget` must be set at project scope, tests must run through the Circuit CLI, and Vitest's `test.extend` and `test.for` are unavailable.
 - A blocked evaluation under a run budget is inconclusive.
 - With `artifacts: 'on-failure'` (the default), execution records stay in memory during an attempt and are written only after cleanup if the attempt did not pass. Passing attempts no longer write and then delete files, but a crash mid-attempt leaves no records on disk. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
-- `BudgetLedger` validates budgets with the same schema as `budget` and `testBudget` in config. Unknown keys are rejected, and the error reads `Invalid budget: <details>`. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+- `BudgetLedger` validates budgets with the same schema as `budget` and `testBudget` in config. Unknown keys are rejected, and the error reads `Invalid budget: <details>` (from `runAgent`, `Agent failed: Invalid budget: <details>`). ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
+
+### Fixed
+
+- A thrown error whose `name` is `JestExtendError` is classified as a failure even when its constructor has a different name, matching how reports already classified it. ([#10](https://github.com/BrianRHenderson/circuit-cli/pull/10))
 
 ### Performance
 
