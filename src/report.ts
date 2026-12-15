@@ -13,6 +13,7 @@ type Outcome = Verdict | 'skip';
 export interface CaseReport {
   id: string;
   name: string;
+  idSource?: 'stable' | 'vitest';
   location: string;
   verdict: Outcome;
   message: string;
@@ -74,6 +75,7 @@ export function collectReport(
       const message = state.errors?.map((e) => e.message).join('\n') ?? '';
       cases.push({
         id: report?.testId ?? test.id,
+        idSource: report ? 'stable' : 'vitest',
         name: test.fullName,
         location,
         verdict: status,
