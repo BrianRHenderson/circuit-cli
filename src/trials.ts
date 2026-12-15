@@ -88,6 +88,33 @@ export function summarizeMetrics(attempts: Attempt[]) {
     },
   };
 }
+/** Two-sided 95% Wilson score interval for independent binary outcomes. */
+export function wilsonInterval(successes: number, total: number) {
+  if (
+    !Number.isSafeInteger(total) ||
+    !Number.isSafeInteger(successes) ||
+    total < 0 ||
+    successes < 0 ||
+    successes > total
+  )
+    throw Error('Invalid interval counts.');
+  if (total === 0) return null;
+  const z = 1.959964,
+    p = successes / total,
+    z2 = z * z,
+    denominator = 1 + z2 / total,
+    center = p + z2 / (2 * total),
+    margin = z * Math.sqrt((p * (1 - p)) / total + z2 / (4 * total * total));
+  return {
+    method: 'wilson' as const,
+    confidence: 0.95,
+    successes,
+    total,
+    lower: successes === 0 ? 0 : Math.max(0, (center - margin) / denominator),
+    upper:
+      successes === total ? 1 : Math.min(1, (center + margin) / denominator),
+  };
+}
 export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate = 1) {
   const count = (v: Verdict) => outcomes.filter((o) => o.verdict === v).length;
   const passed = count('pass'),
@@ -114,6 +141,8 @@ export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate
     inconclusive,
     missing,
     passRate,
+    recordedSuccessInterval: wilsonInterval(passed, planned),
+    conclusiveSuccessInterval: wilsonInterval(passed, passed + failed),
     minPassRate,
     criticalViolations,
     verdict,

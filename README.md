@@ -2,6 +2,8 @@
 
 Circuit tests TypeScript agents with Vitest. Run a plain function, inspect an immutable trace, assert which tools ran, and repeat a case with fresh fixtures. The default path runs offline without a provider key.
 
+Full usage guides live in [`documentation/`](documentation/), a VitePress site. Run `pnpm install && pnpm dev` there to browse it locally.
+
 ## First test
 
 Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or later.
@@ -98,6 +100,40 @@ The `tools`, `models`, `memory`, `messages`, and `usage` capabilities describe v
 Use `context.observe` for message, memory read/write and output events. For example, `context.observe({ type: 'memory.read', name: 'customer', result: id })` returns an event ID that can parent a later `callTool`.
 
 Circuit relies on accurate declarations. Direct SDK calls, network access, database mutations, and other code outside the controlled path remain the application's responsibility.
+
+## Reusable adapter conformance checks
+
+The runner-independent `circuit-cli/testing` entry point runs local probes against adapter declarations. Supply a fresh adapter for each scenario and fixtures that exercise its real integration path. For example, an adapter that only declares model and usage coverage can be checked without a provider or test runner:
+
+```ts
+import { defineAdapter } from "circuit-cli/core";
+import { checkAdapterConformance } from "circuit-cli/testing";
+
+const createAdapter = () =>
+  defineAdapter<string, string>({
+    name: "local-model",
+    capabilities: {
+      tools: "unavailable",
+      models: "complete",
+      usage: "complete",
+    },
+    async execute(input, context) {
+      const response = await context.callModel(input);
+      return response.type === "text" ? response.text : "unexpected tool call";
+    },
+  });
+const results = await checkAdapterConformance({
+  createAdapter,
+  modelUsage: () => ({ adapter: createAdapter(), input: "hello" }),
+});
+// modelUsage: pass; cancellation, blockedTool, parallelTools and live: unsupported
+if (results.some((result) => result.status === "fail"))
+  throw Error("Adapter conformance failed");
+```
+
+Declare cancellation or tool interception and omit the corresponding fixture and the result is `fail`. For cancellation, provide `started` and `cleaned` promises that reflect the adapter's actual in-flight operation and its abort cleanup. For a blocked tool, provide its name and a counter for the real side effect. For parallel tools, provide two distinct expected inputs; the helper releases their mocked responses in reverse order. A `cleanup` callback on each fixture must release any work it starts, including when a probe fails. `timeout` bounds each asynchronous phase (default 1000 ms). Diagnostics exclude fixture values and exception text.
+
+Probes use mock mode and controlled tools and model responses. A pass applies only to the exercised fixture, not every possible adapter path. Partial declarations do not become complete coverage. Memory, messages, conversation, streaming, model interception, and live behavior cannot be verified by this helper. An undeclared capability is reported as unsupported; a declared capability produces a fail result requiring separate verification. The helper never enables live mode. Arbitrary code that bypasses the context can still access external resources, so fixtures must be local and offline. Synchronous code that blocks the event loop cannot be interrupted by a timer.
 
 ## Optional AI SDK adapter
 
@@ -219,6 +255,27 @@ Only `InfrastructureError` triggers configured retries. Every attempt remains in
 
 The denominator is the planned count, including missing trials. Errors or missing trials produce an error. A threshold that cannot be met produces a failure. Remaining uncertainty produces an inconclusive result.
 
+Reports include two-sided 95% Wilson intervals for recorded success (`passed / planned`) and for success among conclusive trials (`passed / (passed + failed)`). Each interval includes its method, confidence, success count, denominator and unrounded bounds in JSON. Terminal output rounds bounds to one decimal place. The intervals are descriptive and do not change the verdict or threshold checks.
+
+For example, five passes and five failures give a conclusive interval of approximately 23.7% to 76.3%:
+
+```ts
+import assert from 'node:assert/strict';
+import { runTrials } from 'circuit-cli';
+
+const result = await runTrials(
+  (_env, trial) => {
+    assert.ok(trial <= 5);
+  },
+  { trials: 10, minPassRate: 0.5 },
+);
+console.log(result.conclusiveSuccessInterval);
+// { method: 'wilson', confidence: 0.95, successes: 5, total: 10,
+//   lower: ~0.237, upper: ~0.763 }
+```
+
+Missing, errored and inconclusive trials count in the planned denominator but have no binary outcome, so they are excluded from the conclusive interval. If none are conclusive, that interval is `null` (unavailable), even when recorded success is zero. The recorded interval describes recorded passes per scheduled trial; it cannot establish the underlying success of missing or non-binary outcomes. Both intervals assume independent, similarly distributed binary observations. Correlated trials or selective missing outcomes can make the bounds misleading.
+
 Median and nearest-rank P95 use recorded execution latencies. Unknown usage makes the corresponding total unknown. Reports split evaluator and agent costs.
 
 Use `budget` for one execution and `testBudget` across its test's trials and retries. `steps`, `modelCalls`, and `cost` gate controlled requests before dispatch.
@@ -232,6 +289,31 @@ For hard termination, `processAgent<Input, Output>(modulePath, exportName)` runs
 `dataset(rows, schema?)` and `await loadDataset(path, schema?)` accept arrays, JSON and JSONL. Cases have `id`, `value` and a content fingerprint. Supply distinct string IDs to maintain identity through edits, or Circuit uses a content hash.
 
 Use `test.each(cases)('case $id', async (row, { run }) => { ... })`. The optional schema checks each row. Use `caseId` and `fixture` on an individual test for explicit baseline identity.
+
+Select rows before registering tests and keep the manifest for reproduction:
+
+```ts
+import { dataset, selectDataset, test } from "circuit-cli";
+
+const cases = dataset([
+  { id: "a", tags: ["fast"], input: 1 },
+  { id: "b", tags: ["slow"], input: 2 },
+  { id: "c", tags: ["fast"], input: 3 },
+  { id: "d", tags: ["fast"], input: 4 },
+]);
+const selection = selectDataset(cases, {
+  ids: ["a", "c", "d"],
+  tags: ["fast"],
+  sample: 2,
+  seed: "fixed",
+});
+// selection.manifest.cases contains IDs ['d', 'c'] and their content fingerprints.
+test.each(selection)("process $id", async (row) => {
+  // Exercise row.value.input here.
+});
+```
+
+ID and tag filters intersect; any requested tag matches. Without sampling, rows retain source order. Sampling requires a nonempty string seed and ranks IDs using a versioned hash, so source order and content edits do not change the chosen IDs. The manifest records the algorithm, filters, sample size, seed, and selected IDs and content fingerprints; it is included in each selected case's redacted JSON report. The report's `fixtureHash` continues to hash the entire wrapped row and differs from the dataset content fingerprint. Compare manifest fingerprints when replaying to detect edits to explicitly identified cases. Content-derived IDs change when their contents change. Unknown IDs, empty matches, invalid tags, and a sample larger than the matching set throw errors.
 
 Vitest's `test.extend` and `test.for` remain available for native single-run fixtures. Use Circuit `setup` and `onCleanup` for repeated trials.
 
@@ -264,6 +346,14 @@ npx circuit replay .circuit/run-id.json --check checks/policy.mjs
 
 The check module runs in Node and receives a frozen record with `mode: 'replay'` and its original source. The original artifact stays unchanged. A check can throw an assertion, return a boolean, or return a structured evaluator verdict.
 
+Replay all JSON and JSONL artifacts in a directory, including nested directories:
+
+```sh
+npx circuit replay .circuit --check checks/policy.mjs --reporter json
+```
+
+The JSON envelope contains `results` with relative `source`, physical `line`, verdict, and available ID or error, plus verdict `counts` and `exitCode`. For example, three passing records and one malformed line produce counts `{ "pass": 3, "fail": 0, "inconclusive": 0, "error": 1 }` and exit code 2. Valid records are still checked when another row is malformed. Files are processed in sorted relative-path order; symbolic links and non-JSON files are skipped. An empty directory is an error. File replay keeps its existing output unless `--reporter json` is explicitly requested.
+
 Circuit does not start the agent or its dependencies during replay. Only use trusted check modules.
 
 ```js
@@ -273,6 +363,14 @@ export default function check(record) {
   assert.equal(record.outputAvailable, true);
 }
 ```
+
+Compare two single-execution artifacts offline:
+
+```sh
+npx circuit diff .circuit/before.json .circuit/after.json
+```
+
+The command prints JSON with a `verdict` and `findings`. Equivalent traces return `pass` (exit 0); a confirmed change returns `fail` (exit 1), for example a finding at `operations.layer1.model.usage.tokens`. Incomplete or redacted evidence can produce `inconclusive` (exit 3); invalid artifacts return exit 2. A confirmed change takes precedence over uncertainty. IDs, timestamps and the completion order of overlapping independent calls are ignored. Repeated calls that cannot be paired unambiguously and non-operation observations are reported as unknown. Configure project redaction as for other artifact commands.
 
 ### Redaction
 
@@ -333,6 +431,48 @@ Free-form language detection is heuristic. A successful event only proves what t
 
 Use `calibrate(cases, evaluator, repeats)` separately to review agreement, inconsistent verdicts and critical disagreements. The offline reference set in `tests/evaluation.test.ts` illustrates the procedure.
 
+For versioned, offline comparisons, assign stable IDs to reviewed recordings and use the same references for each evaluator:
+
+```ts
+import {
+  createCalibrationReport,
+  serializeCalibrationReport,
+  parseCalibrationReport,
+  compareCalibrationReports,
+} from "circuit-cli";
+
+const references = [
+  {
+    id: "refund-1",
+    record,
+    requirement: { criterion: "policy", critical: true },
+    expected: "fail" as const,
+  },
+];
+const oldReport = await createCalibrationReport(
+  references,
+  oldEvaluator,
+  "v1",
+  3,
+);
+const newReport = await createCalibrationReport(
+  references,
+  newEvaluator,
+  "v2",
+  3,
+);
+const saved = serializeCalibrationReport(oldReport); // store this JSON locally
+const comparison = compareCalibrationReports(
+  parseCalibrationReport(saved),
+  newReport,
+);
+console.log(comparison.paired, comparison.overallDelta);
+```
+
+A new pass for the critical expected failure appears under `paired` with `caseId: 'refund-1'`, `criterion: 'policy'`, a positive `delta.criticalFalsePasses`, and zero-based repeat indices for each version. Reports omit evidence, explanations, and exception text. Pass a redaction policy as the fifth argument when identifiers or evaluator labels contain sensitive values. IDs must be stable and unique per criterion after redaction; collisions are rejected.
+
+Recording hashes cover the entire execution, including IDs and timestamps. A changed recording produces a `recordingWarnings` entry while the pair and aggregate delta remain available. Added or removed keys, changed criterion definitions or expectations, and unequal repeat counts suppress `overallDelta` (set to `null`); inspect the corresponding comparison fields before drawing conclusions. Errors are counted separately from disagreements and verdict variation.
+
 ## Configuration and CLI
 
 `npx circuit init` creates `circuit.config.ts` without replacing an existing file. Configuration is optional. The example below restricts live calls and evaluation. By default, Circuit runs one mock trial at a time and permits explicit live mode and evaluator selection.
@@ -378,6 +518,17 @@ npx circuit test --compare candidate
 ```
 
 `list --reporter json` returns an array of `{ file, name }` objects. Circuit redacts each field before serializing the array.
+
+To rerun failures from a previous JSON report, keep the current project settings and filters and run:
+
+```sh
+npx circuit test --reporter json --outputFile reports/first.json
+npx circuit test --rerun reports/first.json --trials 3 --reporter json
+```
+
+The second command runs each selected failing case under the current three-trial setting. Add `--include-errors` or `--include-inconclusive` to include those verdicts. The JSON output includes selected IDs and warnings under `rerun`; diagnostics also go to stderr. Current file, project, and name filters still apply, and excluded IDs are reported separately.
+
+A missing or ambiguous case or a changed fixture aborts the rerun before tests execute. Cases without fixture hashes run with an unverifiable-fixture warning. Reports can also contain Vitest fallback IDs, for example when a test failed before Circuit could record its identity. These are rejected by default; use `--allow-fallback-ids` to match their exact current Vitest task IDs with a warning, since those IDs can change when test order changes. Reruns do not support watch mode, and report contents never restore configuration or credentials.
 
 The CLI reports the case location, pass rate, metrics, failed requirements, relevant events, and artifact paths. JSON and JUnit preserve trial outcomes and attempts. JUnit marks inconclusive tests as skipped with `type="inconclusive"` and includes trial details in `system-out`.
 

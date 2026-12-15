@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { snapshot, validateExecution, type Execution } from './records.js';
@@ -49,6 +49,92 @@ export async function loadExecutions(path: string): Promise<Execution[]> {
     }
   });
 }
+/** A directory replay row; line is null when the file or directory could not be read. */
+export type ExecutionRow =
+  | { source: string; line: number; record: Execution }
+  | { source: string; line: number | null; error: string };
+
+/** Discover artifacts without following links and retain errors independently of other records. */
+export async function* iterateExecutions(directory: string): AsyncGenerator<ExecutionRow> {
+  const files: string[] = [];
+  const errors: Extract<ExecutionRow, { error: string }>[] = [];
+  async function discover(relative: string): Promise<void> {
+    let entries;
+    try {
+      entries = await readdir(join(directory, relative), {
+        withFileTypes: true,
+      });
+    } catch {
+      errors.push({
+        source: relative || '.',
+        line: null,
+        error: 'Unable to read directory.',
+      });
+      return;
+    }
+    for (const entry of entries) {
+      const source = relative ? relative + '/' + entry.name : entry.name;
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) await discover(source);
+      else if (entry.isFile() && /\.(?:json|jsonl)$/.test(entry.name)) files.push(source);
+    }
+  }
+  await discover('');
+  const sources = [
+    ...files.map((source) => ({ source, kind: 'file' as const })),
+    ...errors.map((row) => ({
+      source: row.source,
+      kind: 'error' as const,
+      row,
+    })),
+  ].sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
+  if (!sources.length) throw Error('No execution artifacts discovered.');
+  for (const entry of sources) {
+    if (entry.kind === 'error') {
+      yield entry.row;
+      continue;
+    }
+    let content: string;
+    try {
+      content = await readFile(join(directory, entry.source), 'utf8');
+    } catch {
+      yield {
+        source: entry.source,
+        line: null,
+        error: 'Unable to read artifact.',
+      };
+      continue;
+    }
+    const jsonl = entry.source.endsWith('.jsonl');
+    const lines = jsonl ? content.split(/\r?\n/) : [content];
+    let found = false;
+    for (const [index, line] of lines.entries()) {
+      if (jsonl && !line.trim()) continue;
+      found = true;
+      try {
+        yield {
+          source: entry.source,
+          line: jsonl ? index + 1 : 1,
+          record: validateExecution(JSON.parse(line)),
+        };
+      } catch {
+        // Parsing and schema diagnostics can include arbitrary artifact content.
+        yield {
+          source: entry.source,
+          line: jsonl ? index + 1 : 1,
+          error: 'Invalid execution artifact.',
+        };
+      }
+    }
+    if (!found)
+      yield {
+        source: entry.source,
+        line: 1,
+        error: 'Empty execution artifact.',
+      };
+  }
+}
+
 export async function loadExecution(path: string): Promise<Execution> {
   const records = await loadExecutions(path);
   if (records.length !== 1) throw Error('Expected one execution. Use loadExecutions for multiple records.');
@@ -65,3 +151,5 @@ export function replayExecution(record: Execution): Execution {
 export async function replay<T>(record: Execution, check: (record: Execution) => T | Promise<T>) {
   return check(replayExecution(record));
 }
+
+export * from './calibration.js';
