@@ -122,6 +122,28 @@ export function terminal(run: RunReport) {
         report.missing +
         ' missing',
     );
+    function interval(
+      label: string,
+      value: NonNullable<CaseReport['report']>['recordedSuccessInterval'],
+    ) {
+      return value
+        ? '  ' +
+            label +
+            ' (' +
+            value.successes +
+            '/' +
+            value.total +
+            '): 95% Wilson interval [' +
+            (100 * value.lower).toFixed(1) +
+            '%, ' +
+            (100 * value.upper).toFixed(1) +
+            '%]'
+        : '  ' + label + ': unavailable (no trials in denominator)';
+    }
+    lines.push(interval('Recorded success', report.recordedSuccessInterval));
+    lines.push(
+      interval('Conclusive success', report.conclusiveSuccessInterval),
+    );
     const m = report.metrics;
     if (m.executions)
       lines.push(

@@ -221,6 +221,27 @@ Only `InfrastructureError` triggers configured retries. Every attempt remains in
 
 The denominator is the planned count, including missing trials. Errors or missing trials produce an error. A threshold that cannot be met produces a failure. Remaining uncertainty produces an inconclusive result.
 
+Reports include two-sided 95% Wilson intervals for recorded success (`passed / planned`) and for success among conclusive trials (`passed / (passed + failed)`). Each interval includes its method, confidence, success count, denominator and unrounded bounds in JSON. Terminal output rounds bounds to one decimal place. The intervals are descriptive and do not change the verdict or threshold checks.
+
+For example, five passes and five failures give a conclusive interval of approximately 23.7% to 76.3%:
+
+```ts
+import assert from 'node:assert/strict';
+import { runTrials } from 'circuit-cli';
+
+const result = await runTrials(
+  (_env, trial) => {
+    assert.ok(trial <= 5);
+  },
+  { trials: 10, minPassRate: 0.5 },
+);
+console.log(result.conclusiveSuccessInterval);
+// { method: 'wilson', confidence: 0.95, successes: 5, total: 10,
+//   lower: ~0.237, upper: ~0.763 }
+```
+
+Missing, errored and inconclusive trials count in the planned denominator but have no binary outcome, so they are excluded from the conclusive interval. If none are conclusive, that interval is `null` (unavailable), even when recorded success is zero. The recorded interval describes recorded passes per scheduled trial; it cannot establish the underlying success of missing or non-binary outcomes. Both intervals assume independent, similarly distributed binary observations. Correlated trials or selective missing outcomes can make the bounds misleading.
+
 Median and nearest-rank P95 use recorded execution latencies. Unknown usage makes the corresponding total unknown. Reports split evaluator and agent costs.
 
 Use `budget` for one execution and `testBudget` across its test's trials and retries. `steps`, `modelCalls`, and `cost` gate controlled requests before dispatch.
