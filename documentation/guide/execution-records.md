@@ -74,7 +74,7 @@ The `artifacts` setting controls which records Circuit writes to `.circuit/` (or
 
 | Value | Behavior |
 | --- | --- |
-| `on-failure` | **Default.** Writes `<run-id>.json` before returning to test code, then deletes it after cleanup if the attempt passed |
+| `on-failure` | **Default.** Keeps records in memory during the attempt, then writes `<run-id>.json` after cleanup if the attempt did not pass |
 | `always` | Keeps every record |
 | `never` | Writes nothing |
 

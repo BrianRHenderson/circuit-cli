@@ -346,7 +346,7 @@ Use plain JSON data. Circuit rejects cycles, sparse arrays, hidden or accessor p
 
 A void return completes with `outputAvailable: false`. Invalid input leaves a failed record with `inputAvailable: false`. `ExecutionError.execution` includes the serialized cause and all captured events.
 
-The default `on-failure` policy writes redacted records under `.circuit/<run-id>.json` before returning to test code. After cleanup, Circuit removes the files for each passing attempt. `always` retains them and `never` suppresses files. Machine reports still contain redacted trial evidence.
+The default `on-failure` policy keeps records in memory during an attempt and, after cleanup, writes redacted records under `.circuit/<run-id>.json` only if the attempt did not pass. `always` retains them and `never` suppresses files. Machine reports still contain redacted trial evidence.
 
 `saveExecution(record, path, options?)` creates a new file and rejects an existing path. A `.jsonl` path produces a single compact record with a trailing newline. Use `loadExecutions(path)` to read a file containing multiple JSONL records.
 
