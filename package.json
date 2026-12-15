@@ -29,6 +29,10 @@
     "./evidence": {
       "types": "./dist/evidence.d.ts",
       "import": "./dist/evidence.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "files": [
@@ -42,7 +46,8 @@
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "pretest:package": "npm run build",
-    "test:package": "node scripts/packed-consumer.mjs"
+    "test:package": "npm run test:package:consumer",
+    "test:package:consumer": "node scripts/packed-consumer.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

@@ -1,0 +1,126 @@
+---
+title: Introduction
+description: Circuit is a local-first test framework for TypeScript AI agents, built on Vitest.
+---
+
+<div class="intro-hero">
+  <img class="logo" src="/logo.svg" alt="Circuit logo" />
+  <h1>Circuit</h1>
+  <p class="tagline">Test TypeScript AI agents with Vitest. Mock every tool and model call, assert on a frozen trace, and measure how often your agent gets it right.</p>
+  <div class="badges">
+    <a href="https://github.com/BrianRHenderson/circuit-cli/actions/workflows/verify.yml"><img src="https://github.com/BrianRHenderson/circuit-cli/actions/workflows/verify.yml/badge.svg" alt="CI status" /></a>
+    <a href="https://www.npmjs.com/package/circuit-cli"><img src="https://img.shields.io/npm/v/circuit-cli/alpha?label=npm%40alpha&color=0d9488" alt="npm version" /></a>
+    <a href="https://github.com/BrianRHenderson/circuit-cli/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+    <img src="https://img.shields.io/badge/node-20.19%2B%20%7C%2022.12%2B-339933" alt="Node.js 20.19+ or 22.12+" />
+  </div>
+</div>
+
+::: warning Pre-release
+Circuit is in alpha. The API may change between `0.1.0-alpha` releases. Read the [changelog](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md) before upgrading.
+:::
+
+## What is Circuit?
+
+Circuit is a test framework for agentic applications. You write ordinary Vitest tests, run your agent through Circuit, and get back an immutable **execution record**: every tool request, model call, message and memory access, with timing, tokens and cost. Then you assert on what the agent actually *did*, not just what it said.
+
+```ts
+import { defineAdapter, test, expect } from 'circuit-cli';
+
+const agent = defineAdapter<string, string>({
+  name: 'refunds',
+  capabilities: { tools: 'complete', models: 'unavailable', interceptTools: true },
+  async execute(orderId, { callTool }) {
+    const order = await callTool<{ eligible: boolean }>('getOrder', { orderId });
+    if (!order.eligible) return 'Sorry, that order is not eligible.';
+    await callTool('issueRefund', { orderId });
+    return 'Refund issued.';
+  },
+});
+
+test('never refunds an ineligible order', async ({ run, tools }) => {
+  tools.mock('getOrder', { eligible: false });
+  tools.forbid('issueRefund');
+
+  const result = await run(agent, { input: 'ORD-123' });
+
+  expect(result).toHaveCalledToolWith('getOrder', { orderId: 'ORD-123' });
+  expect(result).not.toHaveCalledTool('issueRefund'); // [!code highlight]
+});
+```
+
+The default path runs **fully offline**. No API key, no network, no flaky provider.
+
+## Features
+
+<div class="feature-grid">
+  <div class="feature"><strong>Built on Vitest</strong><p>Same discovery, watch mode, projects and TypeScript support. Standard <code>expect</code> still works.</p></div>
+  <div class="feature"><strong>Offline by default</strong><p>Mock tools and script model replies. Live calls are opt-in and can be locked off.</p></div>
+  <div class="feature"><strong>Behavioral matchers</strong><p>Assert which tools ran, their arguments, order and results, plus step, token and cost limits.</p></div>
+  <div class="feature"><strong>Honest verdicts</strong><p>When the trace can't prove a claim, the result is <em>inconclusive</em>, not a false pass.</p></div>
+  <div class="feature"><strong>Trials and pass rates</strong><p>Run a case 20 times, require 95%, and mark checks that must hold every time.</p></div>
+  <div class="feature"><strong>Budgets</strong><p>Cap steps, model calls and spend per run or per test. Overruns are blocked before dispatch.</p></div>
+  <div class="feature"><strong>Evidence and replay</strong><p>Save redacted records, inspect them, and replay new checks without re-running the agent.</p></div>
+  <div class="feature"><strong>Baselines in CI</strong><p>Compare runs and fail the build on pass-rate, latency or cost regressions.</p></div>
+</div>
+
+## Installation
+
+::: code-group
+
+```sh [npm]
+npm install --save-dev circuit-cli@alpha
+```
+
+```sh [pnpm]
+pnpm add --save-dev circuit-cli@alpha
+```
+
+```sh [yarn]
+yarn add --dev circuit-cli@alpha
+```
+
+```sh [bun]
+bun add --dev circuit-cli@alpha
+```
+
+:::
+
+Circuit ships its own Vitest, so you don't need to install it separately. The package is named `circuit-cli` and the command is `circuit`.
+
+::: tip Why `@alpha`?
+Pre-releases are published under the `alpha` dist-tag. Installing without a tag may give you an older placeholder version.
+:::
+
+## Requirements
+
+- **Node.js** 20.19 or later on the 20.x line, or 22.12 or later.
+- **TypeScript** with `strict` mode is recommended. Circuit's types assume it.
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext"
+  }
+}
+```
+
+## Packages
+
+Circuit is one npm package with several entry points.
+
+| Import | Use it for |
+| --- | --- |
+| `circuit-cli` | Test files. Exports `test`, `expect`, matchers and helpers. Registers matchers on import. |
+| `circuit-cli/core` | Running agents outside Vitest: `runAgent`, `createEnvironment`, `defineAdapter`. |
+| `circuit-cli/ai` | The optional [Vercel AI SDK adapter](/guide/ai-sdk). |
+| `circuit-cli/config` | `defineConfig` for `circuit.config.ts`. |
+| `circuit-cli/evidence` | Saving, loading, redacting, replaying and evaluating records. |
+
+## Next steps
+
+- **[Quickstart](/guide/quickstart)**: write and run your first test in two minutes.
+- **[Core concepts](/guide/concepts)**: records, adapters, coverage and verdicts.
+- **[Assertions](/guide/assertions)**: everything you can check.

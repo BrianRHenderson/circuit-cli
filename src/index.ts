@@ -1,7 +1,8 @@
 import { redactRecord } from './redaction.js';
+import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
-import { relative } from 'node:path';
+import { stableTaskId } from './identity.js';
 import {
   BudgetLedger,
   createEnvironment,
@@ -43,10 +44,17 @@ export interface TestReport extends TrialReport {
   testId: string;
   fixtureHash: string | null;
   configHash: string;
+  datasetSelection?: DatasetSelectionManifest;
 }
 export interface CircuitTest {
   (name: string, callback: Callback, timeout?: number): void;
   (name: string, options: CircuitTestOptions, callback: Callback): void;
+  each<T>(
+    rows: DatasetSelection<T>,
+  ): (
+    name: string,
+    callback: (row: DatasetCase<T>, ctx: CircuitFixtures & TestContext) => MaybePromise<void>,
+  ) => void;
   each<T>(
     rows: readonly T[],
   ): (name: string, callback: (row: T, ctx: CircuitFixtures & TestContext) => MaybePromise<void>) => void;
@@ -56,24 +64,11 @@ function settings() {
     project?: CircuitConfig;
     cli?: CircuitConfig;
     metadata?: Partial<Metadata>;
+    selection?: Record<string, { id: string; fixtureHash: string | null }>;
   };
 }
-function stableId(ctx: TestContext, caseId?: string) {
-  const names: string[] = [];
-  let suite = ctx.task.suite;
-  while (suite && suite !== ctx.task.file) {
-    names.unshift(suite.name);
-    suite = suite.suite;
-  }
-  return fingerprint([
-    ctx.task.file.projectName ?? '',
-    relative(process.cwd(), ctx.task.file.filepath).replaceAll('\\', '/'),
-    ...names,
-    caseId ?? ctx.task.name,
-  ]);
-}
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
-  function prepare(options: CircuitTestOptions) {
+  function prepare(options: CircuitTestOptions, datasetSelection?: DatasetSelectionManifest) {
     const { caseId, fixture, metadata, evaluator, setup, ...local } = options;
     const { project, cli, metadata: projectMeta } = settings();
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
@@ -83,8 +78,14 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       config.timeout * Math.ceil(config.trials / config.concurrency) * (1 + config.retries) + 5000,
     );
     async function execute(ctx: TestContext, fn: Callback) {
-      const testId = stableId(ctx, caseId),
+      const testId = stableTaskId(ctx.task, caseId),
         ledger = new BudgetLedger(config.testBudget);
+      const selection = settings().selection;
+      if (selection) {
+        const expected = selection[ctx.task.id];
+        if (!expected || expected.id !== testId || expected.fixtureHash !== fixtureHash)
+          throw Error('Rerun identity changed after preflight.');
+      }
       const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
       const report = await runTrials(
         async (env) => {
@@ -168,6 +169,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         testId,
         fixtureHash,
         configHash: fingerprint({ ...config, redaction: { keys: config.redaction.keys ?? [] } }),
+        ...(datasetSelection ? { datasetSelection } : {}),
       };
       Object.assign(ctx.task.meta, { circuit: redactRecord(summary, config.redaction) });
       if (report.verdict === 'pass') return;
@@ -183,24 +185,30 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
       throw error;
     }
-    return { timeout, execute };
+    return { timeout, execute, registration: { caseId, fixtureHash } };
   }
   const api = (name: string, second: CircuitTestOptions | Callback, third?: Callback | number) => {
     const fn = typeof second === 'function' ? second : (third as Callback);
-    const { timeout, execute } = prepare(
+    const { timeout, execute, registration } = prepare(
       typeof second === 'function' ? (typeof third === 'number' ? { timeout: third } : {}) : second,
     );
-    return register(name, { timeout }, async (ctx) => execute(ctx, fn));
+    return register(name, { timeout, meta: { circuitRegistration: registration } as never }, async (ctx) => execute(ctx, fn));
   };
-  function each<T>(rows: readonly T[]) {
+  function each<T>(input: readonly T[] | DatasetSelection<T>) {
+    const selection = Array.isArray(input) ? undefined : (input as DatasetSelection<T>);
+    const rows = (selection ? selection.rows : input) as readonly T[];
     return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>) => {
-      const { timeout } = prepare({});
-      return register.for(rows)(name, { timeout }, async (row, ctx) => {
+      rows.forEach((row, index) => {
         const caseId =
           row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
             ? name + ' ' + row.id
             : undefined;
-        return prepare({ fixture: row, caseId }).execute(ctx, (context) => fn(row, context));
+        const { timeout, execute, registration } = prepare({ fixture: row, caseId }, selection?.manifest);
+        // Vitest formats all other placeholders; preserve the original row index.
+        const title = name.replace(/%%/g, '__vitest_escaped_%__').replaceAll('%#', String(index))
+          .replaceAll('%$', String(index + 1)).replaceAll('__vitest_escaped_%__', '%%');
+        register.for([row])(title, { timeout, meta: { circuitRegistration: registration } as never },
+          async (value, ctx) => execute(ctx, (context) => fn(value, context)));
       });
     };
   }

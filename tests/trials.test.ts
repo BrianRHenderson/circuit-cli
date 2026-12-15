@@ -2,6 +2,7 @@ import { test as unit, expect } from 'vitest';
 import {
   test,
   runTrials,
+  wilsonInterval,
   aggregate,
   InfrastructureError,
   InconclusiveError,
@@ -16,6 +17,144 @@ import {
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { terminal, type RunReport } from '../src/report.js';
+
+unit(
+  'calculates bounded 95% Wilson intervals and distinguishes empty samples',
+  () => {
+    const half = wilsonInterval(5, 10)!;
+    expect(half).toMatchObject({
+      method: 'wilson',
+      confidence: 0.95,
+      successes: 5,
+      total: 10,
+    });
+    expect(half.lower).toBeCloseTo(0.237, 3);
+    expect(half.upper).toBeCloseTo(0.763, 3);
+    expect(wilsonInterval(0, 10)!.lower).toBe(0);
+    expect(wilsonInterval(0, 10)!.upper).toBeCloseTo(0.278, 3);
+    expect(wilsonInterval(10, 10)!.lower).toBeCloseTo(0.722, 3);
+    expect(wilsonInterval(10, 10)!.upper).toBe(1);
+    expect(wilsonInterval(0, 0)).toBeNull();
+  },
+);
+
+unit(
+  'reports recorded and conclusive intervals separately without counting retries twice',
+  async () => {
+    let firstAttempt = true;
+    const completed = await runTrials(
+      async (_env, trial) => {
+        if (trial === 1 && firstAttempt) {
+          firstAttempt = false;
+          throw new InfrastructureError('retry');
+        }
+        if (trial > 5 && trial <= 10) expect(false).toBe(true);
+        if (trial === 11) throw new InconclusiveError('unknown');
+      },
+      { trials: 11, retries: 1 },
+    );
+    const report = aggregate(completed.trials, 12, 0.4);
+    expect(report).toMatchObject({
+      passed: 5,
+      failed: 5,
+      inconclusive: 1,
+      missing: 1,
+      verdict: 'error',
+      passRate: 5 / 12,
+    });
+    expect(report.trials[0]!.attempts).toHaveLength(2);
+    expect(report.recordedSuccessInterval).toMatchObject({
+      method: 'wilson',
+      confidence: 0.95,
+      successes: 5,
+      total: 12,
+    });
+    expect(report.conclusiveSuccessInterval).toMatchObject({
+      method: 'wilson',
+      confidence: 0.95,
+      successes: 5,
+      total: 10,
+    });
+    expect(report.recordedSuccessInterval!.lower).toBeCloseTo(0.193, 3);
+    expect(report.recordedSuccessInterval!.upper).toBeCloseTo(0.68, 3);
+    expect(report.conclusiveSuccessInterval!.lower).toBeCloseTo(0.237, 3);
+    expect(report.conclusiveSuccessInterval!.upper).toBeCloseTo(0.763, 3);
+    const run: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 2,
+      cases: [
+        {
+          id: 'mixed',
+          name: 'mixed',
+          location: 'fixture',
+          verdict: 'error',
+          message: '',
+          report: {
+            ...report,
+            testId: 'mixed',
+            fixtureHash: null,
+            configHash: 'fixture',
+          },
+        },
+      ],
+    };
+    const text = terminal(run);
+    expect(text).toContain(
+      'Recorded success (5/12): 95% Wilson interval [19.3%, 68.0%]',
+    );
+    expect(text).toContain(
+      'Conclusive success (5/10): 95% Wilson interval [23.7%, 76.3%]',
+    );
+    const json = JSON.parse(JSON.stringify(run));
+    expect(json.cases[0].report.recordedSuccessInterval).toEqual(
+      report.recordedSuccessInterval,
+    );
+    expect(json.cases[0].report.conclusiveSuccessInterval).toEqual(
+      report.conclusiveSuccessInterval,
+    );
+    const missing = aggregate([], 12);
+    expect(missing).toMatchObject({
+      passRate: 0,
+      missing: 12,
+      verdict: 'error',
+      conclusiveSuccessInterval: null,
+      recordedSuccessInterval: { successes: 0, total: 12, lower: 0 },
+    });
+    run.cases[0]!.report = {
+      ...missing,
+      testId: 'mixed',
+      fixtureHash: null,
+      configHash: 'fixture',
+    };
+    expect(terminal(run)).toContain(
+      'Conclusive success: unavailable (no trials in denominator)',
+    );
+    expect(
+      JSON.parse(JSON.stringify(run)).cases[0].report.conclusiveSuccessInterval,
+    ).toBeNull();
+  },
+);
+
+unit(
+  'critical violations still fail complete samples above the threshold',
+  async () => {
+    const report = await runTrials(
+      async (env, trial) => {
+        if (trial === 1) await env.critical(() => expect(false).toBe(true));
+      },
+      { trials: 10, minPassRate: 0.8 },
+    );
+    expect(report).toMatchObject({
+      verdict: 'fail',
+      passed: 9,
+      missing: 0,
+      criticalViolations: 1,
+      passRate: 0.9,
+    });
+  },
+);
 
 unit('records failed setup, original errors, timeouts and cleanup failures', async () => {
   const cleaned: number[] = [];

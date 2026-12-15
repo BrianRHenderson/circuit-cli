@@ -1,0 +1,146 @@
+---
+description: The full schema v2 execution record and every event type.
+---
+
+# Execution schema
+
+Execution records use **schema version 2**. Records are validated against this schema when created and when loaded. Unknown fields are rejected.
+
+## Record
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `schemaVersion` | `2` | |
+| `id` | `string` | Unique execution ID |
+| `testId` | `string` | Stable test identity (`'standalone'` outside tests) |
+| `trialId` | `string` | Unique trial ID |
+| `trial` | `number` | Trial number, from 1 |
+| `turnId` | `string \| null` | Conversation turn, if any |
+| `mode` | `'mock' \| 'live' \| 'replay'` | |
+| `status` | `'completed' \| 'failed' \| 'cancelled' \| 'timed_out'` | |
+| `input` | JSON | Present when `inputAvailable` |
+| `inputAvailable` | `boolean` | |
+| `output` | JSON | Present when `outputAvailable` |
+| `outputAvailable` | `boolean` | |
+| `startedAt`, `finishedAt` | ISO 8601 string | |
+| `error` | `{ name, message, stack? }` | Present on failure |
+| `coverage` | object | See below |
+| `metrics` | object | See below |
+| `provenance` | object | See below |
+| `events` | `AgentEvent[]` | At least one event |
+
+### `coverage`
+
+Each of `output`, `tools`, `models`, `memory`, `messages` and `usage` is `'complete'`, `'partial'` or `'unavailable'`.
+
+### `metrics`
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `durationMs` | `number` | Wall-clock duration |
+| `toolCalls` | `number \| null` | Tool requests |
+| `modelCalls` | `number \| null` | Model requests |
+| `steps` | `number \| null` | Model requests including blocked attempts |
+| `tokens` | `number \| null` | Total tokens, if every model call reported them |
+| `cost` | `number \| null` | Total cost, if every model call reported it |
+
+`null` means unknown, never zero.
+
+### `provenance`
+
+| Field | Description |
+| --- | --- |
+| `adapter` | Adapter name |
+| `framework` | Circuit version |
+| `source` | `'mock'` or `'live'` |
+| `replayOf` | Original record ID, for replays |
+| `capabilities` | The adapter's declared capabilities |
+| `redacted` | Whether redaction changed anything |
+| `application` | Your `package.json` version |
+| `gitCommit` | `git rev-parse HEAD`, when run through the CLI |
+| `lockHash` | Hash of your lockfile |
+| `testHash`, `fixtureHash` | Hashes of the test file and fixture |
+| `agentHash`, `promptHash` | Supplied by adapters |
+| `requestedModel`, `modelVersion` | Requested and provider-reported model |
+| `sampling` | Numeric sampling settings, such as temperature |
+| `tools`, `toolDefinitions` | Tool names and schemas |
+| `seed` | Sampling seed |
+
+Unknown values are `null`.
+
+## Events
+
+Every event has:
+
+| Field | Description |
+| --- | --- |
+| `id` | Unique event ID |
+| `runId` | The execution ID |
+| `sequence` | Position in the run, from 1 |
+| `timestamp` | ISO 8601 |
+| `turnId` | Conversation turn, or `null` |
+| `parentId` | The event that caused this one, or `null` |
+
+Tool and model events add `operationId`, shared by every event of one call. Tool events add `name`.
+
+### Agent lifecycle
+
+| Type | Extra fields |
+| --- | --- |
+| `agent.started` | `input` |
+| `agent.completed` | `result?` |
+| `agent.failed` | `error` |
+
+### Tools
+
+| Type | Extra fields |
+| --- | --- |
+| `tool.requested` | `input` |
+| `tool.started` | |
+| `tool.succeeded` | `result` |
+| `tool.failed` | `error` |
+| `tool.cancelled` | `error` |
+| `tool.blocked` | `error`. The tool was forbidden, unmocked, or had no live handler. |
+
+### Model
+
+| Type | Extra fields |
+| --- | --- |
+| `model.requested` | `input` |
+| `model.responded` | `result: ModelResponse`, `usage` |
+| `model.failed` | `error`. Includes requests blocked by a budget. |
+
+### Observations
+
+Recorded by adapters through `context.observe`:
+
+| Type | Extra fields |
+| --- | --- |
+| `message` | `message: { role, content }` |
+| `memory.read` | `name`, `result` |
+| `memory.write` | `name`, `result` |
+| `output` | `result` |
+
+## Types
+
+```ts
+type ModelResponse =
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; name: string; input: Record<string, unknown> }
+  | { type: 'tool_calls'; calls: { name: string; input: Record<string, unknown> }[] };
+
+type Usage = {
+  tokens?: number;
+  cost?: number;           // requires source
+  source?: 'provider' | 'estimate';
+  pricing?: string;        // required when source is 'estimate'
+  model?: string;
+  version?: string;
+};
+
+type Message = { role: 'user' | 'assistant' | 'system'; content: unknown };
+```
+
+## Extending the schema
+
+Contributors adding fields: see the repository README's "Extending execution evidence" section. New arbitrary-data fields must be marked for redaction, or policy construction fails at load time.
