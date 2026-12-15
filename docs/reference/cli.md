@@ -115,8 +115,8 @@ Other Vitest CLI options are passed through to Vitest. Run `npx vitest --help` t
 
 | Reporter | Output |
 | --- | --- |
-| `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test |
-| `json` | The full run report: every case, trial and attempt, findings, metrics, confidence intervals, dataset selection manifests, run-budget spending, rerun selection and any baseline comparison |
+| `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test, plus a line for each test setting a CLI flag replaced. Metrics the adapter can't observe are left out; `?` marks one that should have been observable but wasn't. |
+| `json` | The full run report: every case, trial and attempt, findings, metrics, confidence intervals, dataset selection manifests, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced |
 | `junit` | JUnit XML. Inconclusive tests are `<skipped type="inconclusive">`; trial details go in `<system-out>`. |
 
 `--outputFile` requires exactly one of `json` or `junit`. `terminal` can be combined with it:
@@ -130,8 +130,8 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 | Code | Meaning |
 | --- | --- |
 | `0` | Everything passed |
-| `1` | An assertion failed |
-| `2` | Infrastructure or execution error, including an empty test selection |
+| `1` | An assertion failed, or the agent threw, timed out or exhausted its budget |
+| `2` | Infrastructure or harness error, including an empty test selection |
 | `3` | At least one result was inconclusive |
 
 With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`. `circuit replay` and `circuit diff` use the same codes.

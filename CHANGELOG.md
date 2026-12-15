@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.2.0](https://www.npmjs.com/package/circuit-cli/v/0.2.0) - 2026-12-15
 
-Improvements from running Circuit against a local Ollama model.
+Improvements from running Circuit against a local Ollama model. ([#13](https://github.com/BrianRHenderson/circuit-cli/pull/13))
 
 ### Changed
 

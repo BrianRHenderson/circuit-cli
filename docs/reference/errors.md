@@ -30,7 +30,7 @@ Thrown by a matcher when the evidence can't decide. A trial that throws it is **
 
 ### `InfrastructureError`
 
-Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down, a model provider is unreachable. Throw it from the test or from inside the agent, such as a live model provider. It's the only error that triggers [retries](/guide/trials#retries). Without retries, it makes the test an **error**.
+Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down, a model provider is unreachable. Throw it from the test or from inside the agent, such as a live model provider. Together with the transport failures listed under [`ExecutionError`](#executionerror), it's what triggers [retries](/guide/trials#retries). `isInfrastructureError(error)` tells you whether an error would be retried. Without retries, it makes the test an **error**.
 
 ```ts
 throw new InfrastructureError('fixture database unavailable');

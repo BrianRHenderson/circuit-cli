@@ -82,7 +82,7 @@ Parallel tool calls share their model response as parent and get distinct operat
 | Situation | Result |
 | --- | --- |
 | Invalid tool arguments or unknown tool | Fails before the tool runs |
-| Provider error | Fails the run. **Provider retries are disabled**, so flakiness is visible. |
+| Provider error | Rejects the run. A network failure or an HTTP 429 or 5xx is an [infrastructure error](/reference/errors#executionerror), which Circuit's `retries` cover; any other provider error fails the trial. **The SDK's own retries are disabled**, so flakiness is visible. |
 | Tool failure or interruption | Fails the run |
 | `maxSteps` exhausted | Fails the run |
 | Abort or timeout | The signal reaches the SDK, the provider and every controlled tool |
