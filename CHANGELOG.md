@@ -1,6 +1,8 @@
 # Changelog
 
-## [0.1.0-alpha.5](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.5) - 2026-12-15
+## [0.1.0](https://www.npmjs.com/package/circuit-cli/v/0.1.0) - 2026-12-15
+
+First stable release, published under the `latest` tag. Changes since 0.1.0-alpha.4:
 
 ### Added
 

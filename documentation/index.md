@@ -9,14 +9,14 @@ description: Circuit is a local-first test framework for TypeScript AI agents, b
   <p class="tagline">Test TypeScript AI agents with Vitest. Mock every tool and model call, assert on a frozen trace, and measure how often your agent gets it right.</p>
   <div class="badges">
     <a href="https://github.com/BrianRHenderson/circuit-cli/actions/workflows/verify.yml"><img src="https://github.com/BrianRHenderson/circuit-cli/actions/workflows/verify.yml/badge.svg" alt="CI status" /></a>
-    <a href="https://www.npmjs.com/package/circuit-cli"><img src="https://img.shields.io/npm/v/circuit-cli/alpha?label=npm%40alpha&color=0d9488" alt="npm version" /></a>
+    <a href="https://www.npmjs.com/package/circuit-cli"><img src="https://img.shields.io/npm/v/circuit-cli?label=npm&color=0d9488" alt="npm version" /></a>
     <a href="https://github.com/BrianRHenderson/circuit-cli/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
     <img src="https://img.shields.io/badge/node-20.19%2B%20%7C%2022.12%2B-339933" alt="Node.js 20.19+ or 22.12+" />
   </div>
 </div>
 
-::: warning Pre-release
-Circuit is in alpha. The API may change between `0.1.0-alpha` releases. Read the [changelog](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md) before upgrading.
+::: tip Versioning
+Circuit follows semantic versioning. While it's on 0.x, a minor release (0.1 → 0.2) may include breaking changes. Read the [changelog](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md) before upgrading.
 :::
 
 ## What is Circuit?
@@ -68,28 +68,24 @@ The default path runs **fully offline**. No API key, no network, no flaky provid
 ::: code-group
 
 ```sh [npm]
-npm install --save-dev circuit-cli@alpha
+npm install --save-dev circuit-cli
 ```
 
 ```sh [pnpm]
-pnpm add --save-dev circuit-cli@alpha
+pnpm add --save-dev circuit-cli
 ```
 
 ```sh [yarn]
-yarn add --dev circuit-cli@alpha
+yarn add --dev circuit-cli
 ```
 
 ```sh [bun]
-bun add --dev circuit-cli@alpha
+bun add --dev circuit-cli
 ```
 
 :::
 
 Circuit ships its own Vitest, so you don't need to install it separately. The package is named `circuit-cli` and the command is `circuit`.
-
-::: tip Why `@alpha`?
-Pre-releases are published under the `alpha` dist-tag. Installing without a tag may give you an older placeholder version.
-:::
 
 ## Requirements
 

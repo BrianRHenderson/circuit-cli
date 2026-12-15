@@ -9,10 +9,10 @@ Circuit tests TypeScript AI agents with Vitest. Run an agent, get a frozen trace
 Requires Node.js 20.19+ (on 20.x) or 22.12+.
 
 ```sh
-npm install --save-dev circuit-cli@alpha
+npm install --save-dev circuit-cli
 ```
 
-Pre-releases are published under the `alpha` tag, so install with `@alpha`. Without it you may get an older placeholder. The package is `circuit-cli` and the command is `circuit`.
+The package is `circuit-cli` and the command is `circuit`.
 
 ## First test
 

@@ -9,7 +9,7 @@ The common cases on one page. Each section links to its full reference.
 ## Install and run
 
 ```sh
-npm install --save-dev circuit-cli@alpha
+npm install --save-dev circuit-cli
 npx circuit init          # optional: create circuit.config.ts
 npx circuit test          # run tests
 npx circuit test --watch
