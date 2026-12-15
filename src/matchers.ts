@@ -2,7 +2,7 @@ import { redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { Ajv } from 'ajv';
-import { serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
+import { executionSchema, serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
 import {
   evaluate,
   type Redaction,
@@ -153,11 +153,7 @@ function outcome(
 }
 function metric(key: keyof Execution['metrics']) {
   return (subject: Execution, limit: number) => {
-    if (
-      !Number.isFinite(limit) ||
-      limit < 0 ||
-      (!['cost', 'durationMs'].includes(key) && !Number.isSafeInteger(limit))
-    )
+    if (limit === null || !executionSchema.shape.metrics.shape[key].safeParse(limit).success)
       throw Error('Invalid ' + key + ' limit.');
     const actual = subject.metrics[key];
     return outcome(

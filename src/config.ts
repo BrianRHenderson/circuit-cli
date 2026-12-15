@@ -1,10 +1,12 @@
 import { z } from 'zod';
 const positive = z.int().positive();
-const budget = z.strictObject({
+/** Per-run and per-test budget limits: counts are integers, cost is a decimal. */
+export const budgetSchema = z.strictObject({
   modelCalls: z.int().nonnegative().optional(),
   steps: z.int().nonnegative().optional(),
   cost: z.number().nonnegative().optional(),
 });
+const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({
   enforcement: z.enum(['hard', 'soft']).optional(),

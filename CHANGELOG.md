@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- With `artifacts: 'on-failure'` (the default), execution records are kept in memory and written only after a trial's verdict is not `pass`. Passing trials no longer write and then delete files, but a crash mid-trial no longer leaves its records on disk.
+- `BudgetLedger` validates budgets with the same schema as config: unknown keys are rejected, and the error now reads `Invalid budget: <details>`.
+
 ## [0.1.0-alpha.4](https://www.npmjs.com/package/circuit-cli/v/0.1.0-alpha.4) - 2026-12-13
 
 ### Fixed

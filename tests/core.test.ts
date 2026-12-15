@@ -6,6 +6,7 @@ import {
   runAgent,
   createEnvironment,
   ExecutionError,
+  BudgetLedger,
   InconclusiveError,
   runTrials,
   evaluate,
@@ -152,6 +153,8 @@ describe('controlled tools', () => {
     expect(result).toHaveCalledToolWith('read', {});
     expect(result).toHaveToolResult('read', {});
     expect(result).toHaveModelCallsAtMost(1);
+    expect(() => expect(result).toHaveModelCallsAtMost(1.5)).toThrow('Invalid modelCalls limit.');
+    expect(result).toCompleteWithin(1e9 + 0.5);
     expect(result).toHaveNoToolErrors();
     expect(result.events.map((e) => e.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
@@ -334,4 +337,12 @@ describe('reliability and evidence', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+vitestTest('validates budgets with the config schema', () => {
+  vitestExpect(() => new BudgetLedger({ cost: 0.25, modelCalls: 2, steps: 3 })).not.toThrow();
+  vitestExpect(() => new BudgetLedger({ modelCalls: 1.5 })).toThrow('Invalid budget');
+  vitestExpect(() => new BudgetLedger({ cost: -1 })).toThrow('Invalid budget');
+  vitestExpect(() => new BudgetLedger({ cost: Infinity })).toThrow('Invalid budget');
+  vitestExpect(() => new BudgetLedger({ tokens: 1 } as never)).toThrow('Invalid budget');
 });

@@ -94,6 +94,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           throw Error('Rerun identity changed after preflight.');
       }
       const session = runBudgetEndpoint ? await startBudgetSession(runBudgetEndpoint) : undefined;
+      const unsaved = new WeakSet<Execution>();
       try {
         const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
         const report = await runTrials(
@@ -109,7 +110,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             const softErrors: unknown[] = [];
             async function capture(record: Execution) {
               env.records.push(record);
-              if (config.artifacts !== 'never')
+              // In on-failure mode, records are written in finalize once the verdict is known.
+              if (config.artifacts === 'on-failure') unsaved.add(record);
+              else if (config.artifacts === 'always')
                 env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
             }
             const run: Run = async (agent, opts) => {
@@ -183,6 +186,13 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
               if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
                 await Promise.all(result.artifacts.map((file) => unlink(file)));
                 result.artifacts.length = 0;
+              } else if (config.artifacts === 'on-failure') {
+                const pending = result.records.filter((record) => unsaved.has(record));
+                result.artifacts.push(
+                  ...(await Promise.all(
+                    pending.map((record) => storeExecution(record, config.directory, config.redaction)),
+                  )),
+                );
               }
               result.records = result.records.map((record) => safeEvidence(record, config.redaction));
             },
