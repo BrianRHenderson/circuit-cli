@@ -33,6 +33,7 @@ import type { Verdict } from './matchers.js';
 import { parseRerun, selectRerun } from './rerun.js';
 import { stableCaseId, type Registration } from './identity.js';
 import { compareTraces } from './trace-diff.js';
+import { hasRunBudgetLimits } from './run-budget.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -280,11 +281,8 @@ async function main() {
     throw Error('baselineChecks requires --compare.');
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
-  const hasBudget = [config.runBudget, config.runBudget.agent, config.runBudget.evaluator].some(
-    (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
-  );
   const coordinator =
-    command === 'test' && hasBudget ? await startBudgetCoordinator(config.runBudget) : undefined;
+    command === 'test' && hasRunBudgetLimits(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
   process.env.CIRCUIT_SETTINGS = JSON.stringify({
     runBudgetEndpoint: coordinator?.endpoint,
     project,

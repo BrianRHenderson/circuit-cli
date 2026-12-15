@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createEnvironment, ExecutionError, runAgent, type Adapter, type Execution } from './core.js';
 import { capabilitySchema, validateExecution, type Capabilities } from './records.js';
+import { MAX_TIMER_MS } from './internal.js';
 
 /** Each factory must return a fresh, offline adapter and fixture. */
 export interface Scenario<I, O> {
@@ -78,7 +79,7 @@ export async function checkAdapterConformance<I, O>(
 ): Promise<ConformanceResult[]> {
   const results: ConformanceResult[] = [];
   const timeout = fixtures.timeout ?? 1000;
-  if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2147483647)
+  if (!Number.isFinite(timeout) || timeout <= 0 || timeout > MAX_TIMER_MS)
     return [
       {
         scenario: 'configuration',

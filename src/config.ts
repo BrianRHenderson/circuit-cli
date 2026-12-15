@@ -5,10 +5,7 @@ const budget = z.strictObject({
   steps: z.int().nonnegative().optional(),
   cost: z.number().nonnegative().optional(),
 });
-const runLimit = z.strictObject({
-  modelCalls: z.int().nonnegative().optional(),
-  cost: z.number().nonnegative().optional(),
-});
+const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({
   enforcement: z.enum(['hard', 'soft']).optional(),
   agent: runLimit.optional(),

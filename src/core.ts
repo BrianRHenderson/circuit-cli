@@ -132,6 +132,15 @@ export async function runAgent<I, O>(
       }
     if (fatal) throw fatal;
   }
+  /** Runs `fn`; a failure becomes the execution's fatal error before it propagates. */
+  async function latchFatal<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      fatal = error as Error;
+      throw error;
+    }
+  }
   function markPartial(key: 'tools' | 'models' | 'memory' | 'messages') {
     if (!caps[key] || caps[key] === 'unavailable') caps = { ...caps, [key]: 'partial' };
   }
@@ -253,6 +262,7 @@ export async function runAgent<I, O>(
       pending.set(operationId, (error) =>
         record({ type: 'model.failed', operationId, error: serializeError(error) }, request),
       );
+      const runBudget = env.runBudget;
       const budgetId = JSON.stringify({
         run: env.runBudget?.generation,
         case: testId,
@@ -267,22 +277,17 @@ export async function runAgent<I, O>(
         settled = false;
       try {
         eachLedger((ledger) => ledger.attempt());
-        let reserved = false;
-        if (env.runBudget) {
-          const { endpoint, generation } = env.runBudget;
-          try {
-            await budgetRequest(endpoint, {
+        if (runBudget) {
+          const { endpoint, generation } = runBudget;
+          await latchFatal(() =>
+            budgetRequest(endpoint, {
               action: 'reserve',
               generation,
               id: budgetId,
               category: 'agent',
               maximum: adapterMaximum,
-            });
-          } catch (error) {
-            fatal = error as Error;
-            throw error;
-          }
-          reserved = true;
+            }),
+          );
           if (signal.aborted) {
             await budgetRequest(endpoint, {
               action: 'cancel',
@@ -291,21 +296,12 @@ export async function runAgent<I, O>(
             });
             signal.throwIfAborted();
           }
-          try {
-            await budgetRequest(endpoint, {
-              action: 'dispatch',
-              generation,
-              id: budgetId,
-            });
-            dispatched = true;
-          } catch (error) {
-            fatal = error as Error;
-            throw error;
-          }
+          await latchFatal(() => budgetRequest(endpoint, { action: 'dispatch', generation, id: budgetId }));
+          dispatched = true;
         }
         for (const ledger of ledgers) ledger.dispatch();
         try {
-          env.runBudget?.session?.assertActive();
+          runBudget?.session?.assertActive();
         } catch (error) {
           fatal = error as Error;
           throw error;
@@ -317,31 +313,27 @@ export async function runAgent<I, O>(
         signal.throwIfAborted();
         const result = responseSchema.parse(snapshot(reply.result)),
           usage = usageSchema.parse(snapshot(reply.usage ?? {}));
-        if (reserved && env.runBudget) {
-          try {
-            await budgetRequest(env.runBudget.endpoint, {
+        if (runBudget) {
+          await latchFatal(() =>
+            budgetRequest(runBudget.endpoint, {
               action: 'settle',
-              generation: env.runBudget.generation,
+              generation: runBudget.generation,
               id: budgetId,
-              cost:
-                env.runBudget.enforcement !== 'soft' && usage.source === 'estimate' ? undefined : usage.cost,
-            });
-            settled = true;
-          } catch (error) {
-            fatal = error as Error;
-            throw error;
-          }
+              cost: runBudget.enforcement !== 'soft' && usage.source === 'estimate' ? undefined : usage.cost,
+            }),
+          );
+          settled = true;
         }
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;
         eachLedger((ledger) => ledger.charge(usage.cost));
         return result;
       } catch (error) {
-        if (dispatched && !settled && env.runBudget) {
+        if (dispatched && !settled && runBudget) {
           try {
-            await budgetRequest(env.runBudget.endpoint, {
+            await budgetRequest(runBudget.endpoint, {
               action: 'settle',
-              generation: env.runBudget.generation,
+              generation: runBudget.generation,
               id: budgetId,
             });
           } catch (failure) {

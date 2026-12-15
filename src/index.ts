@@ -20,6 +20,7 @@ import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig } from './config.js';
 import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
 import { MAX_TIMER_MS } from './internal.js';
+import { hasRunBudgetLimits } from './run-budget.js';
 export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
@@ -76,12 +77,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
-    if (
-      !runBudgetEndpoint &&
-      [config.runBudget, config.runBudget.agent, config.runBudget.evaluator].some(
-        (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
-      )
-    )
+    if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = Math.min(
@@ -98,16 +94,15 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           throw Error('Rerun identity changed after preflight.');
       }
       const session = runBudgetEndpoint ? await startBudgetSession(runBudgetEndpoint) : undefined;
-      const generation = session?.generation;
       try {
         const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
         const report = await runTrials(
           async (env) => {
             env.budgets = [ledger];
-            if (runBudgetEndpoint && generation)
+            if (runBudgetEndpoint && session)
               env.runBudget = {
                 endpoint: runBudgetEndpoint,
-                generation,
+                generation: session.generation,
                 session,
                 enforcement: config.runBudget.enforcement ?? 'hard',
               };
@@ -259,20 +254,17 @@ const native = base.extend<NativeFixtures>({
     use((agent, opts) => runAgent(agent, { ...opts, testId: task.id }, { tools, model })),
   conversation: async ({ run }, use) => use(conversations(run)),
 });
-const nativeExtend = new Proxy(native.extend, {
-  apply(target, _this, args) {
-    if (settings().runBudgetEndpoint)
-      throw Error('test.extend is unsupported with runBudget; use Circuit tests.');
-    return Reflect.apply(target, native, args);
-  },
-});
-const nativeFor = new Proxy(native.for, {
-  apply(target, _this, args) {
-    if (settings().runBudgetEndpoint)
-      throw Error('test.for is unsupported with runBudget; use Circuit tests.');
-    return Reflect.apply(target, native, args);
-  },
-});
+function unsupportedWithRunBudget<F extends (...args: never[]) => unknown>(fn: F, label: string) {
+  return new Proxy(fn, {
+    apply(target, _this, args) {
+      if (settings().runBudgetEndpoint)
+        throw Error('test.' + label + ' is unsupported with runBudget; use Circuit tests.');
+      return Reflect.apply(target, native, args);
+    },
+  });
+}
+const nativeExtend = unsupportedWithRunBudget(native.extend, 'extend');
+const nativeFor = unsupportedWithRunBudget(native.for, 'for');
 export type TestRegistration = CircuitTest & {
   skip: CircuitTest;
   only: CircuitTest;
