@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
+let sandbox: CliSandbox | undefined;
 let dir: string, cli: string, fixture: string, calls: string, reportFile: string;
 let original: { cases: any[]; version: number; errors: string[]; exitCode: number };
 function run(...flags: string[]) {
-  const result = spawnSync(process.execPath, [cli, 'test', relative(process.cwd(), fixture), '--reporter', 'json',
-    // Rerun preflight collects every test under --dir. Without it, it would also collect fixtures
-    // other test files are writing in the repo at the same moment, and fail at random.
-    '--dir', relative(process.cwd(), dir), ...flags],
-    { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
+  // Rerun preflight collects every test under the project root, which is the sandbox.
+  const result = spawnSync(process.execPath, [cli, 'test', 'scenario.test.js', '--reporter', 'json', ...flags],
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
   expect(result.error).toBeUndefined();
   if (!result.stdout.trim()) throw Error(`CLI returned no JSON: ${result.stderr} (status ${result.status})`);
   return { ...result, json: JSON.parse(result.stdout) };
@@ -20,13 +20,11 @@ function recorded() { return readFileSync(calls, 'utf8').trim().split('\n').filt
 function save(value: unknown) { writeFileSync(reportFile, JSON.stringify(value)); }
 
 beforeAll(() => {
-  dir = mkdtempSync(join(process.cwd(), '.rerun-test-'));
-  writeFileSync(join(dir, 'package.json'), readFileSync('package.json'));
-  cli = join(dir, 'dist', 'cli.js');
+  sandbox = createCliSandbox('circuit-rerun-');
+  ({ dir, cli } = sandbox);
   fixture = join(dir, 'scenario.test.js');
   calls = join(dir, 'calls');
   reportFile = join(dir, 'report.json');
-  execFileSync(process.execPath, [join(process.cwd(), 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')]);
   writeFileSync(calls, '');
   writeFileSync(fixture, `
     import { describe, expect, test as native } from 'vitest';
@@ -47,7 +45,7 @@ beforeAll(() => {
   expect(original.cases.map((c) => c.verdict)).toEqual(['fail', 'pass', 'error', 'inconclusive', 'fail', 'skip']);
   save(original);
 }, 60000);
-afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => sandbox?.remove());
 
 test('rejects mixed fallback selection before any callback and emits JSON', () => {
   clear();
