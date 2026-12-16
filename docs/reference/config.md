@@ -121,7 +121,8 @@ Individual tests accept every config option above except `runBudget`, plus:
 | `caseId` | Stable identity for [baselines](/guide/ci) |
 | `fixture` | Data hashed into the fixture fingerprint |
 | `metadata` | Extra provenance for every record in the test |
-| `evaluator` | Default evaluator for `toSatisfy` |
+| `evaluator` | Default evaluator for `toSatisfy`, such as an [AI judge](/guide/judges) |
+| `task` | What the test asks the agent to do. Judges get it with each `toSatisfy`. See [The task under test](/guide/judges#the-task-under-test). |
 | `setup(env)` | Per-trial setup. See [Fixtures](/guide/fixtures#setup). |
 
 A numeric third argument is treated as `timeout`, as in Vitest: `test(name, fn, 10_000)`.

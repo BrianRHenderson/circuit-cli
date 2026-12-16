@@ -39,7 +39,10 @@ export type CircuitTestOptions = CircuitConfig & {
   caseId?: string;
   fixture?: unknown;
   metadata?: Partial<Metadata>;
+  /** The judge `toSatisfy` uses when it isn't given one: a `defineJudge` judge or any evaluator. */
   evaluator?: Evaluator;
+  /** What this test asks the agent to do. Judges get it with each `toSatisfy` criterion. */
+  task?: string;
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
 };
 type Callback = (ctx: CircuitFixtures & TestContext) => MaybePromise<void>;
@@ -80,7 +83,7 @@ function settings() {
 }
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   function prepare(options: CircuitTestOptions, datasetSelection?: DatasetSelectionManifest) {
-    const { caseId, fixture, metadata, evaluator, setup, ...local } = options;
+    const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
@@ -183,6 +186,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 findings: env.findings,
                 redaction: config.redaction,
                 evaluator,
+                task,
                 evaluationEnabled: config.evaluation,
                 runBudget: env.runBudget,
               },

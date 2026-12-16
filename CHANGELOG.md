@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15))
+
+### Added
+
+- `defineJudge({ name, evaluator, instructions, rubric })` defines a reusable AI judge for one agent. The instructions, text or a `file:` URL, say what the agent is for and what good output looks like. The rubric names criteria, available typed as `judge.rubric.<key>`. A judge works anywhere an evaluator does. See [AI judges](https://brianrhenderson.github.io/circuit-cli/guide/judges).
+- The `task` test option says what the test asks the agent to do. Judges get it, redacted, with each `toSatisfy`. Custom evaluators receive it, and a judge's instructions, in `context.brief`.
+- Requirements accept `passWhen` and `failWhen`, which describe a passing and a failing answer in the test author's words.
+- `anthropicEvaluator({ apiKey, model })` judges with Claude through Anthropic's Messages API and structured outputs. It also takes `maxTokens`, `effort`, `baseURL`, `timeout` and `maxModelCallCost`. A refusal is an inconclusive verdict.
+- `createEvaluator({ provider, model })` builds a built-in judge from a provider name, with the key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. `claude` is an alias for `anthropic`, and `chatgpt` and `chat-gpt` are aliases for `openai`. `normalizeProvider(name)` and `providerNames` expose the names.
+- Findings from a judge carry `judge: { name, hash }`. The hash covers the judge's instructions, the criterion, the provider and the model. Baselines treat a changed hash as a changed evaluator.
+
+### Changed
+
+- The built-in judges report a provider outage (HTTP 429 or 5xx, a network failure or a timeout) as an `InfrastructureError`, so the trial is retried when `retries` is set. Before, it was a plain error and never retried. Other HTTP errors still aren't retried.
+- `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
+- The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
+
 ## [0.2.0](https://www.npmjs.com/package/circuit-cli/v/0.2.0) - 2026-12-15
 
 Improvements from running Circuit against a local Ollama model. ([#13](https://github.com/BrianRHenderson/circuit-cli/pull/13))

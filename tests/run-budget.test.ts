@@ -177,7 +177,7 @@ it('marks a multi-call evaluator inconclusive when its second dispatch is blocke
         },
       },
       undefined,
-      { endpoint: coordinator.endpoint, generation },
+      { budget: { endpoint: coordinator.endpoint, generation } },
     );
     expect(finding.verdict).toBe('inconclusive');
     expect(calls).toBe(1);
@@ -506,7 +506,7 @@ it('does not let evaluators hide a hard guarantee violation during settlement', 
           },
         },
         undefined,
-        { endpoint: coordinator.endpoint, generation },
+        { budget: { endpoint: coordinator.endpoint, generation } },
       ),
     ).rejects.toThrow(/guarantee violated/);
   } finally {
@@ -592,7 +592,7 @@ it('marks an evaluation inconclusive when a halted dispatch error is caught', as
         },
       },
       undefined,
-      { endpoint: { port: address.port, token: coordinator.endpoint.token }, generation },
+      { budget: { endpoint: { port: address.port, token: coordinator.endpoint.token }, generation } },
     );
     expect(finding.verdict).toBe('inconclusive');
     expect(calls).toBe(0);

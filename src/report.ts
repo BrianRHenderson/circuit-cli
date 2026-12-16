@@ -369,7 +369,16 @@ export function baselineData(run: RunReport) {
           ...new Set(
             attempts.flatMap((a) =>
               a.findings.flatMap((f) =>
-                f.evaluation ? [fingerprint([f.evaluation.evaluator, f.expected])] : [],
+                f.evaluation
+                  ? [
+                      // A judge's hash covers its instructions too, so editing them shows as a new evaluator.
+                      fingerprint([
+                        f.evaluation.evaluator,
+                        f.expected,
+                        ...(f.evaluation.judge ? [f.evaluation.judge.hash] : []),
+                      ]),
+                    ]
+                  : [],
               ),
             ),
           ),

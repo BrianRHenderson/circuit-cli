@@ -29,6 +29,10 @@ test('explains the return window', { evaluator: judge }, async ({ run }) => {
 
 `toSatisfy(criterion, evaluator?)` uses the evaluator you pass, or the test's `evaluator` option.
 
+::: tip Fit the judge to your agent
+[AI judges](/guide/judges) add instructions about your agent, a rubric of named criteria and the test's task, and run on Claude, OpenAI or a local model.
+:::
+
 ## Requirements
 
 A criterion can be a string or a structured requirement:
@@ -50,6 +54,8 @@ await expect(record).toSatisfy({
 | `prohibited` | Phrases the answer must not contain |
 | `actions` | Tools that must have succeeded. A pass must cite a successful event for each. |
 | `critical` | Marks the requirement as critical |
+| `passWhen` | What a passing answer looks like, in your words. The judge decides by it. |
+| `failWhen` | What a failing answer looks like |
 
 ## Several requirements at once
 
@@ -68,32 +74,19 @@ const results = await evaluateRequirements(
 
 Each requirement is evaluated independently, with its own frozen, [redacted](/guide/redaction) evidence packet.
 
-## The OpenAI evaluator
+## Built-in judges
 
-`openAIEvaluator({ apiKey, model })` uses OpenAI [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs) to get a well-formed verdict.
+| Function | Runs on |
+| --- | --- |
+| `anthropicEvaluator({ apiKey, model })` | [Claude](/guide/judges#claude), through Anthropic's Messages API |
+| `openAIEvaluator({ apiKey, model })` | [OpenAI](/guide/judges#openai-and-compatible-servers), or any OpenAI-compatible server via `baseURL` |
+| `ollamaEvaluator({ model })` | A [local Ollama model](/guide/judges#a-local-judge-with-ollama), with no key |
+
+All three use the provider's structured outputs to get a well-formed verdict, and `createEvaluator` picks one by [provider name](/guide/judges#choosing-a-provider-by-name).
 
 ::: warning Data and cost
-Calling it sends the redacted record and the requirement to OpenAI, and incurs API costs. Evaluator costs are reported separately from agent costs.
+A hosted judge sends the redacted record and the requirement to the provider, and incurs API costs. Evaluator costs are reported separately from agent costs.
 :::
-
-`baseURL` points it at any OpenAI-compatible server instead, such as a gateway or a local model server. The key is optional when `baseURL` is set, and `provider` sets the name recorded with each finding.
-
-## A local judge with Ollama
-
-`ollamaEvaluator` runs the judge on a local [Ollama](https://ollama.com) model, so `toSatisfy` works offline with no key:
-
-```ts
-import { ollamaEvaluator } from 'circuit-cli/evidence';
-
-const judge = ollamaEvaluator({ model: 'qwen3.5:9b' });
-
-test('answers politely', { evaluator: judge }, async ({ run }) => {
-  const record = await run(agent, { input: 'Where is my order?' });
-  await expect(record).toSatisfy('The reply is polite and names the order status');
-});
-```
-
-It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Small models are weaker judges: [calibrate](#calibration) one against reference cases before you trust it.
 
 If you already have a judge function, wrap it as a [custom evaluator](#custom-evaluators) instead.
 
@@ -129,7 +122,12 @@ const keywordJudge: Evaluator = {
 | `explanation` | Why |
 | `evidence` | `[{ eventId, excerpt? }]` citations into the record |
 | `evaluator` | `{ provider, model, version? }` |
+| `judge` | Set by Circuit when a [judge](/guide/judges#findings-name-the-judge) gave the verdict: `{ name, hash }` |
 | `usage` | Optional token and cost usage |
+
+### The brief
+
+The third argument, `context`, carries `brief`: the test's [task](/guide/judges#the-task-under-test) and, under a judge, the judge's instructions. The built-in judges put both in their prompt. A custom evaluator can use them or ignore them.
 
 ### Budgets
 

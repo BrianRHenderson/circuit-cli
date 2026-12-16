@@ -40,3 +40,8 @@ export const budgetSchema = z.strictObject({
   steps: z.int().nonnegative().optional(),
   cost: z.number().nonnegative().optional(),
 });
+
+/** Runs an evaluator's model call with no budget: what `modelCall` does outside a Circuit run. */
+export async function unbudgetedModelCall<T>(call: () => Promise<{ value: T }>): Promise<T> {
+  return (await call()).value;
+}

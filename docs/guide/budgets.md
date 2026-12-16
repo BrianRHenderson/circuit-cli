@@ -92,7 +92,7 @@ const agent = defineAdapter<string, string>({
 });
 ```
 
-`aiAgent` and `openAIEvaluator` accept `maxModelCallCost` too. A call without a guarantee is blocked before dispatch.
+`aiAgent`, `anthropicEvaluator`, `openAIEvaluator` and `createEvaluator` accept `maxModelCallCost` too. A call without a guarantee is blocked before dispatch.
 
 A reported cost is treated as confirmed unless it's marked `source: 'estimate'`. For estimated or unknown costs, hard mode keeps the full reservation, so they can't push spend past the cap.
 
