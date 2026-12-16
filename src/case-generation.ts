@@ -9,7 +9,7 @@ import { caseContentHash, parseJudgeCase, type JudgeCase } from './judge-cases.j
 import type { AnyJudge } from './judge-shape.js';
 import type { StructuredModel } from './providers/model.js';
 import type { ProviderName } from './providers/names.js';
-import { fingerprint } from './records.js';
+import { errorMessage, fingerprint } from './records.js';
 
 const rules = [
   'You write test cases for an AI judge that grades an AI agent.',
@@ -77,7 +77,7 @@ export function countGeneratorCalls(plan: GenerationPlan) {
 }
 
 /** The prompt for one seed and criterion. Exported so its shape can be tested and hashed. */
-export function generationPrompt(judge: AnyJudge, criterion: Criterion, seed: Seed, variants: number) {
+function generationPrompt(judge: AnyJudge, criterion: Criterion, seed: Seed, variants: number) {
   const system = [rules, ...(judge.instructions ? ['## About the agent\n\n' + judge.instructions] : [])].join(
     '\n\n',
   );
@@ -161,7 +161,7 @@ export async function generateCases(
         if (!reply.text) throw Error('The generator returned no reply text.');
         answer = replySchema.parse(JSON.parse(reply.text));
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = errorMessage(error);
         throw Error(`Generator call for ${where} failed: ${reason}`, { cause: error });
       }
       for (const warning of batchWarnings(answer.variants, variants, where)) events.onWarning?.(warning);

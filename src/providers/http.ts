@@ -1,5 +1,6 @@
 // One JSON request to a model provider. Outages become InfrastructureErrors, which Circuit retries;
 // other failures stay plain errors, because retrying a bad request or a wrong key can't help.
+import { errorMessage } from '../records.js';
 import { isTransportFailure } from '../core.js';
 import { InfrastructureError } from '../trials.js';
 
@@ -29,7 +30,7 @@ export async function postJSON(request: JSONRequest): Promise<unknown> {
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
     if (!timedOut && !isTransportFailure(error)) throw error;
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     throw new InfrastructureError('Evaluator request failed: ' + reason, { cause: error });
   }
   if (!response.ok) {

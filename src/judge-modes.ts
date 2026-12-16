@@ -1,6 +1,7 @@
 // Which judge a judge test grades: the judge as tests run it (with appeals), the first judge
 // alone, or the appeals judge alone. Each mode is an Evaluator, so evaluate() needs no changes.
 import type { Criterion, Evaluator } from './evaluation.js';
+import { briefWithInstructions } from './judge-protocol.js';
 import type { AnyJudge } from './judge-shape.js';
 
 /**
@@ -8,7 +9,7 @@ import type { AnyJudge } from './judge-shape.js';
  * first judge alone. `only` tests the appeals judge alone, with the first judge's instructions.
  */
 export type AppealMode = 'pipeline' | 'off' | 'only';
-export const appealModes: readonly AppealMode[] = ['pipeline', 'off', 'only'];
+const appealModes: readonly AppealMode[] = ['pipeline', 'off', 'only'];
 
 /**
  * The evaluator a judge test hands to evaluate(). `off` and `only` wrap the judge in a plain
@@ -27,9 +28,14 @@ export function evaluatorForMode(judge: AnyJudge, mode: AppealMode = 'pipeline')
     evaluate: (evidence, criterion, context) =>
       appeal.judge.evaluate(evidence, criterion, {
         ...context!,
-        brief: Object.freeze({ ...context?.brief, ...(instructions ? { instructions } : {}) }),
+        brief: briefWithInstructions(context?.brief, instructions),
       }),
   };
+}
+
+/** How a judge is named in test names and messages under a mode. */
+export function modeLabel(judge: string, mode: AppealMode) {
+  return mode === 'pipeline' ? judge : `${judge} (appeal: ${mode})`;
 }
 
 /** A criterion as one mode sees it. Appeal rates only mean something when appeals run. */

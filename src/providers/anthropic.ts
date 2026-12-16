@@ -1,7 +1,6 @@
 // Judges on Anthropic's Messages API (Claude).
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
-import { verdictReplyJSONSchema } from '../judge-protocol.js';
 import { postJSON } from './http.js';
 import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
@@ -106,10 +105,5 @@ export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxMode
 }
 
 export function anthropicEvaluator(options: AnthropicEvaluatorOptions): Evaluator {
-  const send = anthropicModel(options);
-  return modelEvaluator(
-    { provider: 'anthropic', model: options.model },
-    (prompt) => send({ ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' }),
-    options.maxModelCallCost,
-  );
+  return modelEvaluator({ provider: 'anthropic', model: options.model }, anthropicModel(options), options.maxModelCallCost);
 }

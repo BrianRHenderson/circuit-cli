@@ -1,7 +1,6 @@
 // One judge-test case, without Vitest: judge it `repeats` times, sort the outcomes, and decide.
 // judge-tests.ts registers the tests; this module holds the rules, so they can be tested directly.
 import { evaluate, isBudgetBlockedFinding, type Criterion, type EvaluationFinding, type EvaluationScope, type Evaluator } from './evaluation.js';
-import type { AppealMode } from './judge-modes.js';
 import type { Redaction } from './redaction.js';
 import type { Execution } from './records.js';
 
@@ -82,20 +81,19 @@ function round(value: number) {
 
 /** Why a case failed, in one message. */
 export function disagreementMessage(details: {
-  judge: string;
-  mode: AppealMode;
+  /** The judge's name, with its appeal mode: see `modeLabel`. */
+  label: string;
   caseId: string;
   expected: Verdict;
   findings: readonly EvaluationFinding[];
   minAgreement: number;
-  critical: boolean;
+  result: ReturnType<typeof judgeAgreement>;
 }) {
+  const { result } = details;
   const verdicts = details.findings.map((finding) => finding.verdict);
-  const result = judgeAgreement(verdicts, details.expected, details.critical, details.minAgreement);
   const effects = appealEffects(details.findings, details.expected);
-  const label = details.mode === 'pipeline' ? details.judge : `${details.judge} (appeal: ${details.mode})`;
   return (
-    `Judge ${label} gave ${verdicts.join(', ')} for case ${details.caseId}; expected ${details.expected}.` +
+    `Judge ${details.label} gave ${verdicts.join(', ')} for case ${details.caseId}; expected ${details.expected}.` +
     (result.criticalFalsePass
       ? ' This critical case got a false pass.'
       : ` Agreement ${round(result.agreement)}, needs ${details.minAgreement}.`) +

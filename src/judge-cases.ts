@@ -9,7 +9,7 @@ import { criterionSchema, text, verdictSchema } from './evaluation-schema.js';
 import { loadExecution } from './evidence.js';
 import type { AnyJudge } from './judge-shape.js';
 import { providerSchema } from './providers/names.js';
-import { fingerprint, type Execution } from './records.js';
+import { errorMessage, fingerprint, type Execution } from './records.js';
 import { syntheticRecord } from './synthetic.js';
 
 const toolCallSchema = z.strictObject({
@@ -78,7 +78,7 @@ function describe(error: unknown) {
     return error.issues
       .map((issue) => (issue.path.length ? issue.path.join('.') + ' ' : '') + issue.message)
       .join(', ');
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 /** Parses case file text. Errors name the file and line. IDs must be unique. */
@@ -163,7 +163,8 @@ function freeId(item: JudgeCase, ids: ReadonlySet<string>, path: string) {
  * existing lines are never touched. Returns the cases that were added, with any new IDs.
  */
 export async function appendJudgeCases(path: string, additions: readonly JudgeCase[]) {
-  const existing = readJudgeCases(path);
+  const before = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  const existing = parseJudgeCases(before, path);
   const seen = new Set(existing.map(caseContentHash));
   const ids = new Set(existing.map((item) => item.id));
   const added: JudgeCase[] = [];
@@ -177,7 +178,6 @@ export async function appendJudgeCases(path: string, additions: readonly JudgeCa
   }
   if (!added.length) return added;
   await mkdir(dirname(path), { recursive: true });
-  const before = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const separator = before && !before.endsWith('\n') ? '\n' : '';
   await appendFile(path, separator + serialize(added.map((item) => ({ case: item }))), 'utf8');
   return added;

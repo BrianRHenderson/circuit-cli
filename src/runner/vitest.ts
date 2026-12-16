@@ -8,19 +8,18 @@ import {
   type TestModule,
   type Vitest,
 } from 'vitest/node';
-import type { Registration } from '../identity.js';
-import type { TestReport } from '../index.js';
+// Brings in the TaskMeta fields Circuit stores on each test.
+import type {} from './vitest-task.js';
 import { manifest } from '../package.js';
 import type { RunHandle, RunListener, RunnerCase, RunnerOptions, RunnerResult, TestRunner } from './types.js';
 
-type Meta = { circuit?: TestReport; circuitRegistration?: Registration };
 type VitestOptions = ReturnType<typeof parseCLI>['options'];
 
 function toCase(test: TestCase): RunnerCase {
   const suites: string[] = [];
   for (let parent = test.parent; parent.type === 'suite'; parent = parent.parent) suites.unshift(parent.name);
   const result = test.result(),
-    meta = test.meta() as Meta;
+    meta = test.meta();
   return {
     id: test.id,
     project: test.project.config.name ?? '',
@@ -139,7 +138,9 @@ class VitestRunner implements TestRunner {
     for (const item of cases) {
       const test = selected.tests.get(item);
       if (!test) throw Error('Case was not collected by this runner: ' + item.fullName);
-      byModule.set(test.module, [...(byModule.get(test.module) ?? []), test]);
+      const group = byModule.get(test.module);
+      if (group) group.push(test);
+      else byModule.set(test.module, [test]);
     }
     selected.target.listener = listener;
     await selected.ctx.runTestSpecifications([...byModule].map(([module, tests]) => module.toTestSpecification(tests)));

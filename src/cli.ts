@@ -31,11 +31,9 @@ import { classify } from './trials.js';
 import type { Verdict } from './matchers.js';
 import { parseRerun, selectRerun, stableCaseId } from './rerun.js';
 import { createVitestRunner, warnOnVitestMismatch } from './runner/vitest.js';
-import type { RunListener, RunnerResult } from './runner/types.js';
+import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
 import { needsBudgetCoordinator } from './run-budget.js';
-import { generateCommand } from './commands/generate.js';
-import { reviewCommand } from './commands/review.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -202,12 +200,15 @@ async function main() {
       project,
     };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit generate --help.');
+    // Loaded on demand, so test runs don't pay for the generator and its providers.
+    const { generateCommand } = await import('./commands/generate.js');
     await generateCommand(options);
     return;
   }
   if (command === 'review') {
     const options = { judge: take('--judge'), cases: take('--cases') };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit review --help.');
+    const { reviewCommand } = await import('./commands/review.js');
     await reviewCommand(options);
     return;
   }
@@ -395,12 +396,14 @@ async function main() {
     throw Error('Select one machine reporter for --outputFile.');
   const coordinator =
     command === 'test' && needsBudgetCoordinator(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
-  process.env.CIRCUIT_SETTINGS = JSON.stringify({
+  // Test workers read their settings from here; rerun adds its selection before the run.
+  const settings: Record<string, unknown> = {
     runBudgetEndpoint: coordinator?.endpoint,
     project,
     cli,
     metadata: await provenance(),
-  });
+  };
+  process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
   const runner = createVitestRunner({
     args,
     include: config.include,
@@ -409,12 +412,11 @@ async function main() {
     isolation: config.isolation,
   });
   if (rerun && runner.watch) throw Error('--rerun cannot be used with --watch.');
-  const failedCollection = (result: RunnerResult) => result.errors.length > 0;
   if (command === 'list') {
     try {
       const result = await runner.collect('selected');
       const cases = result.cases.filter((t) => t.mode !== 'skip');
-      if (!cases.length || failedCollection(result)) process.exitCode = 2;
+      if (!cases.length || result.errors.length) process.exitCode = 2;
       const safeCases = cases.map((c) => ({
         file: redact(c.file, redaction),
         name: redact(c.fullName, redaction),
@@ -473,16 +475,15 @@ async function main() {
       const rows = parseRerun(JSON.parse(await readFile(rerun, 'utf8')), includeErrors, includeInconclusive);
       // Collect the unfiltered universe to distinguish excluded cases from missing cases.
       const all = await runner.collect('all');
-      if (failedCollection(all)) throw Error('Failed to collect current tests for rerun preflight.');
+      if (all.errors.length) throw Error('Failed to collect current tests for rerun preflight.');
       const selection = await runner.collect('selected');
-      if (failedCollection(selection)) throw Error('Failed to collect filtered tests for rerun preflight.');
+      if (selection.errors.length) throw Error('Failed to collect filtered tests for rerun preflight.');
       const filtered = selection.cases.filter((t) => t.state !== 'skipped');
       const result = selectRerun(rows, all.cases, filtered, allowFallback);
       warnings = result.warnings;
       for (const warning of result.warnings) console.error(redact('WARNING ' + warning, redaction));
       if (result.diagnostics.length) throw Error(result.diagnostics.join('\n'));
       rerunInfo = redactRecord({ selectedIds: result.selected.map((s) => s.row.id), warnings: result.warnings }, redaction) as typeof rerunInfo;
-      const settings = JSON.parse(process.env.CIRCUIT_SETTINGS!);
       settings.selection = Object.fromEntries(result.selected.flatMap(({ test, fixtureHash }) => {
         const id = stableCaseId(test);
         return id ? [[test.id, { id, fixtureHash }]] : [];

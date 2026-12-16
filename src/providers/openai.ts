@@ -1,7 +1,6 @@
 // Judges on OpenAI's Chat Completions API, and on servers that speak it (Ollama, gateways).
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
-import { verdictReplyJSONSchema } from '../judge-protocol.js';
 import { postJSON } from './http.js';
 import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
@@ -65,25 +64,28 @@ export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | '
 }
 
 export function openAIEvaluator(options: OpenAIEvaluatorOptions): Evaluator {
-  const send = openAIModel(options);
   return modelEvaluator(
     { provider: options.provider ?? 'openai', model: options.model },
-    (prompt) => send({ ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' }),
+    openAIModel(options),
     options.maxModelCallCost,
   );
+}
+
+type OllamaOptions = Omit<OpenAIEvaluatorOptions, 'provider' | 'apiKey' | 'maxModelCallCost'>;
+
+/** A structured-output client for a local Ollama server, through its OpenAI-compatible API. */
+export function ollamaModel(options: OllamaOptions): StructuredModel {
+  return openAIModel({
+    ...options,
+    baseURL: options.baseURL ?? 'http://localhost:11434/v1',
+    timeout: options.timeout ?? 120000,
+  });
 }
 
 /**
  * A judge that runs a local Ollama model through Ollama's OpenAI-compatible API. No key and no
  * network beyond `baseURL` (default `http://localhost:11434/v1`). Cost isn't reported.
  */
-export function ollamaEvaluator(
-  options: Omit<OpenAIEvaluatorOptions, 'provider' | 'apiKey' | 'maxModelCallCost'>,
-): Evaluator {
-  return openAIEvaluator({
-    ...options,
-    baseURL: options.baseURL ?? 'http://localhost:11434/v1',
-    timeout: options.timeout ?? 120000,
-    provider: 'ollama',
-  });
+export function ollamaEvaluator(options: OllamaOptions): Evaluator {
+  return modelEvaluator({ provider: 'ollama', model: options.model }, ollamaModel(options));
 }

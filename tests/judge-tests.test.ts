@@ -27,6 +27,9 @@ import { registerJudgeTests } from '../src/judge-tests.js';
 import { assertionScope } from '../src/matchers.js';
 import type { TrialEnvironment } from '../src/trials.js';
 
+// Grouping, skips and after-all hooks as Circuit's own test API supplies them.
+const hostBase = { group: describe, skip: (name: string) => it.skip(name, () => {}), afterAll };
+
 const dir = mkdtempSync(join(tmpdir(), 'circuit-judge-tests-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -322,6 +325,7 @@ writeFileSync(
 const captured = new Map<string, (env: TrialEnvironment) => Promise<void>>();
 registerJudgeTests(
   {
+    ...hostBase,
     evaluationEnabled: true,
     test(name, _options, callback) {
       captured.set(name, callback);
@@ -384,6 +388,7 @@ function captureMode(appeal: 'pipeline' | 'off' | 'only') {
   const callbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
   registerJudgeTests(
     {
+      ...hostBase,
       evaluationEnabled: true,
       test(name, _options, callback) {
         callbacks.set(name, callback);
@@ -422,11 +427,11 @@ describe('test.judge appeal modes', () => {
     expect(appealBriefs).toEqual([{ instructions: 'The agent answers return questions for a shoe store.' }]);
   });
   it('rejects only without an appeals judge, and unknown modes', () => {
-    expect(() => registerJudgeTests({ evaluationEnabled: true, test() {} }, returnsDesk, { cases: modeFile, appeal: 'only' })).toThrow(
+    expect(() => registerJudgeTests({ ...hostBase, evaluationEnabled: true, test() {} }, returnsDesk, { cases: modeFile, appeal: 'only' })).toThrow(
       "appeal: 'only' needs a judge with an appeals judge, and returns-desk has none.",
     );
     expect(() =>
-      registerJudgeTests({ evaluationEnabled: true, test() {} }, appealing, { cases: modeFile, appeal: 'sometimes' as never }),
+      registerJudgeTests({ ...hostBase, evaluationEnabled: true, test() {} }, appealing, { cases: modeFile, appeal: 'sometimes' as never }),
     ).toThrow(/appeal must be one of pipeline, off, only/);
   });
   it('counts appeals that fixed or broke a verdict', () => {
@@ -447,6 +452,7 @@ writeFileSync(
 const blockedCallbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
 registerJudgeTests(
   {
+    ...hostBase,
     evaluationEnabled: true,
     test(name, _options, callback) {
       blockedCallbacks.set(name, callback);
