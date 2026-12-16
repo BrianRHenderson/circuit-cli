@@ -5,7 +5,9 @@ import { BudgetBlockedError } from './run-budget.js';
 import type { z } from 'zod';
 import { safeEvidence, type Redaction } from './evidence.js';
 import { fingerprint, snapshot, type Execution } from './records.js';
-import { criterionSchema, findingSchema, text } from './evaluation-schema.js';
+import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './evaluation-schema.js';
+import { AppealError, appealRate, decided, picked, skipped } from './appeals.js';
+import { appealOf } from './judge-registry.js';
 export type Criterion = z.infer<typeof criterionSchema>;
 export type EvaluationFinding = z.infer<typeof findingSchema>;
 /** The test author's context for a model judge, beyond the criterion itself. */
@@ -61,13 +63,56 @@ export async function evaluate(
   options?: Redaction,
   scope?: EvaluationScope | EvaluationScope['budget'],
 ): Promise<EvaluationFinding> {
-  const requirement = snapshot(
+  const { appealSample, ...requirement } = snapshot(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
   const { budget, task } = scopeOf(scope);
+  const appeal = appealOf(evaluator);
+  if (appealSample && !appeal) throw Error('appealSample needs a judge with an appeal.');
   const brief = briefFor(task, options);
   const packet = safeEvidence(execution, options);
+  const ask = (judge: Evaluator, judgeBrief: Readonly<JudgeBrief>) =>
+    consult(judge, { execution, packet, requirement, brief: judgeBrief, budget, options });
+
+  const first = await ask(evaluator, brief);
+  if ('blocked' in first) return budgetVerdict(first.blocked, requirement, packet, options);
+  if (!appeal) return first.finding;
+  const rate = appealRate(appealSample ?? appeal.sample, first.finding.verdict);
+  if (!picked(rate)) return first.finding;
+  if (budget && !(await admitAppeal(budget))) return skipped(first.finding, rate, 'max-appeals');
+  const appealBrief = Object.freeze({
+    ...brief,
+    ...(appeal.instructions ? { instructions: appeal.instructions } : {}),
+  });
+  let second: Consultation;
+  try {
+    second = await ask(appeal.judge, appealBrief);
+  } catch (error) {
+    throw new AppealError(first.finding, error);
+  }
+  if ('blocked' in second) return skipped(first.finding, rate, 'budget');
+  return decided(first.finding, second.finding, rate);
+}
+
+/** Asks the run's coordinator for one of `maxAppeals`. */
+async function admitAppeal({ endpoint, generation }: NonNullable<EvaluationScope['budget']>) {
+  return !!(await budgetRequest(endpoint, { action: 'appeal', generation })).admitted;
+}
+type Requirement = Omit<Criterion, 'appealSample'>;
+interface EvaluationRequest {
+  execution: Execution;
+  packet: Execution;
+  requirement: Requirement;
+  brief: Readonly<JudgeBrief>;
+  budget?: EvaluationScope['budget'];
+  options?: Redaction;
+}
+type Consultation = { finding: EvaluationFinding } | { blocked: BudgetBlockedError };
+
+/** Runs one evaluator with a budget-tracked context and checks its finding. */
+async function consult(evaluator: Evaluator, request: EvaluationRequest): Promise<Consultation> {
+  const { execution, packet, requirement, brief, budget, options } = request;
   let blocked: BudgetBlockedError | undefined;
   let budgetFailure: unknown;
   let pendingCalls = 0;
@@ -134,7 +179,7 @@ export async function evaluate(
       }
     },
   };
-  let evaluated: EvaluationFinding;
+  let evaluated: unknown;
   try {
     if (budget && !evaluator.budgetAware)
       throw new BudgetBlockedError('Evaluator must declare budget-aware model dispatch');
@@ -147,15 +192,40 @@ export async function evaluate(
     acceptingCalls = false;
     if (budgetFailure) throw budgetFailure;
     if (!(error instanceof BudgetBlockedError)) throw error;
-    evaluated = {
+    return { blocked: error };
+  }
+  return { finding: checked(evaluated, requirement, packet, options) };
+}
+
+/** A first verdict the budget blocked is inconclusive. */
+function budgetVerdict(
+  error: BudgetBlockedError,
+  requirement: Requirement,
+  packet: Execution,
+  options?: Redaction,
+): EvaluationFinding {
+  return checked(
+    {
       verdict: 'inconclusive',
       criterion: requirement.criterion,
       explanation: error.message,
       evidence: [],
       evaluator: { provider: 'circuit', model: 'budget' },
-    };
-  }
-  const result = findingSchema.parse(redactRecord(evaluated, options));
+    },
+    requirement,
+    packet,
+    options,
+  );
+}
+
+/** Circuit doesn't take a judge's word for it: citations, criterion and claimed actions are checked. */
+function checked(
+  evaluated: unknown,
+  requirement: Requirement,
+  packet: Execution,
+  options?: Redaction,
+): EvaluationFinding {
+  const result = evaluatorFindingSchema.parse(redactRecord(evaluated, options));
   if (result.criterion !== requirement.criterion) throw Error('Evaluator returned a different criterion.');
   const events = result.evidence.map((ref) => {
     const event = packet.events.find((e) => e.id === ref.eventId);

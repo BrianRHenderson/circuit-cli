@@ -225,6 +225,18 @@ export const supportJudge = defineJudge({ name: 'support', evaluator: myModel, i
 
 A judge keeps the `budgetAware` setting of the evaluator it wraps.
 
+## Appeals
+
+A judge can name an appeals judge, a second model that re-checks inconclusive verdicts, and any share of passes and fails you choose. Its verdict is final. See [Appeals](/guide/appeals).
+
+```ts
+defineJudge({
+  name: 'support',
+  evaluator: firstJudge,
+  appeal: { judge: strongerJudge, sample: { inconclusive: 1, pass: 0.05 } },
+});
+```
+
 ## Guidance
 
 - Write instructions about the agent and the standard it's held to. Circuit already tells the judge how to cite evidence and when to answer inconclusive.

@@ -72,6 +72,7 @@ The CLI starts a coordinator that every worker asks before each controlled model
 | `agent` | `{ modelCalls?, cost? }` ceiling for agent calls |
 | `evaluator` | `{ modelCalls?, cost? }` ceiling for evaluator calls |
 | `enforcement` | `'hard'` (default) or `'soft'`. Applies to cost limits. |
+| `maxAppeals` | The most [appeals](/guide/appeals#cost-limits) in the run. Once reached, first verdicts stand. |
 
 The `agent` and `evaluator` limits are **ceilings, not reserved shares**: in the example, agent calls can use up to 80, but if they use 80, only 20 remain for evaluators.
 
@@ -104,7 +105,7 @@ A reported cost is treated as confirmed unless it's marked `source: 'estimate'`.
 
 ### Evaluators
 
-A blocked evaluation is **inconclusive**. Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're blocked. See [Custom evaluators](/guide/evaluation#budgets).
+A blocked evaluation is **inconclusive**. A blocked [appeal](/guide/appeals#cost-limits) is skipped instead, and the first verdict stands. Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're blocked. See [Custom evaluators](/guide/evaluation#budgets).
 
 ### Reports
 

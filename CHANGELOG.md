@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15))
+AI judges, Claude as a judge, and appeals. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15), [#16](https://github.com/BrianRHenderson/circuit-cli/pull/16))
 
 ### Added
 
@@ -12,6 +12,10 @@ AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circ
 - `anthropicEvaluator({ apiKey, model })` judges with Claude through Anthropic's Messages API and structured outputs. It also takes `maxTokens`, `effort`, `baseURL`, `timeout` and `maxModelCallCost`. A refusal is an inconclusive verdict.
 - `createEvaluator({ provider, model })` builds a built-in judge from a provider name, with the key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. The environment key never goes to a custom `baseURL`. `claude` is an alias for `anthropic`, and `chatgpt` and `chat-gpt` are aliases for `openai`. `normalizeProvider(name)` and `providerNames` expose the names.
 - Findings from a judge carry `judge: { name, hash }`. The hash covers the judge's instructions, the criterion, the provider and the model. Baselines treat a changed hash as a changed evaluator.
+- Appeals. `defineJudge({ appeal: { judge, sample } })` sends some verdicts to an appeals judge, which re-checks the same saved output blind. Its verdict is final. By default only inconclusive verdicts are appealed. `sample: { pass, fail, inconclusive }` sets the share of each kind, from 0 to 1, and replaces the default. A criterion's `appealSample` overrides the judge's rates for that criterion. An appeals judge can't have its own appeal. See [Appeals](https://brianrhenderson.github.io/circuit-cli/guide/appeals). ([#16](https://github.com/BrianRHenderson/circuit-cli/pull/16))
+- `runBudget.maxAppeals` caps appeals across the run. When it's reached, or the budget blocks an appeal, the first verdict stands and the finding records `appeal: { status: 'skipped', reason }`.
+- Appealed findings keep the first verdict under `appeal.original`, with `status` `upheld` or `overturned` and the sample `rate`. Test metrics add `evaluator.appeals` with counts and overturn rates per first verdict and per judge, and the terminal report marks overturned verdicts.
+- `AppealError`: when the appeals judge fails, the assertion is an error that keeps the first verdict. Provider outages inside it are still retried.
 
 ### Changed
 
