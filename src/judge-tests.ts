@@ -5,10 +5,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { afterAll, describe, test as vitest } from 'vitest';
 import { calibrationReportFromRows, serializeCalibrationReport, type CalibrationResultRow } from './calibration.js';
-import { evaluate, type EvaluationFinding } from './evaluation.js';
+import { evaluate, isBudgetBlockedFinding, type EvaluationFinding } from './evaluation.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
 import { appealEffects, evaluatorForMode, requirementForMode, type AnyJudge, type AppealMode } from './judge-modes.js';
-import { assertionScope, type Finding } from './matchers.js';
+import { assertionScope, InconclusiveError, type Finding } from './matchers.js';
 import { redactRecord, type Redaction } from './redaction.js';
 import { fingerprint, snapshot } from './records.js';
 import type { TrialEnvironment } from './trials.js';
@@ -109,7 +109,13 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
             ),
           ),
         );
-        const findings = outcomes.flatMap((outcome) => ('finding' in outcome ? [outcome.finding] : []));
+        // A budget-blocked repeat never reached the judge, so its placeholder verdict isn't counted.
+        const blocked = outcomes.flatMap((outcome) =>
+          'finding' in outcome && isBudgetBlockedFinding(outcome.finding) ? [outcome.finding] : [],
+        );
+        const findings = outcomes.flatMap((outcome) =>
+          'finding' in outcome && !isBudgetBlockedFinding(outcome.finding) ? [outcome.finding] : [],
+        );
         rows.set(item.id, {
           caseId: item.id,
           criterion: requirement.criterion,
@@ -117,12 +123,19 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
           recordingHash: fingerprint(record),
           expected: item.expected,
           critical: !!requirement.critical,
-          results: outcomes.map((outcome) => ('finding' in outcome ? outcome.finding.verdict : 'error')),
+          results: outcomes.map((outcome) =>
+            'finding' in outcome && !isBudgetBlockedFinding(outcome.finding) ? outcome.finding.verdict : 'error',
+          ),
           evaluatorMetadata: findings.map((finding) => finding.evaluator),
         });
         for (const finding of findings) publish(env, scope?.redaction, item, finding);
+        for (const finding of blocked) publish(env, scope?.redaction, item, finding, 'inconclusive');
         const failure = outcomes.find((outcome) => 'error' in outcome);
         if (failure && 'error' in failure) throw failure.error;
+        if (blocked.length)
+          throw new InconclusiveError(
+            `Judge ${judge.name} wasn't called for ${blocked.length} of ${repeats} repeats of case ${item.id}: ${blocked[0]!.explanation}`,
+          );
         const verdicts = findings.map((finding) => finding.verdict);
         const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
         if (result.pass) return;
@@ -169,15 +182,15 @@ function publish(
   redaction: Parameters<typeof redactRecord>[1],
   item: JudgeCase,
   finding: EvaluationFinding,
+  verdict: Finding['verdict'] = finding.verdict === item.expected ? 'pass' : 'fail',
 ) {
-  const agreed = finding.verdict === item.expected;
   env.findings.push(
     snapshot(
       redactRecord(
         {
           matcher: 'judge',
           negated: false,
-          verdict: agreed ? 'pass' : 'fail',
+          verdict,
           expected: item.expected,
           actual: finding.verdict,
           explanation: finding.explanation,

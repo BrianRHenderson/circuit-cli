@@ -208,6 +208,14 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
 }
 
 /** A first verdict the budget blocked is inconclusive. */
+/** Who a budget-blocked finding names as its evaluator. No judge was called. */
+const budgetEvaluator = Object.freeze({ provider: 'circuit', model: 'budget' });
+
+/** True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's. */
+export function isBudgetBlockedFinding(finding: EvaluationFinding) {
+  return finding.evaluator.provider === budgetEvaluator.provider && finding.evaluator.model === budgetEvaluator.model;
+}
+
 function budgetVerdict(
   error: BudgetBlockedError,
   requirement: Requirement,
@@ -220,7 +228,7 @@ function budgetVerdict(
       criterion: requirement.criterion,
       explanation: error.message,
       evidence: [],
-      evaluator: { provider: 'circuit', model: 'budget' },
+      evaluator: { ...budgetEvaluator },
     },
     requirement,
     packet,

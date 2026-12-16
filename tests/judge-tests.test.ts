@@ -7,6 +7,7 @@ import {
   appendJudgeCases,
   defineJudge,
   evaluate,
+  isBudgetBlockedFinding,
   judgeAgreement,
   parseCalibrationReport,
   parseJudgeCases,
@@ -23,6 +24,7 @@ import {
 } from '../src/index.js';
 import { readJudgeCaseLines, writeJudgeCaseLines } from '../src/judge-cases.js';
 import { registerJudgeTests } from '../src/judge-tests.js';
+import { assertionScope } from '../src/matchers.js';
 import type { TrialEnvironment } from '../src/trials.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'circuit-judge-tests-'));
@@ -400,5 +402,38 @@ describe('test.judge appeal modes', () => {
     expect(
       appealEffects([finding('pass', 'fail'), finding('fail', 'pass'), finding('pass', 'pass', 'upheld'), finding('fail', 'inconclusive')], 'pass'),
     ).toEqual({ fixed: 1, broke: 1 });
+  });
+});
+
+// A run budget that blocks the judge: the placeholder inconclusive verdict must not count as agreement.
+const blockedFile = join(dir, 'blocked.jsonl');
+writeFileSync(
+  blockedFile,
+  JSON.stringify({ id: 'unsure-case', criterion: 'window', input: 'q', output: 'Maybe.', expected: 'inconclusive', reviewed: true }),
+);
+const blockedCallbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
+registerJudgeTests(
+  {
+    evaluationEnabled: true,
+    test(name, _options, callback) {
+      blockedCallbacks.set(name, callback);
+      it.skip(`${name} (budget)`, () => {});
+    },
+  },
+  // Not budget-aware, so a run budget blocks it before any call.
+  defineJudge({ ...deskOptions, name: 'unbudgeted-desk', evaluator: { ...windowChecker(), budgetAware: false } }),
+  { cases: blockedFile, repeats: 2 },
+);
+describe('a judge the run budget blocks', () => {
+  it('is inconclusive, not a match', async () => {
+    const target = { findings: [] } as unknown as TrialEnvironment;
+    const runBudget = { endpoint: { path: 'unused', token: 'unused' }, generation: 'g' } as never;
+    const error = await assertionScope
+      .run({ findings: target.findings, runBudget }, () => blockedCallbacks.get('unsure-case')!(target))
+      .catch((e: Error) => e);
+    expect(error).toMatchObject({ name: 'InconclusiveError' });
+    expect((error as Error).message).toContain("Judge unbudgeted-desk wasn't called for 2 of 2 repeats of case unsure-case");
+    expect(target.findings.map((finding) => finding.verdict)).toEqual(['inconclusive', 'inconclusive']);
+    expect(isBudgetBlockedFinding(target.findings[0]!.evaluation!)).toBe(true);
   });
 });

@@ -23,6 +23,7 @@ AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.co
 - The generator model is set in `circuit.config.ts` as `generator: { provider, model, baseURL? }`, or with `--generator <provider>:<model>` for one run. There is no default; without one, `circuit generate` stops and says where to set it. Providers accept the same aliases as `createEvaluator`.
 - `circuit review --judge <name>` shows each unreviewed case and takes accept, flip, skip, delete or quit.
 - The CLI finds judges by name in `judges/**/*.judge.ts`, or the `judges` glob in `circuit.config.ts`. Two judges with one name are an error.
+- `isBudgetBlockedFinding(finding)` tells a budget-blocked placeholder verdict from a judge's. Judge tests treat a blocked case as inconclusive, never as agreement.
 - `calibrationReportFromRows(rows, version, redaction?)` builds a calibration report from outcomes you already have. `createStructuredModel({ provider, model })` is the provider client `circuit generate` uses.
 
 ### Changed
