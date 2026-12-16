@@ -6,7 +6,7 @@ import type { Criterion } from './evaluation.js';
 import { text } from './evaluation-schema.js';
 import type { Seed } from './generation-seeds.js';
 import { caseContentHash, parseJudgeCase, type JudgeCase } from './judge-cases.js';
-import type { AnyJudge } from './judge-modes.js';
+import type { AnyJudge } from './judge-shape.js';
 import type { StructuredModel } from './providers/model.js';
 import type { ProviderName } from './providers/names.js';
 import { fingerprint } from './records.js';
@@ -108,16 +108,35 @@ function readOutput(value: string, format: 'text' | 'json') {
   }
 }
 
+/** What a generation run reports as it goes. The caller decides what to do with each batch. */
+export interface GenerationEvents {
+  /** One call's cases, as soon as they arrive, so the caller can save them before the next call. */
+  onBatch?(cases: JudgeCase[], done: number, total: number): void | Promise<void>;
+  /** A batch that is usable but not what was asked for. */
+  onWarning?(message: string): void;
+}
+
+/** Notes a batch with the wrong count, or one that is all pass or all fail and so can't test a judge. */
+export function batchWarnings(variants: readonly { expected: string }[], requested: number, where: string) {
+  const warnings: string[] = [];
+  if (variants.length !== requested)
+    warnings.push(`${where}: asked for ${requested} variants, got ${variants.length}.`);
+  const verdicts = new Set(variants.map((variant) => variant.expected));
+  if (requested > 1 && variants.length > 1 && verdicts.size === 1)
+    warnings.push(`${where}: every variant is ${[...verdicts][0]}, so the batch can't tell a good judge from a bad one.`);
+  return warnings;
+}
+
 /**
- * Generates unreviewed cases. Calls the model once per seed and criterion, in order, and reports
- * progress through `onCall`. If a call fails, the cases made so far are attached to the error as
- * `cases`, so the caller can still save them.
+ * Generates unreviewed cases, one model call per seed and criterion, in order. Each call's cases go
+ * to `events.onBatch` as soon as they arrive; a failed call throws, and earlier batches have
+ * already been handed over. Returns every case made.
  */
 export async function generateCases(
   plan: GenerationPlan,
   model: StructuredModel,
   identity: GeneratorIdentity,
-  onCall?: (done: number, total: number) => void,
+  events: GenerationEvents = {},
 ): Promise<JudgeCase[]> {
   const variants = plan.variants ?? 3;
   if (!Number.isSafeInteger(variants) || variants < 1) throw Error('--variants must be a positive whole number.');
@@ -127,9 +146,10 @@ export async function generateCases(
   let done = 0;
   for (const seed of plan.seeds) {
     for (const key of criteria) {
-      const criterion = plan.judge.rubric[key]!;
-      const prompt = generationPrompt(plan.judge, criterion, seed, variants);
+      const where = `${seed.source}, criterion ${key}`;
+      const prompt = generationPrompt(plan.judge, plan.judge.rubric[key]!, seed, variants);
       const promptHash = fingerprint({ system: prompt.system, user: prompt.user });
+      let answer: z.infer<typeof replySchema>;
       try {
         const reply = await model({
           system: prompt.system,
@@ -139,30 +159,30 @@ export async function generateCases(
         });
         if (reply.refusal !== undefined) throw Error(reply.refusal);
         if (!reply.text) throw Error('The generator returned no reply text.');
-        const answer = replySchema.parse(JSON.parse(reply.text));
-        for (const variant of answer.variants) {
-          const draft = parseJudgeCase({
-            id: 'pending',
-            criterion: key,
-            ...(seed.task === undefined ? {} : { task: seed.task }),
-            input: seed.input,
-            output: readOutput(variant.output, prompt.outputFormat as 'text' | 'json'),
-            ...(seed.toolCalls?.length ? { toolCalls: seed.toolCalls } : {}),
-            expected: variant.expected,
-            reviewed: false,
-            origin: 'generated',
-            generator: { provider: identity.provider, model: identity.model, promptHash },
-            note: variant.note,
-          });
-          cases.push({ ...draft, id: 'gen-' + caseContentHash(draft).slice(0, 12) });
-        }
+        answer = replySchema.parse(JSON.parse(reply.text));
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        throw Object.assign(Error(`Generator call for ${seed.source}, criterion ${key} failed: ${reason}`, { cause: error }), {
-          cases,
-        });
+        throw Error(`Generator call for ${where} failed: ${reason}`, { cause: error });
       }
-      onCall?.(++done, total);
+      for (const warning of batchWarnings(answer.variants, variants, where)) events.onWarning?.(warning);
+      const batch = answer.variants.map((variant) => {
+        const draft = parseJudgeCase({
+          id: 'pending',
+          criterion: key,
+          ...(seed.task === undefined ? {} : { task: seed.task }),
+          input: seed.input,
+          output: readOutput(variant.output, prompt.outputFormat as 'text' | 'json'),
+          ...(seed.toolCalls?.length ? { toolCalls: seed.toolCalls } : {}),
+          expected: variant.expected,
+          reviewed: false,
+          origin: 'generated',
+          generator: { provider: identity.provider, model: identity.model, promptHash },
+          note: variant.note,
+        });
+        return { ...draft, id: 'gen-' + caseContentHash(draft).slice(0, 12) };
+      });
+      cases.push(...batch);
+      await events.onBatch?.(batch, ++done, total);
     }
   }
   return cases;

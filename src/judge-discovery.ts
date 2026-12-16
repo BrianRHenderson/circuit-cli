@@ -4,7 +4,7 @@
 import { relative, resolve } from 'node:path';
 import { glob } from 'tinyglobby';
 import { createServer } from 'vite';
-import type { AnyJudge } from './judge-modes.js';
+import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 
 /** Where judges live when circuit.config.ts doesn't say. */
 export const defaultJudgePattern = 'judges/**/*.judge.ts';
@@ -13,21 +13,6 @@ export interface FoundJudge {
   judge: AnyJudge;
   /** The file that exports it, relative to the project root. */
   file: string;
-}
-
-/**
- * A judge from defineJudge. Checked by shape rather than identity, because a judge file may load a
- * different copy of Circuit than the CLI does.
- */
-export function isJudge(value: unknown): value is AnyJudge {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Partial<AnyJudge>;
-  return (
-    typeof candidate.name === 'string' &&
-    typeof candidate.evaluate === 'function' &&
-    !!candidate.rubric &&
-    typeof candidate.rubric === 'object'
-  );
 }
 
 export type ModuleLoader = (file: string) => Promise<Record<string, unknown>>;
@@ -77,7 +62,7 @@ async function indexJudges(root: string, files: readonly string[], load: ModuleL
       const reason = error instanceof Error ? error.message : String(error);
       throw Error(`Could not load judges from ${file}: ${reason}`, { cause: error });
     }
-    for (const judge of new Set(Object.values(exports).filter(isJudge))) {
+    for (const judge of new Set(Object.values(exports).filter(looksLikeJudge))) {
       const other = found.get(judge.name);
       if (other && other.judge !== judge)
         throw Error(`Two judges are named ${judge.name}: in ${other.file} and ${file}. Judge names must be unique.`);

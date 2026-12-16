@@ -151,6 +151,12 @@ describe('judge case files', () => {
     await expect(appendJudgeCases(file, [{ ...base, id: 'b', output: 'new' } as JudgeCase])).rejects.toThrow(
       /already has a case with id b/,
     );
+    // A generated ID clashes after someone edits that case's output: the new case gets a suffix.
+    const generated = { ...base, origin: 'generated', reviewed: false } as JudgeCase;
+    const [two] = await appendJudgeCases(file, [{ ...generated, id: 'b', output: 'newer' }]);
+    const [three] = await appendJudgeCases(file, [{ ...generated, id: 'b', output: 'newest' }]);
+    expect([two!.id, three!.id]).toEqual(['b-2', 'b-3']);
+    expect(readJudgeCases(file).map((item) => item.id)).toEqual(['a', 'b', 'b-2', 'b-3']);
   });
 
   it('rewrites changed lines only', async () => {
@@ -230,6 +236,31 @@ const judgeTest = suiteTest({ artifacts: 'never' });
 judgeTest.judge(countedDesk, { cases: caseFile, repeats: 2, calibrationReport: reportFile, evaluatorVersion: 'v1' });
 suiteTest({ evaluation: false }).judge(countedDesk, { cases: caseFile });
 
+// trials and minPassRate from the suite must not apply: one trial per case, decided by minAgreement.
+let alternation = 0;
+const alternating = defineJudge({
+  ...deskOptions,
+  name: 'alternating-desk',
+  evaluator: {
+    budgetAware: true,
+    async evaluate(evidence, criterion) {
+      const verdict = alternation++ % 2 === 0 ? 'pass' : 'fail';
+      return { verdict, criterion: criterion.criterion, explanation: 'Alternates.', evidence: [{ eventId: evidence.events.at(-1)!.id }], evaluator: { provider: 'local', model: 'alternating' } };
+    },
+  },
+});
+const trialsFile = join(dir, 'trials.jsonl');
+writeFileSync(
+  trialsFile,
+  JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
+);
+const trialsReport = join(dir, 'calibration', 'trials.json');
+suiteTest({ artifacts: 'never', trials: 4, minPassRate: 0.25 }).judge(alternating, {
+  cases: trialsFile,
+  calibrationReport: trialsReport,
+  evaluatorVersion: 'v',
+});
+
 // The report is written after the cases, outside their scope, and must still use the suite's redaction.
 const redactedFile = join(dir, 'redacted.jsonl');
 writeFileSync(
@@ -254,6 +285,8 @@ afterAll(() => {
     ['inline', 'pass', ['pass', 'pass']],
   ]);
   expect(report.rows[0]!.critical).toBe(true);
+  expect(alternation).toBe(1);
+  expect(parseCalibrationReport(readFileSync(trialsReport, 'utf8')).rows[0]!.results).toEqual(['pass']);
   const redacted = readFileSync(redactedReport, 'utf8');
   expect(redacted).not.toContain('30-day');
   expect(parseCalibrationReport(redacted).rows).toHaveLength(1);
@@ -434,6 +467,20 @@ describe('a judge the run budget blocks', () => {
     expect(error).toMatchObject({ name: 'InconclusiveError' });
     expect((error as Error).message).toContain("Judge unbudgeted-desk wasn't called for 2 of 2 repeats of case unsure-case");
     expect(target.findings.map((finding) => finding.verdict)).toEqual(['inconclusive', 'inconclusive']);
-    expect(isBudgetBlockedFinding(target.findings[0]!.evaluation!)).toBe(true);
+    expect(target.findings[0]!.evaluation?.evaluator).toEqual({ provider: 'circuit', model: 'budget' });
+  });
+  it('tells evaluate()’s own placeholder from a look-alike', async () => {
+    const runBudget = { endpoint: { path: 'unused', token: 'unused' }, generation: 'g' } as never;
+    const record = syntheticRecord({ input: 'q', output: 'a' });
+    const blocked = await evaluate(record, 'Answers', { ...windowChecker(), budgetAware: false }, undefined, runBudget);
+    expect(isBudgetBlockedFinding(blocked)).toBe(true);
+    expect(isBudgetBlockedFinding({ ...blocked })).toBe(false);
+    const impostor: Evaluator = {
+      budgetAware: true,
+      async evaluate(_evidence, criterion) {
+        return { verdict: 'inconclusive', criterion: criterion.criterion, explanation: 'x', evidence: [], evaluator: { provider: 'circuit', model: 'budget' } };
+      },
+    };
+    expect(isBudgetBlockedFinding(await evaluate(record, 'Answers', impostor))).toBe(false);
   });
 });

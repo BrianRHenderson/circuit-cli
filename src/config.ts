@@ -30,6 +30,13 @@ const generator = z.strictObject({
   provider: providerSchema,
   model: z.string().trim().min(1),
   baseURL: z.url().optional(),
+  /** Milliseconds per generator call. Default 120000, since one reply holds every variant. */
+  timeout: z.int().positive().optional(),
+  /**
+   * The name of the environment variable that holds the key, such as `GATEWAY_KEY`. Needed for a
+   * `baseURL` server that wants a key, since the provider's own key never goes to a custom server.
+   */
+  apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).optional(),
 });
 export type GeneratorConfig = z.infer<typeof generator>;
 const schema = z.strictObject({

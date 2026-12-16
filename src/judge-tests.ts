@@ -1,22 +1,27 @@
 // test.judge: checks a judge against saved outputs whose correct verdict a person confirmed.
 // Each reviewed case becomes a Circuit test, so judge tests share retries, budgets, redaction and
-// reports with every other test. Unreviewed cases show as skipped.
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+// reports with every other test. Unreviewed cases show as skipped. The rules for one case live in
+// judge-case-run.ts and the calibration report in judge-calibration.ts; this module registers.
+import { resolve } from 'node:path';
 import { afterAll, describe, test as vitest } from 'vitest';
-import { calibrationReportFromRows, serializeCalibrationReport, type CalibrationResultRow } from './calibration.js';
-import { evaluate, isBudgetBlockedFinding, type EvaluationFinding } from './evaluation.js';
+import type { EvaluationFinding } from './evaluation.js';
+import { CalibrationCollector } from './judge-calibration.js';
+import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
-import { appealEffects, evaluatorForMode, requirementForMode, type AnyJudge, type AppealMode } from './judge-modes.js';
+import { evaluatorForMode, requirementForMode, type AppealMode } from './judge-modes.js';
+import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 import { assertionScope, InconclusiveError, type Finding } from './matchers.js';
 import { redactRecord, type Redaction } from './redaction.js';
-import { fingerprint, snapshot } from './records.js';
+import { snapshot } from './records.js';
 import type { TrialEnvironment } from './trials.js';
 
 export interface JudgeTestOptions {
   /** The case file. Default `judges/<name>/cases.jsonl` under the working directory. */
   cases?: string;
-  /** Times each case is judged, to catch verdicts that change between runs. Default 1. */
+  /**
+   * Times each case is judged, to catch verdicts that change between runs. Default 1. Judge tests
+   * always run one trial, so `trials` and `minPassRate` don't apply; this is the knob.
+   */
   repeats?: number;
   /**
    * Share of repeats that must give the expected verdict, from 0 to 1. Default 1. A critical case
@@ -36,10 +41,10 @@ export interface JudgeTestOptions {
 
 /** The parts of a Circuit test that judge tests need. index.ts supplies them. */
 export interface JudgeTestHost {
-  /** Registers one Circuit test. */
+  /** Registers one Circuit test that runs a single trial, whatever the config says. */
   test(
     name: string,
-    options: { caseId: string; fixture: unknown; timeout?: number },
+    options: { caseId: string; fixture: unknown },
     callback: (context: TrialEnvironment) => Promise<void>,
   ): void;
   /** False when the run or suite sets `evaluation: false`; then every case is skipped. */
@@ -50,31 +55,17 @@ class JudgeDisagreement extends Error {
   override name = 'AssertionError';
 }
 
-/** Whether a case's verdicts meet its expectation. Pure, so the rule is easy to test. */
-export function judgeAgreement(
-  verdicts: readonly EvaluationFinding['verdict'][],
-  expected: EvaluationFinding['verdict'],
-  critical: boolean,
-  minAgreement: number,
-) {
-  const agreement = verdicts.filter((verdict) => verdict === expected).length / verdicts.length;
-  const criticalFalsePass = critical && expected === 'fail' && verdicts.includes('pass');
-  return { agreement, criticalFalsePass, pass: agreement >= minAgreement && !criticalFalsePass };
-}
-
 function checkOptions(options: JudgeTestOptions) {
   const repeats = options.repeats ?? 1;
   const minAgreement = options.minAgreement ?? 1;
   if (!Number.isSafeInteger(repeats) || repeats < 1) throw Error('repeats must be a positive whole number.');
   if (!(minAgreement >= 0 && minAgreement <= 1)) throw Error('minAgreement must be from 0 to 1.');
-  return { repeats, minAgreement };
+  return { repeats, minAgreement, mode: options.appeal ?? 'pipeline' };
 }
 
 export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options: JudgeTestOptions = {}) {
-  if (typeof judge?.evaluate !== 'function' || typeof judge.name !== 'string' || !judge.rubric)
-    throw Error('test.judge needs a judge from defineJudge.');
-  const { repeats, minAgreement } = checkOptions(options);
-  const mode = options.appeal ?? 'pipeline';
+  if (!looksLikeJudge(judge)) throw Error('test.judge needs a judge from defineJudge.');
+  const { repeats, minAgreement, mode } = checkOptions(options);
   const evaluator = evaluatorForMode(judge, mode);
   const caseFile = resolve(options.cases ?? defaultCaseFile(judge.name));
   const cases = readJudgeCases(caseFile);
@@ -82,9 +73,9 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
     throw Error(
       `Judge ${judge.name} has no cases in ${caseFile}. Add some, or run circuit generate --judge ${judge.name}.`,
     );
-  const rows = new Map<string, CalibrationResultRow>();
-  // afterAll runs outside the test's assertion scope, so the policy is kept from the cases.
-  let reportRedaction: Redaction | undefined;
+  const calibration = options.calibrationReport
+    ? new CalibrationCollector(judge, mode, options.calibrationReport, options.evaluatorVersion)
+    : undefined;
   const group = mode === 'pipeline' ? `judge ${judge.name}` : `judge ${judge.name} (appeal: ${mode})`;
   describe(group, () => {
     for (const item of cases) {
@@ -96,90 +87,41 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         const requirement = requirementForMode(caseRequirement(judge, item), mode);
         const record = await caseRecord(item, caseFile);
         const scope = assertionScope.getStore();
-        reportRedaction = scope?.redaction;
-        const outcomes = await Promise.all(
-          Array.from({ length: repeats }, () =>
-            evaluate(record, requirement, evaluator, scope?.redaction, {
-              task: item.task,
-              budget: scope?.runBudget,
-              appeals: scope?.appeals,
-            }).then(
-              (finding) => ({ finding }),
-              (error: unknown) => ({ error }),
-            ),
-          ),
-        );
-        // A budget-blocked repeat never reached the judge, so its placeholder verdict isn't counted.
-        const blocked = outcomes.flatMap((outcome) =>
-          'finding' in outcome && isBudgetBlockedFinding(outcome.finding) ? [outcome.finding] : [],
-        );
-        const findings = outcomes.flatMap((outcome) =>
-          'finding' in outcome && !isBudgetBlockedFinding(outcome.finding) ? [outcome.finding] : [],
-        );
-        rows.set(item.id, {
-          caseId: item.id,
-          criterion: requirement.criterion,
-          requirementHash: fingerprint(requirement),
-          recordingHash: fingerprint(record),
-          expected: item.expected,
-          critical: !!requirement.critical,
-          results: outcomes.map((outcome) =>
-            'finding' in outcome && !isBudgetBlockedFinding(outcome.finding) ? outcome.finding.verdict : 'error',
-          ),
-          evaluatorMetadata: findings.map((finding) => finding.evaluator),
+        const run = await judgeCase(record, requirement, evaluator, repeats, {
+          task: item.task,
+          budget: scope?.runBudget,
+          appeals: scope?.appeals,
+          redaction: scope?.redaction,
         });
-        for (const finding of findings) publish(env, scope?.redaction, item, finding);
-        for (const finding of blocked) publish(env, scope?.redaction, item, finding, 'inconclusive');
-        const failure = outcomes.find((outcome) => 'error' in outcome);
-        if (failure && 'error' in failure) throw failure.error;
-        if (blocked.length)
-          throw new InconclusiveError(
-            `Judge ${judge.name} wasn't called for ${blocked.length} of ${repeats} repeats of case ${item.id}: ${blocked[0]!.explanation}`,
-          );
-        const verdicts = findings.map((finding) => finding.verdict);
-        const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
-        if (result.pass) return;
-        const effects = appealEffects(findings, item.expected);
+        calibration?.add(item, requirement, record, run, scope?.redaction);
+        for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
+        for (const finding of run.blocked) publish(env, scope?.redaction, item, finding, 'inconclusive');
+        if (run.errors.length) throw run.errors[0];
+        if (run.blocked.length) throw new InconclusiveError(blockedMessage(judge.name, item.id, run));
+        const critical = !!requirement.critical;
+        const verdicts = run.findings.map((finding) => finding.verdict);
+        if (judgeAgreement(verdicts, item.expected, critical, minAgreement).pass) return;
         throw new JudgeDisagreement(
-          `Judge ${judge.name}${mode === 'pipeline' ? '' : ` (appeal: ${mode})`} gave ${verdicts.join(', ')} for case ${item.id}; expected ${item.expected}.` +
-            (result.criticalFalsePass
-              ? ' This critical case got a false pass.'
-              : ` Agreement ${round(result.agreement)}, needs ${minAgreement}.`) +
-            (effects.fixed || effects.broke
-              ? ` Appeals fixed ${effects.fixed} and broke ${effects.broke} of these verdicts.`
-              : ''),
+          disagreementMessage({
+            judge: judge.name,
+            mode,
+            caseId: item.id,
+            expected: item.expected,
+            findings: run.findings,
+            minAgreement,
+            critical,
+          }),
         );
       });
     }
-    if (options.calibrationReport) {
-      const target = resolve(options.calibrationReport);
-      afterAll(async () => {
-        if (!rows.size) return;
-        const ordered = cases.flatMap((item) => (rows.has(item.id) ? [rows.get(item.id)!] : []));
-        const version = options.evaluatorVersion ?? defaultVersion(judge, ordered, mode);
-        const report = calibrationReportFromRows(ordered, version, reportRedaction);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, serializeCalibrationReport(report), 'utf8');
-      });
-    }
+    if (calibration) afterAll(() => calibration.write(cases));
   });
-}
-
-function round(value: number) {
-  return Math.round(value * 100) / 100;
-}
-
-function defaultVersion(judge: AnyJudge, rows: readonly CalibrationResultRow[], mode: AppealMode) {
-  const models = [...new Set(rows.flatMap((row) => row.evaluatorMetadata.map((m) => `${m.provider}/${m.model}`)))];
-  const hash = fingerprint({ instructions: judge.instructions ?? null, rubric: judge.rubric, models });
-  const label = mode === 'pipeline' ? judge.name : `${judge.name} appeal:${mode}`;
-  return `${label} ${models.join(', ') || 'unknown'} ${hash.slice(0, 12)}`;
 }
 
 /** Adds one verdict to the test's findings, the way a matcher would, so reports count its cost. */
 function publish(
   env: TrialEnvironment,
-  redaction: Parameters<typeof redactRecord>[1],
+  redaction: Redaction | undefined,
   item: JudgeCase,
   finding: EvaluationFinding,
   verdict: Finding['verdict'] = finding.verdict === item.expected ? 'pass' : 'fail',

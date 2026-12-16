@@ -73,6 +73,8 @@ test.judge(judge, options?)
 | `calibrationReport` | | Write a [calibration report](/guide/evaluation#comparing-evaluator-versions) to this path after the cases run |
 | `evaluatorVersion` | The judge's name, models and a hash of its prompt | The version recorded in the calibration report |
 
+Each case runs once, whatever `trials` and `minPassRate` are set to in the config, the suite or on the command line. `repeats` is how you judge a case more than once, and `minAgreement` decides it.
+
 A case passes when at least `minAgreement` of its repeats give the expected verdict. A **critical** case (`critical: true` on its criterion) also fails if any repeat passes output it should fail, whatever `minAgreement` is. A judge error, such as a provider outage, makes the test an error, and Circuit [retries](/guide/trials#retries) it when `retries` is set. When the [run budget](/guide/budgets#run-budgets) stops a judge call, the case is inconclusive: the placeholder verdict never counts as agreement, and the calibration report records that repeat as an error.
 
 Judge tests are Circuit tests. Each verdict is a finding with matcher `judge` in the JSON report, evaluator cost counts against [run budgets](/guide/budgets#run-budgets), and records are [redacted](/guide/redaction). With `evaluation: false`, every case is skipped and no judge is called. `test.skip.judge` and `test.only.judge` work too.
@@ -155,17 +157,31 @@ Set one in circuit.config.ts at your project root:
 or pass --generator <provider>:<model> for this run.
 ```
 
-Providers take the same names and aliases as [`createEvaluator`](/guide/judges#choosing-a-provider-by-name): `claude` for `anthropic`, `chatgpt` or `chat-gpt` for `openai`. The flag ignores case, and the model may contain colons, such as `ollama:qwen3.5:9b`. API keys come from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, which you can load with `--env-file`. A `baseURL` in the config points at a gateway or local server, which never gets your provider key.
+Providers take the same names and aliases as [`createEvaluator`](/guide/judges#choosing-a-provider-by-name): `claude` for `anthropic`, `chatgpt` or `chat-gpt` for `openai`. The flag ignores case, and the model may contain colons, such as `ollama:qwen3.5:9b`. API keys come from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, which you can load with `--env-file`. A `baseURL` in the config points at a gateway or local server, which never gets your provider key. If that server wants a key, name the environment variable that holds it with `apiKeyEnv`:
+
+```ts
+export default defineConfig({
+  generator: {
+    provider: 'openai',
+    model: '<model id>',
+    baseURL: 'https://gateway.example.com/v1',
+    apiKeyEnv: 'GATEWAY_KEY',
+    timeout: 300000,
+  },
+});
+```
+
+`timeout` is milliseconds per call and defaults to 120 seconds, since one reply holds every variant. `--generator` replaces the provider and model, and with them `baseURL` and `apiKeyEnv`. `timeout` still applies.
 
 ### What it does
 
 1. Finds the judge by name (see [How the CLI finds judges](/guide/judges#how-the-cli-finds-judges)) and reads its instructions and rubric, so the generator knows what good and bad mean for this agent.
 2. Reads seeds from `--from`: a saved record, a directory of them, or a case file. Without `--from`, it uses the reviewed cases already in the judge's case file. Failed runs are left out, and every seed goes through the project's [redaction](/guide/redaction) policy before the model sees it.
-3. Prints how many model calls it will make, one per seed and criterion, and stops if that is more than `--max-calls`. `--max-calls 0` prints the plan without calling anything.
-4. Asks for `--variants` new outputs per call, mixing ones that meet the criterion with ones that don't, each with the verdict it should get and a one-line note of what changed. Only the output changes; the input and tool calls stay the seed's.
-5. Appends them with `reviewed: false`, `origin: "generated"`, the generator model and a hash of the prompt. A case whose content is already in the file is skipped, and existing lines are never changed.
+3. Prints how many model calls it will make, one per seed and criterion, and stops with an error if that is more than `--max-calls`. `--max-calls 0` is a dry run: it prints the plan, calls nothing and exits `0`.
+4. Asks for `--variants` new outputs per call, mixing ones that meet the criterion with ones that don't, each with the verdict it should get and a one-line note of what changed. Only the output changes; the task, input and tool calls stay the seed's. It warns when a batch has the wrong number of variants, or when they are all pass or all fail, since such a batch can't tell a good judge from a bad one.
+5. Appends each call's cases as soon as they arrive, with `reviewed: false`, `origin: "generated"`, the generator model and a hash of the prompt. A case whose content is already in the file is skipped, and existing lines are never changed.
 
-If a call fails partway, the cases made so far are still saved.
+Because each call is saved before the next starts, a failed call, a crash or Ctrl+C keeps every case already paid for. Generated IDs come from the content, so if you edit a generated case and a later run produces the original again, the new case gets a suffix such as `gen-1a2b3c4d5e6f-2`.
 
 | Flag | Description |
 | --- | --- |
@@ -175,7 +191,7 @@ If a call fails partway, the cases made so far are still saved.
 | `--criterion <key>` | Only this rubric entry. Repeatable. |
 | `--out <path>` | Case file. Default `judges/<name>/cases.jsonl`. |
 | `--generator <provider>:<model>` | Overrides the config for this run |
-| `--max-calls <n>` | Refuse to start above this many generator calls |
+| `--max-calls <n>` | Refuse to start above this many generator calls. `0` is a dry run. |
 
 ::: warning Data and cost
 A hosted generator receives the redacted seeds and the judge's instructions, and each call costs money. Check the planned call count before you raise `--variants` or add seeds.
@@ -199,7 +215,7 @@ It shows each unreviewed case with its criterion, input, tool calls, output, wha
 | `d` | Delete the case |
 | `q` | Stop, and save the answers given so far |
 
-The file is saved when the session ends. Lines you didn't touch keep their exact text. Use `--cases <path>` for a case file outside `judges/<name>/`.
+The file is saved when the session ends. Lines you didn't touch keep their exact text. Use `--cases <path>` for a case file outside `judges/<name>/`. Answers can also be piped on stdin, one per line; the end of input counts as `q`. `circuit review --help` lists the keys.
 
 ## Guidance
 

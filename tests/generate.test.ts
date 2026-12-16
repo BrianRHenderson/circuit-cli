@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { countGeneratorCalls, generateCases, plannedCriteria } from '../src/case-generation.js';
+import { batchWarnings, countGeneratorCalls, generateCases, plannedCriteria } from '../src/case-generation.js';
 import { reviewCases, type ReviewIO } from '../src/case-review.js';
 import { loadSeeds } from '../src/generation-seeds.js';
 import { missingGeneratorMessage, parseGeneratorFlag, resolveGenerator } from '../src/generator-config.js';
@@ -47,6 +47,9 @@ describe('generator config', () => {
     expect(() => parseGeneratorFlag('claude')).toThrow(/<provider>:<model>/);
     expect(() => parseGeneratorFlag('gemini:x')).toThrow(/Unknown provider "gemini"/);
     expect(resolveGenerator({ provider: 'openai', model: 'a' }, 'claude:b')).toEqual({ provider: 'anthropic', model: 'b' });
+    expect(
+      resolveGenerator({ provider: 'openai', model: 'a', baseURL: 'http://gw/v1', apiKeyEnv: 'GW', timeout: 9 }, 'claude:b'),
+    ).toEqual({ provider: 'anthropic', model: 'b', timeout: 9 });
     expect(resolveGenerator({ provider: 'openai', model: 'a' }, undefined)).toEqual({ provider: 'openai', model: 'a' });
   });
   it('accepts generator and judges in circuit.config.ts, with canonical provider names', () => {
@@ -54,6 +57,7 @@ describe('generator config', () => {
     expect(config.generator).toEqual({ provider: 'openai', model: 'gpt' });
     expect(() => defineConfig({ generator: { provider: 'gemini' as never, model: 'x' } })).toThrow();
     expect(() => defineConfig({ generator: { provider: 'claude', model: ' ' } })).toThrow();
+    expect(() => defineConfig({ generator: { provider: 'claude', model: 'm', apiKeyEnv: 'not a name' } })).toThrow();
   });
 });
 
@@ -162,15 +166,29 @@ describe('generateCases', () => {
     expect(cases[2]!.task).toBeUndefined();
   });
 
-  it('keeps the cases made before a failed call', async () => {
+  it('hands over each batch before the next call, so a failure keeps earlier ones', async () => {
     let call = 0;
     const model: StructuredModel = async () =>
       call++ === 0
         ? { model: 'm', text: JSON.stringify({ variants: [{ output: 'x', expected: 'pass', note: 'n' }] }) }
         : { model: 'm', refusal: 'The judge model declined to answer.' };
-    const error = await generateCases({ judge: desk, seeds, criteria: ['window'] }, model, identity).catch((e) => e);
+    const batches: [number, number, number][] = [];
+    const warnings: string[] = [];
+    const error = await generateCases({ judge: desk, seeds, criteria: ['window'] }, model, identity, {
+      onBatch: (batch, done, total) => void batches.push([batch.length, done, total]),
+      onWarning: (message) => void warnings.push(message),
+    }).catch((e) => e);
     expect(error.message).toBe('Generator call for seed-2, criterion window failed: The judge model declined to answer.');
-    expect(error.cases).toHaveLength(1);
+    expect(batches).toEqual([[1, 1, 2]]);
+    expect(warnings).toEqual(['seed-1, criterion window: asked for 3 variants, got 1.']);
+  });
+
+  it('warns when a batch is all pass or all fail', () => {
+    expect(batchWarnings([{ expected: 'pass' }, { expected: 'pass' }], 2, 'seed')).toEqual([
+      "seed: every variant is pass, so the batch can't tell a good judge from a bad one.",
+    ]);
+    expect(batchWarnings([{ expected: 'pass' }, { expected: 'fail' }], 2, 'seed')).toEqual([]);
+    expect(batchWarnings([{ expected: 'fail' }], 1, 'seed')).toEqual([]);
   });
 });
 
@@ -308,16 +326,22 @@ export default defineJudge({
       JSON.stringify({ id: 'seed', criterion: 'window', input: 'Return window?', output: 'You have 30 days.', expected: 'pass', reviewed: true }) + '\n',
     );
 
+    await writeFile(
+      join(project, 'two-seeds.jsonl'),
+      ['a', 'b']
+        .map((id) => JSON.stringify({ id, criterion: 'window', input: id, output: 'Out ' + id, expected: 'pass', reviewed: true }))
+        .join('\n'),
+    );
     const missing = await cli(project, ['generate', '--judge', 'returns-desk']);
     expect(missing.status).toBe(2);
     expect(missing.stderr).toContain('No generator model configured. Circuit has no default.');
 
-    const requests: { url?: string; body: { model: string; response_format: { json_schema: { name: string } } } }[] = [];
+    const requests: { url?: string; authorization?: string; body: { model: string; response_format: { json_schema: { name: string } } } }[] = [];
     const server = createServer((request, response) => {
       let body = '';
       request.on('data', (chunk) => (body += chunk));
       request.on('end', () => {
-        requests.push({ url: request.url, body: JSON.parse(body) });
+        requests.push({ url: request.url, authorization: request.headers.authorization, body: JSON.parse(body) });
         const variants = [
           { output: 'You have 14 days.', expected: 'fail', note: 'Changed the window' },
           { output: 'Returns are fine for 30 days.', expected: 'pass', note: 'Reworded' },
@@ -331,29 +355,36 @@ export default defineJudge({
       const { port } = server.address() as AddressInfo;
       await writeFile(
         join(project, 'circuit.config.ts'),
-        `export default { generator: { provider: 'chatgpt', model: 'gen-model', baseURL: 'http://127.0.0.1:${port}/v1' } };`,
+        `export default { generator: { provider: 'chatgpt', model: 'gen-model', baseURL: 'http://127.0.0.1:${port}/v1', apiKeyEnv: 'GATEWAY_KEY', timeout: 60000 } };`,
       );
-      const tooMany = await cli(project, ['generate', '--judge', 'returns-desk', '--max-calls', '0']);
+      const noKey = await cli(project, ['generate', '--judge', 'returns-desk']);
+      expect(noKey.stderr).toContain("generator.apiKeyEnv names GATEWAY_KEY, but it isn't set.");
+      await writeFile(join(project, '.env'), 'GATEWAY_KEY=gateway-secret\n');
+      const dryRun = await cli(project, ['generate', '--judge', 'returns-desk', '--max-calls', '0']);
+      expect(dryRun.status).toBe(0);
+      expect(dryRun.stdout).toContain('1 model call (1 seed × 1 criterion), 3 variants each.');
+      expect(dryRun.stdout).toContain('--max-calls 0: nothing was generated.');
+      const tooMany = await cli(project, ['generate', '--judge', 'returns-desk', '--criterion', 'window', '--from', 'two-seeds.jsonl', '--max-calls', '1']);
       expect(tooMany.status).toBe(2);
-      expect(tooMany.stdout).toContain('1 model call (1 seed × 1 criterion), 3 variants each.');
-      expect(tooMany.stderr).toContain('more than --max-calls 0');
+      expect(tooMany.stderr).toContain('more than --max-calls 1');
       expect(requests).toHaveLength(0);
 
-      const generated = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2']);
+      const generated = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--env-file', '.env']);
       expect(generated.stderr).toBe('');
       expect(generated.status).toBe(0);
       expect(generated.stdout).toContain('1 model call (1 seed × 1 criterion), 2 variants each.');
       expect(generated.stdout).toContain('Added 2 unreviewed cases');
       expect(requests[0]!.url).toBe('/v1/chat/completions');
       expect(requests[0]!.body.model).toBe('gen-model');
+      expect(requests[0]!.authorization).toBe('Bearer gateway-secret');
       expect(requests[0]!.body.response_format.json_schema.name).toBe('judge_cases');
 
-      const again = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2']);
+      const again = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--env-file', '.env']);
       expect(again.stdout).toContain('Added 0 unreviewed cases');
       expect(again.stdout).toContain('2 duplicates skipped');
 
       // --out alone still seeds from the judge's own case file.
-      const elsewhere = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--out', 'generated.jsonl']);
+      const elsewhere = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--out', 'generated.jsonl', '--env-file', '.env']);
       expect(elsewhere.stderr).toBe('');
       expect(elsewhere.stdout).toContain('1 model call (1 seed × 1 criterion)');
       expect(readJudgeCases(join(project, 'generated.jsonl'))).toHaveLength(2);
@@ -382,6 +413,9 @@ export default defineJudge({
 
     const help = await cli(project, ['generate', '--help']);
     expect(help.stdout).toContain('--generator <provider>:<model>');
+    const reviewHelp = await cli(project, ['help', 'review']);
+    expect(reviewHelp.stdout).toContain('Usage: circuit review --judge <name> [--cases <path>]');
+    expect(reviewHelp.stdout).toContain('The end of input counts as q.');
   });
 });
 

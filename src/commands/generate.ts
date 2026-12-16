@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { generateCases, countGeneratorCalls, plannedCriteria } from '../case-generation.js';
-import type { Config } from '../config.js';
+import type { Config, GeneratorConfig } from '../config.js';
 import { loadSeeds } from '../generation-seeds.js';
 import { appendJudgeCases, defaultCaseFile, type JudgeCase } from '../judge-cases.js';
 import { findJudge } from '../judge-discovery.js';
@@ -54,26 +54,49 @@ export async function generateCommand(command: GenerateCommand) {
       `(${seeds.length} seed${seeds.length === 1 ? '' : 's'} × ${criteria.length} criteri${criteria.length === 1 ? 'on' : 'a'}), ` +
       `${variants} variant${variants === 1 ? '' : 's'} each.`,
   );
+  if (maxCalls === 0) {
+    print('--max-calls 0: nothing was generated.');
+    return [];
+  }
   if (maxCalls !== undefined && calls > maxCalls)
     throw Error(`That is more than --max-calls ${maxCalls}. Use fewer seeds or criteria, or raise --max-calls.`);
-  const model = createStructuredModel({ provider: generator.provider, model: generator.model, baseURL: generator.baseURL });
-  const save = async (cases: JudgeCase[]) => {
-    const added = await appendJudgeCases(out, cases);
-    const skipped = cases.length - added.length;
+  const model = createStructuredModel({
+    provider: generator.provider,
+    model: generator.model,
+    baseURL: generator.baseURL,
+    apiKey: generatorKey(generator),
+    // One reply holds every variant, so give it longer than a judge's verdict.
+    timeout: generator.timeout ?? 120000,
+  });
+  // Each call's cases are saved as they arrive, so an interrupted run keeps what it paid for.
+  const added: JudgeCase[] = [];
+  let skipped = 0;
+  const report = () =>
     print(
       `Added ${added.length} unreviewed case${added.length === 1 ? '' : 's'} to ${out}` +
         (skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : '') +
         `. Review them with: circuit review --judge ${judge.name}`,
     );
-    return added;
-  };
-  let cases: JudgeCase[];
   try {
-    cases = await generateCases(plan, model, generator, (done, total) => print(`  call ${done}/${total} done`));
-  } catch (error) {
-    const partial = (error as { cases?: JudgeCase[] }).cases;
-    if (partial?.length) await save(partial);
-    throw error;
+    await generateCases(plan, model, generator, {
+      async onBatch(batch, done, total) {
+        const saved = await appendJudgeCases(out, batch);
+        added.push(...saved);
+        skipped += batch.length - saved.length;
+        print(`  call ${done}/${total}: ${saved.length} new`);
+      },
+      onWarning: (message) => print(`  warning: ${message}`),
+    });
+  } finally {
+    report();
   }
-  return save(cases);
+  return added;
+}
+
+/** The generator's key from the variable `apiKeyEnv` names. Unset falls back to the provider's own. */
+function generatorKey(generator: GeneratorConfig) {
+  if (!generator.apiKeyEnv) return undefined;
+  const key = process.env[generator.apiKeyEnv];
+  if (!key) throw Error(`generator.apiKeyEnv names ${generator.apiKeyEnv}, but it isn't set.`);
+  return key;
 }

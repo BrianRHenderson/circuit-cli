@@ -17,9 +17,14 @@ export function parseGeneratorFlag(value: string): GeneratorConfig {
   return { provider: normalizeProvider(provider), model };
 }
 
-/** The flag wins over the config for this run. With neither, the command stops before any model call. */
+/**
+ * The flag wins over the config for this run. It replaces the provider and model, and with them the
+ * config's `baseURL` and `apiKeyEnv`, which belong to that provider; `timeout` still applies. With
+ * neither, the command stops before any model call.
+ */
 export function resolveGenerator(config: GeneratorConfig | undefined, flag: string | undefined): GeneratorConfig {
-  if (flag !== undefined) return parseGeneratorFlag(flag);
+  if (flag !== undefined)
+    return { ...parseGeneratorFlag(flag), ...(config?.timeout ? { timeout: config.timeout } : {}) };
   if (config) return config;
   throw Error(missingGeneratorMessage);
 }

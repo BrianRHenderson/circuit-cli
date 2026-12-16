@@ -67,7 +67,7 @@ Commands:
   generate --judge <name>    Write unreviewed judge cases with a generator model
   review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
 
-Run circuit test --help for test options, or circuit generate --help.`;
+Run circuit help <command> for a command's options.`;
 const generateUsage = `Usage: circuit generate --judge <name> [options]
 
 Writes good and bad variants of real outputs as unreviewed cases in the judge's case file.
@@ -85,7 +85,21 @@ Options:
   --env-file <path>              Load environment variables (API keys) first
   --circuit-config <path>        Config file (default circuit.config.ts)
 
-Review the new cases with circuit review --judge <name> [--cases <path>].`;
+Review the new cases with circuit review --judge <name>.`;
+const reviewUsage = `Usage: circuit review --judge <name> [--cases <path>]
+
+Shows each unreviewed case in a judge's case file with its proposed verdict, then asks:
+  a  accept the verdict and mark the case reviewed
+  f  flip it between pass and fail, and mark the case reviewed
+  s  skip it for now
+  d  delete the case
+  q  stop and save the answers so far
+
+Options:
+  --judge <name>   Review judges/<name>/cases.jsonl
+  --cases <path>   Review another case file
+
+Answers can be piped on stdin, one per line. The end of input counts as q.`;
 const testUsage = `Usage: circuit test [files] [options]
 
 Circuit options:
@@ -175,7 +189,8 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    console.log(args[0] === 'test' ? testUsage : args[0] === 'generate' || args[0] === 'review' ? generateUsage : usage);
+    const topics: Record<string, string> = { test: testUsage, generate: generateUsage, review: reviewUsage };
+    console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
   if ((command === 'test' || command === 'list') && (args.includes('--help') || args.includes('-h'))) {
@@ -183,7 +198,7 @@ async function main() {
     return;
   }
   if ((command === 'generate' || command === 'review') && (args.includes('--help') || args.includes('-h'))) {
-    console.log(generateUsage);
+    console.log(command === 'generate' ? generateUsage : reviewUsage);
     return;
   }
   loadEnvFile();
@@ -211,7 +226,7 @@ async function main() {
   }
   if (command === 'review') {
     const options = { judge: take('--judge'), cases: take('--cases') };
-    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit generate --help.');
+    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit review --help.');
     await reviewCommand(options);
     return;
   }

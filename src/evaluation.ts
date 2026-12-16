@@ -207,33 +207,38 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
   return { finding: checked(evaluated, requirement, packet, options) };
 }
 
-/** A first verdict the budget blocked is inconclusive. */
-/** Who a budget-blocked finding names as its evaluator. No judge was called. */
-const budgetEvaluator = Object.freeze({ provider: 'circuit', model: 'budget' });
+/** Findings evaluate() made up because the run budget stopped the call. Identity, not a field, marks them. */
+const budgetBlocked = new WeakSet<EvaluationFinding>();
 
-/** True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's. */
+/**
+ * True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's.
+ * Works on the finding evaluate() returned, not on a copy of it.
+ */
 export function isBudgetBlockedFinding(finding: EvaluationFinding) {
-  return finding.evaluator.provider === budgetEvaluator.provider && finding.evaluator.model === budgetEvaluator.model;
+  return budgetBlocked.has(finding);
 }
 
+/** A first verdict the budget blocked is inconclusive. */
 function budgetVerdict(
   error: BudgetBlockedError,
   requirement: Requirement,
   packet: Execution,
   options?: Redaction,
 ): EvaluationFinding {
-  return checked(
+  const finding = checked(
     {
       verdict: 'inconclusive',
       criterion: requirement.criterion,
       explanation: error.message,
       evidence: [],
-      evaluator: { ...budgetEvaluator },
+      evaluator: { provider: 'circuit', model: 'budget' },
     },
     requirement,
     packet,
     options,
   );
+  budgetBlocked.add(finding);
+  return finding;
 }
 
 /** Circuit doesn't take a judge's word for it: citations, criterion and claimed actions are checked. */

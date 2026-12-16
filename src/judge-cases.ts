@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Criterion } from './evaluation.js';
 import { criterionSchema, text, verdictSchema } from './evaluation-schema.js';
 import { loadExecution } from './evidence.js';
-import type { AnyJudge } from './judge-modes.js';
+import type { AnyJudge } from './judge-shape.js';
 import { providerSchema } from './providers/names.js';
 import { fingerprint, type Execution } from './records.js';
 import { syntheticRecord } from './synthetic.js';
@@ -148,8 +148,19 @@ export function caseContentHash(item: JudgeCase) {
 }
 
 /**
+ * A generated case's ID comes from its content, so it can clash with a case a person has since
+ * edited. It gets a suffix (`gen-abc123-2`). Any other clash is a mistake in the caller's IDs.
+ */
+function freeId(item: JudgeCase, ids: ReadonlySet<string>, path: string) {
+  if (item.origin !== 'generated') throw Error(`${path} already has a case with id ${item.id}.`);
+  let n = 2;
+  while (ids.has(`${item.id}-${n}`)) n++;
+  return `${item.id}-${n}`;
+}
+
+/**
  * Adds cases to the end of a file. A case whose content is already in the file is skipped, and
- * existing lines are never touched. Returns the cases that were added.
+ * existing lines are never touched. Returns the cases that were added, with any new IDs.
  */
 export async function appendJudgeCases(path: string, additions: readonly JudgeCase[]) {
   const existing = readJudgeCases(path);
@@ -159,10 +170,10 @@ export async function appendJudgeCases(path: string, additions: readonly JudgeCa
   for (const item of additions.map(parseJudgeCase)) {
     const hash = caseContentHash(item);
     if (seen.has(hash)) continue;
-    if (ids.has(item.id)) throw Error(`${path} already has a case with id ${item.id}.`);
+    const id = ids.has(item.id) ? freeId(item, ids, path) : item.id;
     seen.add(hash);
-    ids.add(item.id);
-    added.push(item);
+    ids.add(id);
+    added.push(id === item.id ? item : { ...item, id });
   }
   if (!added.length) return added;
   await mkdir(dirname(path), { recursive: true });

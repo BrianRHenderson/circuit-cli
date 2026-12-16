@@ -91,11 +91,11 @@ npx circuit generate --judge refund-tone --generator claude:<model id> --max-cal
 | `--criterion <key>` | Only this rubric entry. Repeatable. |
 | `--out <path>` | Case file. Default `judges/<name>/cases.jsonl`. |
 | `--generator <provider>:<model>` | Overrides `generator` for this run. The provider ignores case and accepts aliases. |
-| `--max-calls <n>` | Refuse to start above this many generator calls. `0` prints the plan only. |
+| `--max-calls <n>` | Refuse to start above this many generator calls. `0` prints the plan and exits `0`. |
 
 ### `circuit review --judge <name>`
 
-Shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
+Shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. Answers can be piped on stdin. `circuit review --help` lists the keys. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
 
 ### `circuit init`
 
@@ -103,7 +103,7 @@ Creates a minimal `circuit.config.ts`. It never overwrites an existing file.
 
 ### `circuit help`
 
-Prints a usage summary. `circuit test --help` (or `circuit help test`) lists the test options, and `circuit generate --help` the generate and review options.
+Prints a usage summary. `circuit help <command>`, or `--help` after `test`, `generate` or `review`, lists that command's options.
 
 ## Options
 
