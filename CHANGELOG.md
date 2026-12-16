@@ -13,7 +13,7 @@ AI judges, Claude as a judge, and appeals. ([#15](https://github.com/BrianRHende
 - `createEvaluator({ provider, model })` builds a built-in judge from a provider name, with the key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. The environment key never goes to a custom `baseURL`. `claude` is an alias for `anthropic`, and `chatgpt` and `chat-gpt` are aliases for `openai`. `normalizeProvider(name)` and `providerNames` expose the names.
 - Findings from a judge carry `judge: { name, hash }`. The hash covers the judge's instructions, the criterion, the provider and the model. Baselines treat a changed hash as a changed evaluator.
 - Appeals. `defineJudge({ appeal: { judge, sample } })` sends some verdicts to an appeals judge, which re-checks the same saved output blind. Its verdict is final. By default only inconclusive verdicts are appealed. `sample: { pass, fail, inconclusive }` sets the share of each kind, from 0 to 1, and replaces the default. A criterion's `appealSample` overrides the judge's rates for that criterion. An appeals judge can't have its own appeal. See [Appeals](https://brianrhenderson.github.io/circuit-cli/guide/appeals). ([#16](https://github.com/BrianRHenderson/circuit-cli/pull/16))
-- `runBudget.maxAppeals` caps appeals across the run. When it's reached, or the budget blocks an appeal, the first verdict stands and the finding records `appeal: { status: 'skipped', reason }`.
+- `runBudget.maxAppeals` caps appeals across the run. When it's reached, or the budget blocks an appeal, the first verdict stands and the finding records `appeal: { status: 'skipped', reason }`. An appeal the budget blocks doesn't use up a slot. `maxAppeals` on its own only counts appeals: it doesn't put model calls under budget control.
 - Appealed findings keep the first verdict under `appeal.original`, with `status` `upheld` or `overturned` and the sample `rate`. Test metrics add `evaluator.appeals` with counts and overturn rates per first verdict and per judge, and the terminal report marks overturned verdicts.
 - `AppealError`: when the appeals judge fails, the assertion is an error that keeps the first verdict. Provider outages inside it are still retried.
 
@@ -22,6 +22,8 @@ AI judges, Claude as a judge, and appeals. ([#15](https://github.com/BrianRHende
 - The built-in judges report a provider outage (HTTP 429 or 5xx, a network failure or a timeout) as an `InfrastructureError`, so the trial is retried when `retries` is set. Before, it was a plain error and never retried. Other HTTP errors still aren't retried.
 - `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
 - The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
+
+See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for the trade-off in how baselines treat appealed findings.
 
 ## [0.2.0](https://www.npmjs.com/package/circuit-cli/v/0.2.0) - 2026-12-15
 
