@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitepress';
 
-// The nav shows the package's own version, so a release bumps it in one place.
+// The nav shows the package's own version, so a release never has to bump it here.
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 const repo = 'https://github.com/BrianRHenderson/circuit-cli';

@@ -8,7 +8,7 @@ Follow-up fixes from the 0.3.1 review. No changes to the published API. ([#20](h
 
 - The changelog headings for 0.2.0 and 0.3.0 link to their GitHub releases. Neither version was published to npm, so their npm links were dead.
 - The docs site reads its version from `package.json`, so the navigation can no longer show a stale version. The docs workflow now also runs when `package.json` changes.
-- Repo tests: the CLI test sandbox finds the repo from its own location, not the working directory, so the tests work when Vitest starts outside the repo root. A failed sandbox build removes its temp directory instead of leaving it behind. The `circuit diff` CLI test uses the same sandbox, so no test builds into the repo any more.
+- Repo tests: the tests that run the CLI find the repo from their own location, not the working directory, so they work when Vitest starts outside the repo root. A failed sandbox build removes its temp directory instead of leaving it behind, and its error shows the `tsc` output. The `circuit diff` CLI test uses the same sandbox, so it no longer builds into `.circuit/` in the repo. A new test checks that the version in the execution-records docs example matches `package.json`.
 
 ## [0.3.1](https://www.npmjs.com/package/circuit-cli/v/0.3.1) - 2026-12-16
 

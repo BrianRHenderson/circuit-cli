@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,20 +27,22 @@ export function createCliSandbox(prefix: string): CliSandbox {
     copyFileSync(join(repo, 'package.json'), join(dir, 'package.json'));
     // A junction needs no extra rights on Windows. Other platforms ignore the type.
     symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
-    execFileSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')], { cwd: repo });
+    const build = spawnSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')], { cwd: repo, encoding: 'utf8' });
+    // tsc prints its errors to stdout, so keep both streams in the message.
+    if (build.status !== 0) throw new Error(`Sandbox build failed:\n${build.stdout}${build.stderr}`);
   } catch (error) {
     // The caller never gets a sandbox to remove, so a failed build cleans up after itself.
-    remove(dir);
+    removeSandboxDir(dir);
     throw error;
   }
   return {
     dir,
     cli: join(dir, 'dist', 'cli.js'),
-    remove: () => remove(dir),
+    remove: () => removeSandboxDir(dir),
   };
 }
 
 // Removing the directory removes the link, never the repo's node_modules behind it.
-function remove(dir: string): void {
+function removeSandboxDir(dir: string): void {
   rmSync(dir, { recursive: true, force: true });
 }
