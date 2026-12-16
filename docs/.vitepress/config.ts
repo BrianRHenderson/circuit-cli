@@ -27,7 +27,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/quickstart', activeMatch: '/guide/' },
       { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
       {
-        text: '0.3.0',
+        text: '0.3.1',
         items: [
           { text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md` },
           { text: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },

@@ -1,26 +1,20 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
+let sandbox: CliSandbox | undefined;
 let dir: string, cli: string, fixture: string, store: string, always: string, notes: string;
 let report: { cases: { name: string; verdict: string }[] };
 
 beforeAll(() => {
-  dir = mkdtempSync(join(process.cwd(), '.artifacts-test-'));
-  writeFileSync(join(dir, 'package.json'), readFileSync('package.json'));
-  cli = join(dir, 'dist', 'cli.js');
+  sandbox = createCliSandbox('circuit-artifacts-');
+  ({ dir, cli } = sandbox);
   fixture = join(dir, 'scenario.test.js');
   store = join(dir, 'store');
   always = join(dir, 'always');
   notes = join(dir, 'notes');
-  execFileSync(process.execPath, [
-    join(process.cwd(), 'node_modules/typescript/bin/tsc'),
-    '-p',
-    'tsconfig.json',
-    '--outDir',
-    join(dir, 'dist'),
-  ]);
   writeFileSync(
     fixture,
     `
@@ -54,16 +48,14 @@ beforeAll(() => {
   );
   const result = spawnSync(
     process.execPath,
-    [cli, 'test', relative(process.cwd(), fixture), '--reporter', 'json'],
-    { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } },
+    [cli, 'test', 'scenario.test.js', '--reporter', 'json'],
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } },
   );
   if (!result.stdout.trim()) throw Error(`CLI returned no JSON: ${result.stderr} (status ${result.status})`);
   report = JSON.parse(result.stdout);
   if (!report.cases.length) throw Error("No cases: " + result.stdout.slice(0, 800) + result.stderr.slice(0, 800));
 }, 60000);
-afterAll(() => {
-  if (dir) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(() => sandbox?.remove());
 
 const inputs = (folder: string) =>
   readdirSync(folder)

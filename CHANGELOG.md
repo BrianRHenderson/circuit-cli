@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://www.npmjs.com/package/circuit-cli/v/0.3.1) - 2026-12-16
+
+Fixes a test-suite leak. 0.3.0 was never published to npm, so this is the first release with the 0.3.0 changes. ([#19](https://github.com/BrianRHenderson/circuit-cli/pull/19))
+
+### Fixed
+
+- The repo's own `pnpm test` no longer picks up intentionally failing rerun fixtures. The CLI tests that run generated test files now build them in a temp directory outside the repo, not inside it, so an interrupted or parallel run can't leave a fixture where Vitest collects it.
+
 ## [0.3.0](https://www.npmjs.com/package/circuit-cli/v/0.3.0) - 2026-12-16
 
 AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15), [#16](https://github.com/BrianRHenderson/circuit-cli/pull/16), [#17](https://github.com/BrianRHenderson/circuit-cli/pull/17), [#18](https://github.com/BrianRHenderson/circuit-cli/pull/18))
