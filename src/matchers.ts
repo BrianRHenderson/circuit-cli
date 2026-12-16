@@ -43,6 +43,8 @@ export interface AssertionScope {
   task?: string;
   evaluationEnabled?: boolean;
   runBudget?: import('./controllers.js').Environment['runBudget'];
+  /** The run's `maxAppeals` counter, when the CLI coordinates the run. */
+  appeals?: import('./evaluation.js').EvaluationScope['appeals'];
 }
 export const assertionScope = new AsyncLocalStorage<AssertionScope>();
 const bySubject = new WeakMap<object, Finding[]>();
@@ -295,6 +297,7 @@ const builtins = {
     const result = await evaluate(value, criterion, selected, scope?.redaction, {
       task: scope?.task,
       budget: scope?.runBudget,
+      appeals: scope?.appeals,
     });
     return {
       pass: result.verdict === 'inconclusive' ? null : result.verdict === 'pass',

@@ -163,7 +163,8 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `redact(value, redaction?)` | Redact any JSON value |
 | `evaluate(record, criterion, evaluator, redaction?, { task }?)` | Run one [evaluation](/guide/evaluation). `task` is the [task under test](/guide/judges#the-task-under-test). |
 | `evaluateRequirements(record, criteria, evaluator, redaction?, { task }?)` | Run several |
-| `defineJudge({ name, evaluator, instructions?, rubric? })` | Define an [AI judge](/guide/judges) for one agent |
+| `defineJudge({ name, evaluator, instructions?, rubric?, appeal? })` | Define an [AI judge](/guide/judges) for one agent, optionally with an [appeals judge](/guide/appeals) |
+| `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
 | `openAIEvaluator({ apiKey, model, baseURL?, provider?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
 | `ollamaEvaluator({ model, baseURL? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
@@ -176,7 +177,7 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `parseCalibrationReport(json)` | Parse and validate a saved report |
 | `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `JudgeOptions`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `CalibrationReport`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `CalibrationReport`, `Redaction`.
 
 An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets).
 

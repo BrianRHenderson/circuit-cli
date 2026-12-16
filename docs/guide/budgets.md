@@ -72,6 +72,7 @@ The CLI starts a coordinator that every worker asks before each controlled model
 | `agent` | `{ modelCalls?, cost? }` ceiling for agent calls |
 | `evaluator` | `{ modelCalls?, cost? }` ceiling for evaluator calls |
 | `enforcement` | `'hard'` (default) or `'soft'`. Applies to cost limits. |
+| `maxAppeals` | The most [appeals](/guide/appeals#cost-limits) in the run. Once reached, first verdicts stand. |
 
 The `agent` and `evaluator` limits are **ceilings, not reserved shares**: in the example, agent calls can use up to 80, but if they use 80, only 20 remain for evaluators.
 
@@ -104,17 +105,17 @@ A reported cost is treated as confirmed unless it's marked `source: 'estimate'`.
 
 ### Evaluators
 
-A blocked evaluation is **inconclusive**. Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're blocked. See [Custom evaluators](/guide/evaluation#budgets).
+A blocked evaluation is **inconclusive**. A blocked [appeal](/guide/appeals#cost-limits) is skipped instead, and the first verdict stands. Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're blocked. See [Custom evaluators](/guide/evaluation#budgets).
 
 ### Reports
 
-Terminal and JSON reports include spending in exact billionth units, pending reservations and every blocked operation.
+Terminal and JSON reports include spending in exact billionth units, pending reservations and every blocked operation. The JSON report's `runBudget.appeals` shows appeals admitted and refused under `maxAppeals`.
 
 ### Restrictions
 
 - `runBudget` must be set in the project config, not in `suiteTest` or test options.
-- Tests must run through `circuit test`. Running Vitest directly with a run budget configured is an error.
-- Vitest's `test.extend` and `test.for` are unavailable. Use Circuit tests instead.
+- Tests must run through `circuit test`. Running Vitest directly with a run budget configured, `maxAppeals` included, is an error.
+- Vitest's `test.extend` and `test.for` are unavailable when a model-call or cost limit is set. Use Circuit tests instead. `maxAppeals` on its own only counts appeals, so it doesn't restrict them, and evaluators don't need `budgetAware` for it.
 - If a worker loses its connection to the coordinator, later calls from that worker are blocked once the loss is detected. A call reserved just before the loss may still start.
 
 ::: warning The adapter boundary

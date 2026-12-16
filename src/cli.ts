@@ -33,7 +33,7 @@ import type { Verdict } from './matchers.js';
 import { parseRerun, selectRerun } from './rerun.js';
 import { stableCaseId, type Registration } from './identity.js';
 import { compareTraces } from './trace-diff.js';
-import { hasRunBudgetLimits } from './run-budget.js';
+import { needsBudgetCoordinator } from './run-budget.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -346,7 +346,7 @@ async function main() {
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
   const coordinator =
-    command === 'test' && hasRunBudgetLimits(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
+    command === 'test' && needsBudgetCoordinator(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
   process.env.CIRCUIT_SETTINGS = JSON.stringify({
     runBudgetEndpoint: coordinator?.endpoint,
     project,

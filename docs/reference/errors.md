@@ -80,7 +80,9 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `fileConcurrency must be configured at project scope or with --file-concurrency.` | `fileConcurrency` in `suiteTest` or test options | Move it to `circuit.config.ts` |
 | `runBudget must be configured at project scope.` | `runBudget` in `suiteTest` or test options | Move it to `circuit.config.ts` |
 | `runBudget requires the Circuit CLI coordinator.` | A run budget with Vitest run directly | Run `circuit test` |
-| `test.extend is unsupported with runBudget; use Circuit tests.` | `test.extend` or `test.for` with a run budget | Use Circuit tests |
+| `test.extend is unsupported with runBudget; use Circuit tests.` | `test.extend` or `test.for` with a run budget's model-call or cost limit | Use Circuit tests |
+| `appealSample needs a judge with an appeal.` | `appealSample` on a criterion whose evaluator has no [appeals judge](/guide/appeals) | Add `appeal` to the judge, or remove `appealSample` |
+| `The appeals judge failed, so the first verdict (…) can't count: …` | An `AppealError`: the appeals judge threw, for example because its provider was down | Fix the cause. Outages are retried with `retries`. |
 | `Rerun flags require --rerun.` | `--include-errors`, `--include-inconclusive` or `--allow-fallback-ids` alone | Add `--rerun <report.json>` |
 | `--rerun cannot be used with --watch.` | Both flags given | Drop one |
 | `Rerun report has no selected cases.` | Nothing in the report matches the selected verdicts | Add `--include-errors` or `--include-inconclusive`, or there's nothing to rerun |

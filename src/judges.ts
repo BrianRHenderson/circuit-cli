@@ -1,11 +1,14 @@
 // A judge is a named evaluator plus the instructions and rubric that fit it to one agent and task.
 // It wraps any Evaluator: it adds its instructions to the brief and stamps its identity on findings,
-// so providers never need to know about judges.
+// so providers never need to know about judges. A judge can name an appeals judge; evaluate() runs
+// appeals, since it owns budgets and verdict checks.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Criterion, EvaluationContext, EvaluationFinding, Evaluator } from './evaluation.js';
-import { criterionSchema } from './evaluation-schema.js';
+import { defaultSampleRates, type SampleRates } from './appeals.js';
+import { criterionSchema, sampleRatesSchema } from './evaluation-schema.js';
 import { unbudgetedModelCall } from './internal.js';
+import { appealOf, isJudge, registerJudge, type AppealSettings } from './judge-registry.js';
 import { fingerprint, snapshot, type Execution } from './records.js';
 
 /** Named criteria. Each one is a `Criterion`, usually with `passWhen` and `failWhen`. */
@@ -20,6 +23,15 @@ export interface JudgeOptions<R extends Rubric> {
   instructions?: string | URL;
   /** Named criteria, available as `judge.rubric.<key>`. */
   rubric?: R;
+  /** A second judge that re-checks some verdicts blind. Its verdict is final. */
+  appeal?: AppealOptions;
+}
+
+export interface AppealOptions {
+  /** The appeals judge: any evaluator, or a judge without its own appeal. There's no appeal of an appeal. */
+  judge: Evaluator & { readonly appeal?: undefined };
+  /** Which verdicts to re-check. Default `{ inconclusive: 1 }`; a `sample` replaces it. */
+  sample?: SampleRates;
 }
 
 export interface Judge<R extends Rubric = Rubric> extends Evaluator {
@@ -27,9 +39,22 @@ export interface Judge<R extends Rubric = Rubric> extends Evaluator {
   /** The instructions text, read from disk when they were given as a URL. */
   readonly instructions?: string;
   readonly rubric: Readonly<R>;
+  readonly appeal?: undefined;
 }
 
-const judges = new WeakSet<Evaluator>();
+/** A judge with an appeals judge. It can't be another judge's appeals judge. */
+export interface AppealingJudge<R extends Rubric = Rubric> extends Omit<Judge<R>, 'appeal'> {
+  readonly appeal: Readonly<{ judge: Evaluator; sample: Readonly<SampleRates> }>;
+}
+
+function appealSettings(name: string, appeal: AppealOptions, instructions?: string): AppealSettings {
+  const judge = appeal?.judge;
+  if (typeof judge?.evaluate !== 'function') throw Error(`The appeal of judge ${name} needs a judge.`);
+  if (appealOf(judge)) throw Error(`Judge ${name} can't appeal to a judge that has its own appeal.`);
+  const parsed = sampleRatesSchema.safeParse(appeal.sample ?? defaultSampleRates);
+  if (!parsed.success) throw Error(`Appeal sample rates of judge ${name}: ${parsed.error.message}`);
+  return Object.freeze({ judge, sample: Object.freeze(parsed.data), instructions });
+}
 
 function readInstructions(name: string, source: string | URL) {
   let content: string;
@@ -47,28 +72,37 @@ function readInstructions(name: string, source: string | URL) {
   return content.trim();
 }
 
-export function defineJudge<R extends Rubric = Record<never, Criterion>>(options: JudgeOptions<R>): Judge<R> {
+export function defineJudge<R extends Rubric = Record<never, Criterion>>(
+  options: JudgeOptions<R> & { appeal: AppealOptions },
+): AppealingJudge<R>;
+export function defineJudge<R extends Rubric = Record<never, Criterion>>(options: JudgeOptions<R>): Judge<R>;
+export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R> | AppealingJudge<R> {
   const name = options?.name;
   if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name))
     throw Error('A judge name uses letters, digits, ".", "_" and "-", up to 100 characters.');
   const inner = options.evaluator;
   if (typeof inner?.evaluate !== 'function') throw Error(`Judge ${name} needs an evaluator.`);
-  if (judges.has(inner)) throw Error(`Judge ${name} can't wrap another judge.`);
+  if (isJudge(inner)) throw Error(`Judge ${name} can't wrap another judge.`);
   const instructions =
     options.instructions === undefined ? undefined : readInstructions(name, options.instructions);
+  const appeal =
+    options.appeal === undefined ? undefined : appealSettings(name, options.appeal, instructions);
   const rubric = Object.freeze(
     Object.fromEntries(
       Object.entries(options.rubric ?? {}).map(([key, entry]) => {
         const parsed = criterionSchema.safeParse(entry);
         if (!parsed.success) throw Error(`Rubric entry ${key} of judge ${name}: ${parsed.error.message}`);
+        if (parsed.data.appealSample && !appeal)
+          throw Error(`Rubric entry ${key} of judge ${name} sets appealSample, but the judge has no appeal.`);
         return [key, snapshot(parsed.data)];
       }),
     ),
   ) as Readonly<R>;
-  const judge: Judge<R> = Object.freeze({
+  const judge = Object.freeze({
     name,
     instructions,
     rubric,
+    appeal: appeal && Object.freeze({ judge: appeal.judge, sample: appeal.sample }),
     budgetAware: inner.budgetAware,
     async evaluate(evidence: Execution, criterion: Criterion, context?: EvaluationContext) {
       const briefed: EvaluationContext = {
@@ -82,6 +116,6 @@ export function defineJudge<R extends Rubric = Record<never, Criterion>>(options
       return { ...finding, judge: { name, hash } } satisfies EvaluationFinding;
     },
   });
-  judges.add(judge);
-  return judge;
+  registerJudge(judge, appeal);
+  return judge as Judge<R> | AppealingJudge<R>;
 }

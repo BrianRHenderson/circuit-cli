@@ -8,6 +8,7 @@ import {
   type MaybePromise,
 } from './core.js';
 import type { Finding, Verdict } from './matchers.js';
+import type { EvaluationFinding } from './evaluation.js';
 import { MAX_TIMER_MS, raceAbort, verdictForName } from './internal.js';
 export type Cleanup = () => MaybePromise<void>;
 export interface TrialEnvironment extends Environment {
@@ -75,6 +76,37 @@ export function classify(error: unknown): Verdict {
   if (error instanceof ExecutionError) return error.origin === 'agent' ? 'fail' : 'error';
   return verdictForName(serializeError(error).name);
 }
+type Appealed = { appealed: number; overturned: number; overturnRate: number | null };
+const tally = (): Appealed => ({ appealed: 0, overturned: 0, overturnRate: null });
+/**
+ * Appeal outcomes, overall, per first verdict and per judge. A high overturn rate means the first
+ * judge needs better instructions or a better model.
+ */
+export function summarizeAppeals(evaluations: EvaluationFinding[]) {
+  const summary = { upheld: 0, overturned: 0, skipped: 0, overturnRate: null as number | null };
+  const byVerdict: Record<string, Appealed> = {};
+  const byJudge: Record<string, Appealed> = {};
+  for (const e of evaluations) {
+    if (!e.appeal) continue;
+    if (e.appeal.status === 'skipped') {
+      summary.skipped++;
+      continue;
+    }
+    summary[e.appeal.status]++;
+    for (const [group, key] of [
+      [byVerdict, e.appeal.original.verdict],
+      [byJudge, e.judge?.name ?? 'unnamed'],
+    ] as const) {
+      const entry = (group[key] ??= tally());
+      entry.appealed++;
+      if (e.appeal.status === 'overturned') entry.overturned++;
+      entry.overturnRate = entry.overturned / entry.appealed;
+    }
+  }
+  const appealed = summary.upheld + summary.overturned;
+  if (appealed) summary.overturnRate = summary.overturned / appealed;
+  return { ...summary, byVerdict, byJudge };
+}
 export function summarizeMetrics(attempts: Attempt[]) {
   const records = attempts.flatMap((t) => t.records),
     evaluations = attempts.flatMap((t) => t.findings.flatMap((f) => (f.evaluation ? [f.evaluation] : [])));
@@ -86,7 +118,12 @@ export function summarizeMetrics(attempts: Attempt[]) {
   }
   const cost = sum(records.map((r) => r.metrics.cost)),
     n = durations.length;
-  const evaluatorCost = sum(evaluations.map((e) => e.usage?.cost));
+  // An appealed finding's first verdict keeps its own usage; both calls count.
+  const usages = evaluations.flatMap((e) => [
+    e.usage,
+    ...(e.appeal && 'original' in e.appeal ? [e.appeal.original.usage] : []),
+  ]);
+  const evaluatorCost = sum(usages.map((u) => u?.cost));
   return {
     executions: n,
     median: n ? (durations[Math.floor((n - 1) / 2)]! + durations[Math.floor(n / 2)]!) / 2 : null,
@@ -104,9 +141,10 @@ export function summarizeMetrics(attempts: Attempt[]) {
     ),
     evaluator: {
       calls: evaluations.length,
-      tokens: sum(evaluations.map((e) => e.usage?.tokens)),
+      tokens: sum(usages.map((u) => u?.tokens)),
       cost: evaluatorCost,
       averageCost: evaluatorCost === null ? null : evaluatorCost / evaluations.length,
+      appeals: summarizeAppeals(evaluations),
     },
   };
 }
