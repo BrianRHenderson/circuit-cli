@@ -23,7 +23,7 @@ type Command =
     }
   | { action: 'dispatch' | 'cancel'; generation: string; id: string }
   | { action: 'settle'; generation: string; id: string; cost?: number }
-  | { action: 'appeal'; generation: string };
+  | { action: 'appeal' | 'release-appeal'; generation: string };
 
 /** One coordinator owns all mutation; every request is serialized by the JS event loop. */
 export async function startBudgetCoordinator(config: RunBudgetConfig) {
@@ -91,6 +91,11 @@ export async function startBudgetCoordinator(config: RunBudgetConfig) {
         if (message.generation !== generation) throw Error('Stale budget generation');
         if (message.action === 'appeal') {
           socket.end(JSON.stringify({ ok: true, admitted: ledger.admitAppeal() }) + '\n');
+          return;
+        }
+        if (message.action === 'release-appeal') {
+          ledger.releaseAppeal();
+          socket.end(JSON.stringify({ ok: true }) + '\n');
           return;
         }
         switch (message.action) {

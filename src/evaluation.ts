@@ -38,6 +38,8 @@ export interface Evaluator {
 export interface EvaluationScope {
   /** What the test asked the agent to do. Passed to the evaluator in `context.brief`. */
   task?: string;
+  /** The run's `maxAppeals` counter. Circuit tests set it when the CLI coordinates the run. */
+  appeals?: { endpoint: BudgetEndpoint; generation: string };
   /** The run budget that evaluator model calls count against. Circuit tests set it. */
   budget?: {
     endpoint: BudgetEndpoint;
@@ -67,7 +69,7 @@ export async function evaluate(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
-  const { budget, task } = scopeOf(scope);
+  const { budget, task, appeals } = scopeOf(scope);
   const appeal = appealOf(evaluator);
   if (appealSample && !appeal) throw Error('appealSample needs a judge with an appeal.');
   const brief = briefFor(task, options);
@@ -80,7 +82,8 @@ export async function evaluate(
   if (!appeal) return first.finding;
   const rate = appealRate(appealSample ?? appeal.sample, first.finding.verdict);
   if (!picked(rate)) return first.finding;
-  if (budget && !(await admitAppeal(budget))) return skipped(first.finding, rate, 'max-appeals');
+  if (appeals && !(await appealCounter(appeals, 'appeal')))
+    return skipped(first.finding, rate, 'max-appeals');
   const appealBrief = Object.freeze({
     ...brief,
     ...(appeal.instructions ? { instructions: appeal.instructions } : {}),
@@ -91,13 +94,20 @@ export async function evaluate(
   } catch (error) {
     throw new AppealError(first.finding, error);
   }
-  if ('blocked' in second) return skipped(first.finding, rate, 'budget');
+  if ('blocked' in second) {
+    // The call never started, so it doesn't use up one of maxAppeals.
+    if (appeals) await appealCounter(appeals, 'release-appeal');
+    return skipped(first.finding, rate, 'budget');
+  }
   return decided(first.finding, second.finding, rate);
 }
 
-/** Asks the run's coordinator for one of `maxAppeals`. */
-async function admitAppeal({ endpoint, generation }: NonNullable<EvaluationScope['budget']>) {
-  return !!(await budgetRequest(endpoint, { action: 'appeal', generation })).admitted;
+/** Takes one of the run's `maxAppeals`, or gives back one whose call never started. */
+async function appealCounter(
+  { endpoint, generation }: NonNullable<EvaluationScope['appeals']>,
+  action: 'appeal' | 'release-appeal',
+) {
+  return !!(await budgetRequest(endpoint, { action, generation })).admitted;
 }
 type Requirement = Omit<Criterion, 'appealSample'>;
 interface EvaluationRequest {

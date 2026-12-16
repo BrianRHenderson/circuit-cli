@@ -20,7 +20,7 @@ import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig } from './config.js';
 import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
 import { MAX_TIMER_MS } from './internal.js';
-import { hasRunBudgetLimits } from './run-budget.js';
+import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
@@ -96,7 +96,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       if (chosen !== undefined && cli?.[setting] !== undefined && cli[setting] !== chosen)
         cliOverrides.push({ setting, test: chosen, cli: cli[setting] });
     }
-    if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
+    if (!runBudgetEndpoint && needsBudgetCoordinator(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = Math.min(
@@ -119,7 +119,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         const report = await runTrials(
           async (env) => {
             env.budgets = [ledger];
-            if (runBudgetEndpoint && session)
+            // An appeals-only cap counts appeals but doesn't put model calls under budget control.
+            if (runBudgetEndpoint && session && hasRunBudgetLimits(config.runBudget))
               env.runBudget = {
                 endpoint: runBudgetEndpoint,
                 generation: session.generation,
@@ -189,6 +190,10 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 task,
                 evaluationEnabled: config.evaluation,
                 runBudget: env.runBudget,
+                appeals:
+                  runBudgetEndpoint && session
+                    ? { endpoint: runBudgetEndpoint, generation: session.generation }
+                    : undefined,
               },
               async () => fn(context),
             );
@@ -291,7 +296,8 @@ const native = base.extend<NativeFixtures>({
 function unsupportedWithRunBudget<F extends (...args: never[]) => unknown>(fn: F, label: string) {
   return new Proxy(fn, {
     apply(target, _this, args) {
-      if (settings().runBudgetEndpoint)
+      const { runBudgetEndpoint, project } = settings();
+      if (runBudgetEndpoint && hasRunBudgetLimits(project?.runBudget ?? {}))
         throw Error('test.' + label + ' is unsupported with runBudget; use Circuit tests.');
       return Reflect.apply(target, native, args);
     },

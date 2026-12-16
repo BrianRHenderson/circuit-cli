@@ -19,12 +19,14 @@ export interface RunBudgetConfig extends RunBudgetLimit {
 
 /** True when any scope of the config sets a cost or model-call limit. */
 export function hasRunBudgetLimits(config: RunBudgetConfig) {
-  return (
-    config.maxAppeals !== undefined ||
-    [config, config.agent, config.evaluator].some(
-      (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
-    )
+  return [config, config.agent, config.evaluator].some(
+    (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
   );
+}
+
+/** True when the CLI needs a coordinator: for model-call or cost limits, or for `maxAppeals` alone. */
+export function needsBudgetCoordinator(config: RunBudgetConfig) {
+  return hasRunBudgetLimits(config) || config.maxAppeals !== undefined;
 }
 
 /** Convert the decimal representation, including exponents, without floating-point scaling. */
@@ -82,6 +84,10 @@ export class RunBudgetLedger {
     }
     this.appeals.admitted++;
     return true;
+  }
+  /** Gives back an admitted appeal whose call never started, such as one the budget blocked. */
+  releaseAppeal() {
+    if (this.appeals.admitted > 0) this.appeals.admitted--;
   }
   private limits(category: BudgetCategory): Array<[Scope, RunBudgetLimit]> {
     return [

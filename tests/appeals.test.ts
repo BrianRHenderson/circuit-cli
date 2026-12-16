@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { startBudgetCoordinator, budgetRequest } from '../src/run-budget-ipc.js';
-import { hasRunBudgetLimits } from '../src/run-budget.js';
+import { hasRunBudgetLimits, needsBudgetCoordinator } from '../src/run-budget.js';
 import { baselineData, terminal, type RunReport } from '../src/report.js';
 import {
   AppealError,
@@ -241,7 +241,7 @@ describe('appeals', () => {
         evaluator: scripted('first', 'inconclusive', true).evaluator,
         appeal: { judge: scripted('appeals', 'pass', true).evaluator },
       });
-      const scope = { budget: { endpoint: capped.endpoint, generation } };
+      const scope = { appeals: { endpoint: capped.endpoint, generation } };
       expect((await evaluate(record, 'Answers', judge, undefined, scope)).appeal?.status).toBe('overturned');
       expect((await evaluate(record, 'Answers', judge, undefined, scope)).appeal).toEqual({
         status: 'skipped',
@@ -252,10 +252,49 @@ describe('appeals', () => {
     } finally {
       await capped.close();
     }
+
+    const both = await startBudgetCoordinator({ maxAppeals: 1, evaluator: { modelCalls: 1 } });
+    try {
+      const generation = (await budgetRequest(both.endpoint, { action: 'generation' })).generation!;
+      const judge = defineJudge({
+        name: 'support',
+        evaluator: scripted('first', 'inconclusive', true).evaluator,
+        appeal: { judge: scripted('appeals', 'pass', true).evaluator },
+      });
+      const scope = {
+        budget: { endpoint: both.endpoint, generation },
+        appeals: { endpoint: both.endpoint, generation },
+      };
+      expect((await evaluate(record, 'Answers', judge, undefined, scope)).appeal).toMatchObject({
+        reason: 'budget',
+      });
+      expect(both.snapshot().appeals).toEqual({ admitted: 0, refused: 0, limit: 1 });
+    } finally {
+      await both.close();
+    }
+  });
+
+  it('count appeals without putting evaluators under budget control', async () => {
+    const capped = await startBudgetCoordinator({ maxAppeals: 5 });
+    try {
+      const generation = (await budgetRequest(capped.endpoint, { action: 'generation' })).generation!;
+      const judge = defineJudge({
+        name: 'support',
+        evaluator: { ...scripted('first', 'inconclusive').evaluator, budgetAware: false },
+        appeal: { judge: { ...scripted('appeals', 'pass').evaluator, budgetAware: false } },
+      });
+      const finding = await evaluate(record, 'Answers', judge, undefined, {
+        appeals: { endpoint: capped.endpoint, generation },
+      });
+      expect(finding).toMatchObject({ verdict: 'pass', appeal: { status: 'overturned' } });
+    } finally {
+      await capped.close();
+    }
   });
 
   it('configure maxAppeals at project scope', () => {
-    expect(hasRunBudgetLimits({ maxAppeals: 5 })).toBe(true);
+    expect(hasRunBudgetLimits({ maxAppeals: 5 })).toBe(false);
+    expect(needsBudgetCoordinator({ maxAppeals: 5 })).toBe(true);
     expect(defineConfig({ runBudget: { maxAppeals: 5 } }).runBudget).toEqual({ maxAppeals: 5 });
     for (const maxAppeals of [-1, 1.5]) expect(() => defineConfig({ runBudget: { maxAppeals } })).toThrow();
   });

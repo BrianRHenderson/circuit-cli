@@ -112,7 +112,7 @@ Each test's metrics add `evaluator.appeals`: counts of upheld, overturned and sk
 
 A high overturn rate means the first judge needs better instructions or a better model.
 
-[Baselines](/guide/ci) fingerprint an appealed finding under its first judge, so sampled appeals don't look like a changed evaluator from run to run. Changing the appeals judge doesn't show as a changed evaluator either.
+[Baselines](/guide/ci) fingerprint an appealed finding under its first judge, so sampled appeals don't look like a changed evaluator from run to run. Changing the appeals judge doesn't show as a changed evaluator either. See [KNOWN_ISSUES.md](https://github.com/BrianRHenderson/circuit-cli/blob/main/KNOWN_ISSUES.md).
 
 ## Choosing an appeals judge
 
