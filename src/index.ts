@@ -3,7 +3,8 @@ import { startBudgetSession, type BudgetEndpoint } from './run-budget-ipc.js';
 import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
-import { stableTaskId } from './identity.js';
+import { stableId } from './identity.js';
+import { taskPath } from './runner/vitest-task.js';
 import {
   BudgetLedger,
   createEnvironment,
@@ -128,7 +129,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       config.timeout * Math.ceil(config.trials / config.concurrency) * (1 + config.retries) + 5000,
     );
     async function execute(ctx: TestContext, fn: Callback) {
-      const testId = stableTaskId(ctx.task, caseId),
+      const testId = stableId(taskPath(ctx.task), caseId),
         ledger = new BudgetLedger(config.testBudget);
       const selection = settings().selection;
       if (selection) {
