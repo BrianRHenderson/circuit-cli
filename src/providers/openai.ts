@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
 import { verdictReplyJSONSchema } from '../judge-protocol.js';
 import { postJSON } from './http.js';
-import { modelEvaluator, type TransportReply } from './model.js';
+import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
 export interface OpenAIEvaluatorOptions {
   /** Required for api.openai.com. Optional when `baseURL` points at a server that needs no key. */
@@ -37,32 +37,38 @@ function readCompletion(body: z.infer<typeof completionSchema>): TransportReply 
   };
 }
 
-export function openAIEvaluator(options: OpenAIEvaluatorOptions): Evaluator {
+/** A client for OpenAI's Chat Completions API, or a compatible server, that asks for JSON in a given shape. */
+export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | 'maxModelCallCost'>): StructuredModel {
   if (!options.model || (!options.apiKey && !options.baseURL))
     throw Error('Configure a model and API key explicitly.');
   const url = (options.baseURL ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
+  return async (prompt) => {
+    const reply = await postJSON({
+      url,
+      fetch: options.fetch,
+      timeout: options.timeout ?? 30000,
+      headers: options.apiKey ? { Authorization: 'Bearer ' + options.apiKey } : {},
+      body: {
+        model: options.model,
+        messages: [
+          { role: 'system', content: prompt.system },
+          { role: 'user', content: prompt.user },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: prompt.schemaName, strict: true, schema: prompt.schema },
+        },
+      },
+    });
+    return readCompletion(completionSchema.parse(reply));
+  };
+}
+
+export function openAIEvaluator(options: OpenAIEvaluatorOptions): Evaluator {
+  const send = openAIModel(options);
   return modelEvaluator(
     { provider: options.provider ?? 'openai', model: options.model },
-    async (prompt) => {
-      const reply = await postJSON({
-        url,
-        fetch: options.fetch,
-        timeout: options.timeout ?? 30000,
-        headers: options.apiKey ? { Authorization: 'Bearer ' + options.apiKey } : {},
-        body: {
-          model: options.model,
-          messages: [
-            { role: 'system', content: prompt.system },
-            { role: 'user', content: prompt.user },
-          ],
-          response_format: {
-            type: 'json_schema',
-            json_schema: { name: 'finding', strict: true, schema: verdictReplyJSONSchema },
-          },
-        },
-      });
-      return readCompletion(completionSchema.parse(reply));
-    },
+    (prompt) => send({ ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' }),
     options.maxModelCallCost,
   );
 }

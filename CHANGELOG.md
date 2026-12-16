@@ -19,6 +19,19 @@ AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circ
 - `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
 - The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
 
+Judge tests and case generation. ([#PR](https://github.com/BrianRHenderson/circuit-cli/pull/PR))
+
+### Added
+
+- `test.judge(judge, { cases, repeats, minAgreement, calibrationReport })` checks a judge against saved outputs with known verdicts. Each reviewed case in `judges/<name>/cases.jsonl` becomes a test that passes when enough repeats give the expected verdict; a critical case fails on any false pass. Unreviewed cases show as skipped, and `evaluation: false` skips them all. `calibrationReport` writes a calibration report after the run. See [Judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests).
+- Judge case files: one JSON case per line, with either `input` and `output` (plus optional `toolCalls`) or a `record` path, a rubric key or inline criterion, `expected`, `reviewed`, and `origin`. `readJudgeCases`, `parseJudgeCases`, `parseJudgeCase`, `appendJudgeCases` and `defaultCaseFile` read and write them.
+- `syntheticRecord({ input, output, toolCalls })` builds a minimal, deterministic execution record for an output that was never recorded.
+- `circuit generate --judge <name>` asks a generator model for good and bad variants of real outputs, aimed at each rubric criterion, and appends them as unreviewed cases with the generator and a prompt hash. Seeds come from `--from` (records or a case file) and are redacted first. `--variants`, `--criterion`, `--out` and `--max-calls` shape the run, and duplicates are skipped. It never runs during `circuit test`.
+- The generator model is set in `circuit.config.ts` as `generator: { provider, model, baseURL? }`, or with `--generator <provider>:<model>` for one run. There is no default; without one, `circuit generate` stops and says where to set it. Providers accept the same aliases as `createEvaluator`.
+- `circuit review --judge <name>` shows each unreviewed case and takes accept, flip, skip, delete or quit.
+- The CLI finds judges by name in `judges/**/*.judge.ts`, or the `judges` glob in `circuit.config.ts`. Two judges with one name are an error.
+- `calibrationReportFromRows(rows, version, redaction?)` builds a calibration report from outcomes you already have. `createStructuredModel({ provider, model })` is the provider client `circuit generate` uses.
+
 ## [0.2.0](https://www.npmjs.com/package/circuit-cli/v/0.2.0) - 2026-12-15
 
 Improvements from running Circuit against a local Ollama model. ([#13](https://github.com/BrianRHenderson/circuit-cli/pull/13))

@@ -5,6 +5,7 @@ import { snapshot, validateExecution, type Execution } from './records.js';
 export * from './evaluation.js';
 export * from './judges.js';
 export * from './providers/index.js';
+export * from './synthetic.js';
 
 import { redactExecution, type Redaction } from './redaction.js';
 export { redact, type Redaction } from './redaction.js';

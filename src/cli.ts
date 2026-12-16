@@ -34,6 +34,8 @@ import { parseRerun, selectRerun } from './rerun.js';
 import { stableCaseId, type Registration } from './identity.js';
 import { compareTraces } from './trace-diff.js';
 import { hasRunBudgetLimits } from './run-budget.js';
+import { generateCommand } from './commands/generate.js';
+import { reviewCommand } from './commands/review.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -62,8 +64,28 @@ Commands:
   replay <file|dir> --check <module.mjs> [--reporter json]
                              Re-check saved executions without calling the agent
   diff <left> <right>        Compare two saved executions
+  generate --judge <name>    Write unreviewed judge cases with a generator model
+  review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
 
-Run circuit test --help for test options.`;
+Run circuit test --help for test options, or circuit generate --help.`;
+const generateUsage = `Usage: circuit generate --judge <name> [options]
+
+Writes good and bad variants of real outputs as unreviewed cases in the judge's case file.
+Never runs during circuit test.
+
+Options:
+  --judge <name>                 The judge to generate cases for (required)
+  --from <path>                  Seed recordings (file or directory) or a case file
+                                 (default: the reviewed cases in the judge's case file)
+  --variants <n>                 Variants per seed and criterion (default 3)
+  --criterion <key>              Only this rubric entry (repeatable)
+  --out <path>                   Case file (default judges/<name>/cases.jsonl)
+  --generator <provider>:<model> Overrides generator in circuit.config.ts for this run
+  --max-calls <n>                Refuse to start above this many generator calls
+  --env-file <path>              Load environment variables (API keys) first
+  --circuit-config <path>        Config file (default circuit.config.ts)
+
+Review the new cases with circuit review --judge <name> [--cases <path>].`;
 const testUsage = `Usage: circuit test [files] [options]
 
 Circuit options:
@@ -153,16 +175,46 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    console.log(args[0] === 'test' ? testUsage : usage);
+    console.log(args[0] === 'test' ? testUsage : args[0] === 'generate' || args[0] === 'review' ? generateUsage : usage);
     return;
   }
   if ((command === 'test' || command === 'list') && (args.includes('--help') || args.includes('-h'))) {
     console.log(testUsage);
     return;
   }
+  if ((command === 'generate' || command === 'review') && (args.includes('--help') || args.includes('-h'))) {
+    console.log(generateUsage);
+    return;
+  }
   loadEnvFile();
   const project = await configFile();
   redaction = project.redaction ?? {};
+  if (command === 'generate') {
+    const judge = take('--judge');
+    if (!judge) throw Error('Specify --judge <name>. Run circuit generate --help.');
+    const criteria: string[] = [];
+    for (let key = take('--criterion'); key !== undefined; key = take('--criterion')) criteria.push(key);
+    const number = (value?: string) => (value === undefined ? undefined : Number(value));
+    const options = {
+      judge,
+      from: take('--from'),
+      variants: number(take('--variants')),
+      criteria,
+      out: take('--out'),
+      generator: take('--generator'),
+      maxCalls: number(take('--max-calls')),
+      project,
+    };
+    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit generate --help.');
+    await generateCommand(options);
+    return;
+  }
+  if (command === 'review') {
+    const options = { judge: take('--judge'), cases: take('--cases') };
+    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit generate --help.');
+    await reviewCommand(options);
+    return;
+  }
   if (command === 'diff') {
     const [left, right] = args;
     if (!left || !right || args.length !== 2) throw Error('Specify exactly two execution artifacts.');

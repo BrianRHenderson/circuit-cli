@@ -162,6 +162,10 @@ Circuit doesn't take a judge's word for it:
 
 ## Calibration
 
+::: tip
+[Judge tests](/guide/judge-tests) run calibration as ordinary tests over a case file, and can write calibration reports for you.
+:::
+
 Before trusting a judge, measure it against cases where you know the answer:
 
 ```ts

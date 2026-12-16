@@ -18,6 +18,19 @@ export interface TransportReply {
 /** Sends one judge prompt to a provider and returns its answer. */
 export type JudgeTransport = (prompt: JudgePrompt) => Promise<TransportReply>;
 
+/** One prompt whose reply must be JSON matching `schema`. */
+export interface StructuredPrompt {
+  system: string;
+  user: string;
+  /** JSON Schema for the reply, in the subset providers' structured-output modes accept. */
+  schema: Record<string, unknown>;
+  /** A short name for the schema. Some providers require one. */
+  schemaName: string;
+}
+
+/** Sends one prompt to a provider and returns its answer, which is JSON matching the prompt's schema. */
+export type StructuredModel = (prompt: StructuredPrompt) => Promise<TransportReply>;
+
 export function modelEvaluator(
   identity: { provider: string; model: string },
   send: JudgeTransport,

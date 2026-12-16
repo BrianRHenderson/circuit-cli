@@ -21,6 +21,8 @@ import { resolveConfig, type CircuitConfig } from './config.js';
 import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
 import { MAX_TIMER_MS } from './internal.js';
 import { hasRunBudgetLimits } from './run-budget.js';
+import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
+import type { Judge } from './judges.js';
 export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
@@ -29,6 +31,15 @@ export * from './config.js';
 export * from './conversation.js';
 export * from './datasets.js';
 export * from './isolation.js';
+export { judgeAgreement, type JudgeTestOptions } from './judge-tests.js';
+export {
+  appendJudgeCases,
+  defaultCaseFile,
+  parseJudgeCase,
+  parseJudgeCases,
+  readJudgeCases,
+  type JudgeCase,
+} from './judge-cases.js';
 
 export interface CircuitFixtures extends TrialEnvironment {
   run: Run;
@@ -71,6 +82,11 @@ export interface CircuitTest {
   each<T>(
     rows: readonly T[],
   ): (name: string, callback: (row: T, ctx: CircuitFixtures & TestContext) => MaybePromise<void>) => void;
+  /**
+   * Turns each reviewed case in the judge's case file (default `judges/<name>/cases.jsonl`) into a
+   * test that passes when the judge gives the expected verdict. Unreviewed cases are skipped.
+   */
+  judge(judge: Judge, options?: JudgeTestOptions): void;
 }
 function settings() {
   return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}') as {
@@ -278,7 +294,18 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       });
     };
   }
-  return Object.assign(api, { each });
+  function judge(selected: Judge, options?: JudgeTestOptions) {
+    const { project, cli } = settings();
+    registerJudgeTests(
+      {
+        evaluationEnabled: resolveConfig(project ?? {}, suite, cli ?? {}).evaluation,
+        test: (name, testOptions, callback) => api(name, testOptions, (context) => callback(context)),
+      },
+      selected,
+      options,
+    );
+  }
+  return Object.assign(api, { each, judge });
 }
 type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
 const native = base.extend<NativeFixtures>({
