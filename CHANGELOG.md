@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15))
+AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15), [#16](https://github.com/BrianRHenderson/circuit-cli/pull/16), [#17](https://github.com/BrianRHenderson/circuit-cli/pull/17))
 
 ### Added
 
@@ -12,18 +12,11 @@ AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circ
 - `anthropicEvaluator({ apiKey, model })` judges with Claude through Anthropic's Messages API and structured outputs. It also takes `maxTokens`, `effort`, `baseURL`, `timeout` and `maxModelCallCost`. A refusal is an inconclusive verdict.
 - `createEvaluator({ provider, model })` builds a built-in judge from a provider name, with the key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. The environment key never goes to a custom `baseURL`. `claude` is an alias for `anthropic`, and `chatgpt` and `chat-gpt` are aliases for `openai`. `normalizeProvider(name)` and `providerNames` expose the names.
 - Findings from a judge carry `judge: { name, hash }`. The hash covers the judge's instructions, the criterion, the provider and the model. Baselines treat a changed hash as a changed evaluator.
-
-### Changed
-
-- The built-in judges report a provider outage (HTTP 429 or 5xx, a network failure or a timeout) as an `InfrastructureError`, so the trial is retried when `retries` is set. Before, it was a plain error and never retried. Other HTTP errors still aren't retried.
-- `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
-- The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
-
-Judge tests and case generation. ([#17](https://github.com/BrianRHenderson/circuit-cli/pull/17))
-
-### Added
-
-- `test.judge(judge, { cases, repeats, minAgreement, calibrationReport })` checks a judge against saved outputs with known verdicts. Each reviewed case in `judges/<name>/cases.jsonl` becomes a test that passes when enough repeats give the expected verdict; a critical case fails on any false pass. Unreviewed cases show as skipped, and `evaluation: false` skips them all. `calibrationReport` writes a calibration report after the run. See [Judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests).
+- Appeals. `defineJudge({ appeal: { judge, sample } })` sends some verdicts to an appeals judge, which re-checks the same saved output blind. Its verdict is final. By default only inconclusive verdicts are appealed. `sample: { pass, fail, inconclusive }` sets the share of each kind, from 0 to 1, and replaces the default. A criterion's `appealSample` overrides the judge's rates for that criterion. An appeals judge can't have its own appeal. See [Appeals](https://brianrhenderson.github.io/circuit-cli/guide/appeals). ([#16](https://github.com/BrianRHenderson/circuit-cli/pull/16))
+- `runBudget.maxAppeals` caps appeals across the run. When it's reached, or the budget blocks an appeal, the first verdict stands and the finding records `appeal: { status: 'skipped', reason }`. An appeal the budget blocks doesn't use up a slot. `maxAppeals` on its own only counts appeals: it doesn't put model calls under budget control.
+- Appealed findings keep the first verdict under `appeal.original`, with `status` `upheld` or `overturned` and the sample `rate`. Test metrics add `evaluator.appeals` with counts and overturn rates per first verdict and per judge, and the terminal report marks overturned verdicts.
+- `AppealError`: when the appeals judge fails, the assertion is an error that keeps the first verdict. Provider outages inside it are still retried.
+- `test.judge(judge, { cases, repeats, minAgreement, appeal, calibrationReport })` checks a judge against saved outputs with known verdicts. Each reviewed case in `judges/<name>/cases.jsonl` becomes a test that passes when enough repeats give the expected verdict; a critical case fails on any false pass. Unreviewed cases show as skipped, and `evaluation: false` skips them all. `appeal` tests the judge with appeals (`'pipeline'`, the default), the first judge alone (`'off'`) or the appeals judge alone (`'only'`), and a failing case says how many verdicts appeals fixed or broke. `calibrationReport` writes a calibration report after the run. See [Judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests).
 - Judge case files: one JSON case per line, with either `input` and `output` (plus optional `toolCalls`) or a `record` path, a rubric key or inline criterion, `expected`, `reviewed`, and `origin`. `readJudgeCases`, `parseJudgeCases`, `parseJudgeCase`, `appendJudgeCases` and `defaultCaseFile` read and write them.
 - `syntheticRecord({ input, output, toolCalls })` builds a minimal, deterministic execution record for an output that was never recorded.
 - `circuit generate --judge <name>` asks a generator model for good and bad variants of real outputs, aimed at each rubric criterion, and appends them as unreviewed cases with the generator and a prompt hash. Seeds come from `--from` (records or a case file) and are redacted first. `--variants`, `--criterion`, `--out` and `--max-calls` shape the run, and duplicates are skipped. It never runs during `circuit test`.
@@ -31,6 +24,14 @@ Judge tests and case generation. ([#17](https://github.com/BrianRHenderson/circu
 - `circuit review --judge <name>` shows each unreviewed case and takes accept, flip, skip, delete or quit.
 - The CLI finds judges by name in `judges/**/*.judge.ts`, or the `judges` glob in `circuit.config.ts`. Two judges with one name are an error.
 - `calibrationReportFromRows(rows, version, redaction?)` builds a calibration report from outcomes you already have. `createStructuredModel({ provider, model })` is the provider client `circuit generate` uses.
+
+### Changed
+
+- The built-in judges report a provider outage (HTTP 429 or 5xx, a network failure or a timeout) as an `InfrastructureError`, so the trial is retried when `retries` is set. Before, it was a plain error and never retried. Other HTTP errors still aren't retried.
+- `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
+- The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
+
+See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for the trade-off in how baselines treat appealed findings.
 
 ## [0.2.0](https://www.npmjs.com/package/circuit-cli/v/0.2.0) - 2026-12-15
 

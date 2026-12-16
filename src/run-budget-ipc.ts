@@ -22,7 +22,8 @@ type Command =
       maximum?: number;
     }
   | { action: 'dispatch' | 'cancel'; generation: string; id: string }
-  | { action: 'settle'; generation: string; id: string; cost?: number };
+  | { action: 'settle'; generation: string; id: string; cost?: number }
+  | { action: 'appeal' | 'release-appeal'; generation: string };
 
 /** One coordinator owns all mutation; every request is serialized by the JS event loop. */
 export async function startBudgetCoordinator(config: RunBudgetConfig) {
@@ -88,6 +89,15 @@ export async function startBudgetCoordinator(config: RunBudgetConfig) {
           return;
         }
         if (message.generation !== generation) throw Error('Stale budget generation');
+        if (message.action === 'appeal') {
+          socket.end(JSON.stringify({ ok: true, admitted: ledger.admitAppeal() }) + '\n');
+          return;
+        }
+        if (message.action === 'release-appeal') {
+          ledger.releaseAppeal();
+          socket.end(JSON.stringify({ ok: true }) + '\n');
+          return;
+        }
         switch (message.action) {
           case 'reserve':
             ledger.reserve(message.id, message.category, message.maximum);
@@ -146,7 +156,7 @@ export async function startBudgetCoordinator(config: RunBudgetConfig) {
 
 class CoordinatorConnectionError extends Error {}
 async function exchange(endpoint: BudgetEndpoint, command: Command) {
-  return new Promise<{ generation?: string }>((resolve, reject) => {
+  return new Promise<{ generation?: string; admitted?: boolean }>((resolve, reject) => {
     const socket = createConnection({ host: '127.0.0.1', port: endpoint.port });
     let buffer = '',
       finished = false;
@@ -174,6 +184,7 @@ async function exchange(endpoint: BudgetEndpoint, command: Command) {
           blocked?: boolean;
           error?: string;
           generation?: string;
+          admitted?: boolean;
         };
         if (result.ok !== true)
           return fail(

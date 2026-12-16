@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Criterion } from './evaluation.js';
 import { criterionSchema, text, verdictSchema } from './evaluation-schema.js';
 import { loadExecution } from './evidence.js';
-import type { Judge } from './judges.js';
+import type { AnyJudge } from './judge-modes.js';
 import { providerSchema } from './providers/names.js';
 import { fingerprint, type Execution } from './records.js';
 import { syntheticRecord } from './synthetic.js';
@@ -173,7 +173,7 @@ export async function appendJudgeCases(path: string, additions: readonly JudgeCa
 }
 
 /** The criterion a case points at: a rubric key on the judge, or the inline criterion. */
-export function caseRequirement(judge: Judge, item: JudgeCase): Criterion {
+export function caseRequirement(judge: AnyJudge, item: JudgeCase): Criterion {
   if (typeof item.criterion !== 'string') return item.criterion;
   const entry = judge.rubric[item.criterion];
   if (!entry) throw Error(`Case ${item.id}: judge ${judge.name} has no rubric entry ${item.criterion}.`);

@@ -8,6 +8,7 @@ const runBudget = runLimit.extend({
   enforcement: z.enum(['hard', 'soft']).optional(),
   agent: runLimit.optional(),
   evaluator: runLimit.optional(),
+  maxAppeals: z.int().nonnegative().optional(),
 });
 const baselineChecks = z
   .strictObject({

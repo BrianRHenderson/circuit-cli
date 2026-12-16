@@ -11,6 +11,8 @@ export interface RunBudgetLimit {
 }
 export interface RunBudgetConfig extends RunBudgetLimit {
   enforcement?: 'hard' | 'soft';
+  /** The most appeals in the run. Once reached, first verdicts stand. */
+  maxAppeals?: number;
   agent?: RunBudgetLimit;
   evaluator?: RunBudgetLimit;
 }
@@ -20,6 +22,11 @@ export function hasRunBudgetLimits(config: RunBudgetConfig) {
   return [config, config.agent, config.evaluator].some(
     (limit) => limit && (limit.cost !== undefined || limit.modelCalls !== undefined),
   );
+}
+
+/** True when the CLI needs a coordinator: for model-call or cost limits, or for `maxAppeals` alone. */
+export function needsBudgetCoordinator(config: RunBudgetConfig) {
+  return hasRunBudgetLimits(config) || config.maxAppeals !== undefined;
 }
 
 /** Convert the decimal representation, including exponents, without floating-point scaling. */
@@ -53,6 +60,7 @@ export class RunBudgetLedger {
   };
   private reservations = new Map<string, Reservation>();
   private blocked: Array<{ id: string; reason: string }> = [];
+  private appeals = { admitted: 0, refused: 0 };
   private halted?: string;
   constructor(readonly config: RunBudgetConfig) {
     if (config.enforcement !== undefined && !['hard', 'soft'].includes(config.enforcement))
@@ -63,6 +71,23 @@ export class RunBudgetLedger {
       if (limit.modelCalls !== undefined && (!Number.isSafeInteger(limit.modelCalls) || limit.modelCalls < 0))
         throw Error('Invalid model call budget');
     }
+    const { maxAppeals } = config;
+    if (maxAppeals !== undefined && (!Number.isSafeInteger(maxAppeals) || maxAppeals < 0))
+      throw Error('Invalid maxAppeals');
+  }
+  /** Admits one appeal under `maxAppeals`. A refusal isn't a budget block: the first verdict stands. */
+  admitAppeal() {
+    const max = this.config.maxAppeals;
+    if (max !== undefined && this.appeals.admitted >= max) {
+      this.appeals.refused++;
+      return false;
+    }
+    this.appeals.admitted++;
+    return true;
+  }
+  /** Gives back an admitted appeal whose call never started, such as one the budget blocked. */
+  releaseAppeal() {
+    if (this.appeals.admitted > 0) this.appeals.admitted--;
   }
   private limits(category: BudgetCategory): Array<[Scope, RunBudgetLimit]> {
     return [
@@ -169,6 +194,7 @@ export class RunBudgetLedger {
       agent: scope('agent', this.config.agent ?? {}),
       evaluator: scope('evaluator', this.config.evaluator ?? {}),
       blocked: [...this.blocked],
+      appeals: { ...this.appeals, limit: this.config.maxAppeals ?? null },
       halted: this.halted ?? null,
     };
   }

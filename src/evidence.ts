@@ -6,6 +6,7 @@ export * from './evaluation.js';
 export * from './judges.js';
 export * from './providers/index.js';
 export * from './synthetic.js';
+export { AppealError, type Appeal, type SampleRates } from './appeals.js';
 
 import { redactExecution, type Redaction } from './redaction.js';
 export { redact, type Redaction } from './redaction.js';

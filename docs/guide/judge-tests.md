@@ -69,6 +69,7 @@ test.judge(judge, options?)
 | `cases` | `judges/<name>/cases.jsonl` | Another case file |
 | `repeats` | `1` | Times each case is judged, to catch verdicts that change between runs |
 | `minAgreement` | `1` | Share of repeats that must give `expected`, from `0` to `1` |
+| `appeal` | `'pipeline'` | Which judge to test. See [Testing with appeals](#testing-with-appeals). |
 | `calibrationReport` | | Write a [calibration report](/guide/evaluation#comparing-evaluator-versions) to this path after the cases run |
 | `evaluatorVersion` | The judge's name, models and a hash of its prompt | The version recorded in the calibration report |
 
@@ -77,6 +78,28 @@ A case passes when at least `minAgreement` of its repeats give the expected verd
 Judge tests are Circuit tests. Each verdict is a finding with matcher `judge` in the JSON report, evaluator cost counts against [run budgets](/guide/budgets#run-budgets), and records are [redacted](/guide/redaction). With `evaluation: false`, every case is skipped and no judge is called. `test.skip.judge` and `test.only.judge` work too.
 
 A missing or empty case file is an error when the test file loads, so a typo in `cases` can't pass silently.
+
+### Testing with appeals
+
+For a judge with an [appeals judge](/guide/appeals), `appeal` chooses what a judge test checks:
+
+| Mode | Tests |
+| --- | --- |
+| `'pipeline'` | The judge as tests run it: the first judge, then appeals at its sample rates. The default. |
+| `'off'` | The first judge alone. Nothing is appealed. |
+| `'only'` | The appeals judge alone, with the first judge's instructions, as it would see an appealed case |
+
+```ts
+test.judge(refundTone, { repeats: 3 });
+test.judge(refundTone, { appeal: 'off' });
+test.judge(refundTone, { appeal: 'only' });
+```
+
+Each mode gets its own group, such as `judge refund-tone (appeal: only)`, and its own case IDs, so one file can run all three.
+
+`'only'` on a judge without an appeals judge is an error. In `'off'` and `'only'`, criteria's `appealSample` rates are ignored, since nothing is appealed.
+
+In `'pipeline'`, appealed verdicts show in the report's appeal counts and overturn rates per judge and per verdict kind, like any other appeal. When a case fails, its message also says how many of its verdicts an appeal fixed (the first verdict was wrong and the appeal got it right) or broke (the first verdict was right and the appeal changed it). `appealEffects(findings, expected)` gives the same counts.
 
 ### Comparing judge versions
 

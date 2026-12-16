@@ -6,7 +6,7 @@ import type { Criterion } from './evaluation.js';
 import { text } from './evaluation-schema.js';
 import type { Seed } from './generation-seeds.js';
 import { caseContentHash, parseJudgeCase, type JudgeCase } from './judge-cases.js';
-import type { Judge } from './judges.js';
+import type { AnyJudge } from './judge-modes.js';
 import type { StructuredModel } from './providers/model.js';
 import type { ProviderName } from './providers/names.js';
 import { fingerprint } from './records.js';
@@ -47,7 +47,7 @@ const replySchema = z.strictObject({
 });
 
 export interface GenerationPlan {
-  judge: Judge;
+  judge: AnyJudge;
   seeds: readonly Seed[];
   /** Rubric keys to aim at. Default: every rubric entry. */
   criteria?: readonly string[];
@@ -61,7 +61,7 @@ export interface GeneratorIdentity {
 }
 
 /** The rubric keys a run covers, checked against the judge. */
-export function plannedCriteria(judge: Judge, wanted?: readonly string[]) {
+export function plannedCriteria(judge: AnyJudge, wanted?: readonly string[]) {
   const keys = Object.keys(judge.rubric);
   if (!keys.length) throw Error(`Judge ${judge.name} has no rubric. circuit generate aims at rubric entries.`);
   if (!wanted?.length) return keys;
@@ -77,13 +77,15 @@ export function countGeneratorCalls(plan: GenerationPlan) {
 }
 
 /** The prompt for one seed and criterion. Exported so its shape can be tested and hashed. */
-export function generationPrompt(judge: Judge, criterion: Criterion, seed: Seed, variants: number) {
+export function generationPrompt(judge: AnyJudge, criterion: Criterion, seed: Seed, variants: number) {
   const system = [rules, ...(judge.instructions ? ['## About the agent\n\n' + judge.instructions] : [])].join(
     '\n\n',
   );
   const outputFormat = typeof seed.output === 'string' ? 'text' : 'json';
+  // Appeal rates say nothing about what good output is.
+  const { appealSample: _rates, ...shown } = criterion;
   const user = JSON.stringify({
-    criterion,
+    criterion: shown,
     seed: {
       input: seed.input,
       toolCalls: seed.toolCalls ?? [],

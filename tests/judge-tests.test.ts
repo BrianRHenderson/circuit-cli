@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  appealEffects,
   appendJudgeCases,
   defineJudge,
   evaluate,
@@ -293,5 +294,96 @@ describe('a judge that disagrees', () => {
   });
   it('names a rubric key the judge lacks', async () => {
     await expect(captured.get('no-entry')!(env())).rejects.toThrow('Case no-entry: judge returns-desk has no rubric entry missing.');
+  });
+});
+
+// Appeal modes: the first judge can't decide, and the appeals judge checks the window.
+const appealBriefs: unknown[] = [];
+const unsure: Evaluator = {
+  budgetAware: true,
+  async evaluate(_evidence, criterion) {
+    return {
+      verdict: 'inconclusive',
+      criterion: criterion.criterion,
+      explanation: 'Not sure.',
+      evidence: [],
+      evaluator: { provider: 'local', model: 'unsure' },
+    };
+  },
+};
+const strict: Evaluator = {
+  budgetAware: true,
+  async evaluate(evidence, criterion, context) {
+    appealBriefs.push(context?.brief);
+    return windowChecker().evaluate(evidence, criterion, context);
+  },
+};
+const appealing = defineJudge({
+  ...deskOptions,
+  name: 'appealing-desk',
+  evaluator: unsure,
+  appeal: { judge: strict },
+  rubric: { window: { ...deskOptions.rubric.window, appealSample: { inconclusive: 1, pass: 1 } } },
+});
+const modeFile = join(dir, 'modes.jsonl');
+writeFileSync(
+  modeFile,
+  JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
+);
+function captureMode(appeal: 'pipeline' | 'off' | 'only') {
+  const callbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
+  registerJudgeTests(
+    {
+      evaluationEnabled: true,
+      test(name, _options, callback) {
+        callbacks.set(name, callback);
+        it.skip(`${name} (${appeal})`, () => {});
+      },
+    },
+    appealing,
+    { cases: modeFile, appeal },
+  );
+  return (env: TrialEnvironment) => callbacks.get('says-window')!(env);
+}
+const modes = { pipeline: captureMode('pipeline'), off: captureMode('off'), only: captureMode('only') };
+describe('test.judge appeal modes', () => {
+  const env = () => ({ findings: [] }) as unknown as TrialEnvironment;
+  it('pipeline runs appeals as tests do', async () => {
+    const target = env();
+    await modes.pipeline(target);
+    expect(target.findings[0]!.evaluation).toMatchObject({
+      verdict: 'pass',
+      appeal: { status: 'overturned', original: { verdict: 'inconclusive' } },
+    });
+  });
+  it('off tests the first judge alone, ignoring appealSample', async () => {
+    const target = env();
+    await expect(modes.off(target)).rejects.toThrow(
+      'Judge appealing-desk (appeal: off) gave inconclusive for case says-window; expected pass. Agreement 0, needs 1.',
+    );
+    expect(target.findings[0]!.evaluation?.appeal).toBeUndefined();
+  });
+  it('only tests the appeals judge, with the first judge’s instructions', async () => {
+    appealBriefs.length = 0;
+    const target = env();
+    await modes.only(target);
+    expect(target.findings[0]!.evaluation).toMatchObject({ verdict: 'pass', evaluator: { model: 'window-checker' } });
+    expect(target.findings[0]!.evaluation?.appeal).toBeUndefined();
+    expect(appealBriefs).toEqual([{ instructions: 'The agent answers return questions for a shoe store.' }]);
+  });
+  it('rejects only without an appeals judge, and unknown modes', () => {
+    expect(() => registerJudgeTests({ evaluationEnabled: true, test() {} }, returnsDesk, { cases: modeFile, appeal: 'only' })).toThrow(
+      "appeal: 'only' needs a judge with an appeals judge, and returns-desk has none.",
+    );
+    expect(() =>
+      registerJudgeTests({ evaluationEnabled: true, test() {} }, appealing, { cases: modeFile, appeal: 'sometimes' as never }),
+    ).toThrow(/appeal must be one of pipeline, off, only/);
+  });
+  it('counts appeals that fixed or broke a verdict', () => {
+    const finding = (verdict: 'pass' | 'fail', original: 'pass' | 'fail' | 'inconclusive', status = 'overturned') =>
+      ({ verdict, appeal: { status, rate: 1, original: { verdict: original } } }) as never;
+    expect(
+      appealEffects([finding('pass', 'fail'), finding('fail', 'pass'), finding('pass', 'pass', 'upheld'), finding('fail', 'inconclusive')], 'pass'),
+    ).toEqual({ fixed: 1, broke: 1 });
   });
 });

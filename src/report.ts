@@ -5,7 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { TestModule } from 'vitest/node';
 import type { TestReport } from './index.js';
-import type { Verdict } from './matchers.js';
+import type { Finding, Verdict } from './matchers.js';
+import type { summarizeAppeals } from './trials.js';
 import { verdictForName } from './internal.js';
 import type { BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
@@ -96,6 +97,15 @@ export function collectReport(
     options,
   ) as RunReport;
 }
+function appealLine(a: ReturnType<typeof summarizeAppeals>) {
+  const appealed = a.upheld + a.overturned;
+  if (!appealed && !a.skipped) return undefined;
+  return [`appeals ${appealed} (upheld ${a.upheld}, overturned ${a.overturned}, skipped ${a.skipped})`];
+}
+function overturned(f: Finding) {
+  const appeal = f.evaluation?.appeal;
+  return appeal?.status === 'overturned' ? ` (overturned on appeal, was ${appeal.original.verdict})` : '';
+}
 export function terminal(run: RunReport) {
   const lines = run.errors.map((message) => 'ERROR ' + message);
   if (run.runBudget) lines.push('Run budget ' + JSON.stringify(run.runBudget));
@@ -168,6 +178,7 @@ export function terminal(run: RunReport) {
               'average ' + (m.averageCost ?? '?'),
             ]),
         ...(m.evaluator.calls ? ['evaluator cost ' + (m.evaluator.cost ?? '?')] : []),
+        ...(appealLine(m.evaluator.appeals) ?? []),
       ];
       lines.push('  ' + parts.join(', '));
     }
@@ -182,6 +193,7 @@ export function terminal(run: RunReport) {
                   f.matcher +
                   ' ' +
                   f.explanation +
+                  overturned(f) +
                   ' expected ' +
                   JSON.stringify(f.expected) +
                   ' observed ' +
@@ -372,8 +384,11 @@ export function baselineData(run: RunReport) {
                 f.evaluation
                   ? [
                       // A judge's hash covers its instructions too, so editing them shows as a new evaluator.
+                      // Appeals are sampled, so an appealed finding counts under its first judge.
                       fingerprint([
-                        f.evaluation.evaluator,
+                        f.evaluation.appeal && 'original' in f.evaluation.appeal
+                          ? f.evaluation.appeal.original.evaluator
+                          : f.evaluation.evaluator,
                         f.expected,
                         ...(f.evaluation.judge ? [f.evaluation.judge.hash] : []),
                       ]),

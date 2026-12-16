@@ -7,7 +7,7 @@ import { afterAll, describe, test as vitest } from 'vitest';
 import { calibrationReportFromRows, serializeCalibrationReport, type CalibrationResultRow } from './calibration.js';
 import { evaluate, type EvaluationFinding } from './evaluation.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
-import type { Judge } from './judges.js';
+import { appealEffects, evaluatorForMode, requirementForMode, type AnyJudge, type AppealMode } from './judge-modes.js';
 import { assertionScope, type Finding } from './matchers.js';
 import { redactRecord } from './redaction.js';
 import { fingerprint, snapshot } from './records.js';
@@ -25,6 +25,11 @@ export interface JudgeTestOptions {
   minAgreement?: number;
   /** Write a calibration report here after the cases run, for `compareCalibrationReports`. */
   calibrationReport?: string;
+  /**
+   * Which judge to test. `pipeline` (the default) runs the judge with appeals at its sample rates,
+   * as tests run it. `off` tests the first judge alone. `only` tests the appeals judge alone.
+   */
+  appeal?: AppealMode;
   /** Names the judge version in the calibration report. Default: the judge's name and a hash of its prompt and models. */
   evaluatorVersion?: string;
 }
@@ -65,10 +70,12 @@ function checkOptions(options: JudgeTestOptions) {
   return { repeats, minAgreement };
 }
 
-export function registerJudgeTests(host: JudgeTestHost, judge: Judge, options: JudgeTestOptions = {}) {
+export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options: JudgeTestOptions = {}) {
   if (typeof judge?.evaluate !== 'function' || typeof judge.name !== 'string' || !judge.rubric)
     throw Error('test.judge needs a judge from defineJudge.');
   const { repeats, minAgreement } = checkOptions(options);
+  const mode = options.appeal ?? 'pipeline';
+  const evaluator = evaluatorForMode(judge, mode);
   const caseFile = resolve(options.cases ?? defaultCaseFile(judge.name));
   const cases = readJudgeCases(caseFile);
   if (!cases.length)
@@ -76,19 +83,24 @@ export function registerJudgeTests(host: JudgeTestHost, judge: Judge, options: J
       `Judge ${judge.name} has no cases in ${caseFile}. Add some, or run circuit generate --judge ${judge.name}.`,
     );
   const rows = new Map<string, CalibrationResultRow>();
-  describe(`judge ${judge.name}`, () => {
+  const group = mode === 'pipeline' ? `judge ${judge.name}` : `judge ${judge.name} (appeal: ${mode})`;
+  describe(group, () => {
     for (const item of cases) {
       if (!item.reviewed || !host.evaluationEnabled) {
         vitest.skip(item.reviewed ? item.id : `${item.id} (unreviewed)`, () => {});
         continue;
       }
-      host.test(item.id, { caseId: `judge ${judge.name} ${item.id}`, fixture: item }, async (env) => {
-        const requirement = caseRequirement(judge, item);
+      host.test(item.id, { caseId: `${group} ${item.id}`, fixture: item }, async (env) => {
+        const requirement = requirementForMode(caseRequirement(judge, item), mode);
         const record = await caseRecord(item, caseFile);
         const scope = assertionScope.getStore();
         const outcomes = await Promise.all(
           Array.from({ length: repeats }, () =>
-            evaluate(record, requirement, judge, scope?.redaction, { task: item.task, budget: env.runBudget }).then(
+            evaluate(record, requirement, evaluator, scope?.redaction, {
+              task: item.task,
+              budget: scope?.runBudget,
+              appeals: scope?.appeals,
+            }).then(
               (finding) => ({ finding }),
               (error: unknown) => ({ error }),
             ),
@@ -111,11 +123,15 @@ export function registerJudgeTests(host: JudgeTestHost, judge: Judge, options: J
         const verdicts = findings.map((finding) => finding.verdict);
         const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
         if (result.pass) return;
+        const effects = appealEffects(findings, item.expected);
         throw new JudgeDisagreement(
-          `Judge ${judge.name} gave ${verdicts.join(', ')} for case ${item.id}; expected ${item.expected}.` +
+          `Judge ${judge.name}${mode === 'pipeline' ? '' : ` (appeal: ${mode})`} gave ${verdicts.join(', ')} for case ${item.id}; expected ${item.expected}.` +
             (result.criticalFalsePass
               ? ' This critical case got a false pass.'
-              : ` Agreement ${round(result.agreement)}, needs ${minAgreement}.`),
+              : ` Agreement ${round(result.agreement)}, needs ${minAgreement}.`) +
+            (effects.fixed || effects.broke
+              ? ` Appeals fixed ${effects.fixed} and broke ${effects.broke} of these verdicts.`
+              : ''),
         );
       });
     }
@@ -124,7 +140,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: Judge, options: J
       afterAll(async () => {
         if (!rows.size) return;
         const ordered = cases.flatMap((item) => (rows.has(item.id) ? [rows.get(item.id)!] : []));
-        const version = options.evaluatorVersion ?? defaultVersion(judge, ordered);
+        const version = options.evaluatorVersion ?? defaultVersion(judge, ordered, mode);
         const report = calibrationReportFromRows(ordered, version, assertionScope.getStore()?.redaction);
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, serializeCalibrationReport(report), 'utf8');
@@ -137,10 +153,11 @@ function round(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-function defaultVersion(judge: Judge, rows: readonly CalibrationResultRow[]) {
+function defaultVersion(judge: AnyJudge, rows: readonly CalibrationResultRow[], mode: AppealMode) {
   const models = [...new Set(rows.flatMap((row) => row.evaluatorMetadata.map((m) => `${m.provider}/${m.model}`)))];
   const hash = fingerprint({ instructions: judge.instructions ?? null, rubric: judge.rubric, models });
-  return `${judge.name} ${models.join(', ') || 'unknown'} ${hash.slice(0, 12)}`;
+  const label = mode === 'pipeline' ? judge.name : `${judge.name} appeal:${mode}`;
+  return `${label} ${models.join(', ') || 'unknown'} ${hash.slice(0, 12)}`;
 }
 
 /** Adds one verdict to the test's findings, the way a matcher would, so reports count its cost. */

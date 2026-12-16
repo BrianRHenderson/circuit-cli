@@ -4,13 +4,13 @@
 import { relative, resolve } from 'node:path';
 import { glob } from 'tinyglobby';
 import { createServer } from 'vite';
-import type { Judge } from './judges.js';
+import type { AnyJudge } from './judge-modes.js';
 
 /** Where judges live when circuit.config.ts doesn't say. */
 export const defaultJudgePattern = 'judges/**/*.judge.ts';
 
 export interface FoundJudge {
-  judge: Judge;
+  judge: AnyJudge;
   /** The file that exports it, relative to the project root. */
   file: string;
 }
@@ -19,9 +19,9 @@ export interface FoundJudge {
  * A judge from defineJudge. Checked by shape rather than identity, because a judge file may load a
  * different copy of Circuit than the CLI does.
  */
-export function isJudge(value: unknown): value is Judge {
+export function isJudge(value: unknown): value is AnyJudge {
   if (!value || typeof value !== 'object') return false;
-  const candidate = value as Partial<Judge>;
+  const candidate = value as Partial<AnyJudge>;
   return (
     typeof candidate.name === 'string' &&
     typeof candidate.evaluate === 'function' &&

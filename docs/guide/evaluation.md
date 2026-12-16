@@ -123,6 +123,7 @@ const keywordJudge: Evaluator = {
 | `evidence` | `[{ eventId, excerpt? }]` citations into the record |
 | `evaluator` | `{ provider, model, version? }` |
 | `judge` | Set by Circuit when a [judge](/guide/judges#findings-name-the-judge) gave the verdict: `{ name, hash }` |
+| `appeal` | Set by Circuit when the verdict was [appealed](/guide/appeals#reading-the-results) or an appeal was skipped. Evaluators can't set it. |
 | `usage` | Optional token and cost usage |
 
 ### The brief
