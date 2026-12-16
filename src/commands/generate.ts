@@ -1,4 +1,5 @@
 // circuit generate: writes new unreviewed cases for one judge. Never part of circuit test.
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { generateCases, countGeneratorCalls, plannedCriteria } from '../case-generation.js';
 import type { Config } from '../config.js';
@@ -38,8 +39,12 @@ export async function generateCommand(command: GenerateCommand) {
   const generator = resolveGenerator(command.project.generator, command.generator);
   const { judge } = await findJudge(command.judge, { root, pattern: command.project.judges });
   const criteria = plannedCriteria(judge, command.criteria);
-  const out = resolve(root, command.out ?? defaultCaseFile(judge.name, root));
-  const from = resolve(root, command.from ?? out);
+  const caseFile = defaultCaseFile(judge.name, root);
+  const out = resolve(root, command.out ?? caseFile);
+  // Seeds default to the judge's own case file, wherever --out writes.
+  const from = resolve(root, command.from ?? caseFile);
+  if (!existsSync(from))
+    throw Error(`No seeds: ${from} doesn't exist. Pass --from with saved recordings or a case file.`);
   const seeds = await loadSeeds(from, command.project.redaction);
   if (!seeds.length) throw Error(`No seeds in ${from}. Pass --from with saved recordings or a case file.`);
   const plan = { judge, seeds, criteria, variants };

@@ -351,6 +351,14 @@ export default defineJudge({
       const again = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2']);
       expect(again.stdout).toContain('Added 0 unreviewed cases');
       expect(again.stdout).toContain('2 duplicates skipped');
+
+      // --out alone still seeds from the judge's own case file.
+      const elsewhere = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--out', 'generated.jsonl']);
+      expect(elsewhere.stderr).toBe('');
+      expect(elsewhere.stdout).toContain('1 model call (1 seed × 1 criterion)');
+      expect(readJudgeCases(join(project, 'generated.jsonl'))).toHaveLength(2);
+      const noSeeds = await cli(project, ['generate', '--judge', 'returns-desk', '--from', 'missing.jsonl']);
+      expect(noSeeds.stderr).toContain("No seeds: " + join(project, 'missing.jsonl') + " doesn't exist.");
     } finally {
       server.close();
     }
