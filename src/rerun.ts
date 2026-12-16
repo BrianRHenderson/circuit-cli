@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { stableId } from "./identity.js";
-import type { RunnerCase } from "./runner/types.js";
+import { ENGINE_ID_SOURCE, type RunnerCase } from "./runner/types.js";
 
 // Parse only selection fields. The report is never used as configuration.
 const reportSchema = z.object({
@@ -8,7 +8,7 @@ const reportSchema = z.object({
   cases: z.array(
     z.object({
       id: z.string().min(1),
-      idSource: z.enum(["stable", "vitest"]).optional(),
+      idSource: z.enum(["stable", ENGINE_ID_SOURCE]).optional(),
       verdict: z.enum(["pass", "fail", "error", "inconclusive", "skip"]),
       report: z
         .object({
@@ -23,7 +23,7 @@ const reportSchema = z.object({
 });
 type SelectionRow = {
   id: string;
-  source: "stable" | "vitest";
+  source: "stable" | typeof ENGINE_ID_SOURCE;
   fixtureHash: string | null;
 };
 export function parseRerun(
@@ -49,7 +49,7 @@ export function parseRerun(
   if (!selected.length) throw Error("Rerun report has no selected cases.");
   return selected.map((c) => ({
     id: c.id,
-    source: c.idSource ?? (c.report?.testId === c.id ? "stable" : "vitest"),
+    source: c.idSource ?? (c.report?.testId === c.id ? "stable" : ENGINE_ID_SOURCE),
     fixtureHash: c.report?.fixtureHash ?? null,
   }));
 }
@@ -76,9 +76,9 @@ export function selectRerun(
     return stableIds.get(t);
   };
   for (const row of rows) {
-    if (row.source === "vitest" && !allowFallback)
+    if (row.source === ENGINE_ID_SOURCE && !allowFallback)
       diagnostics.push("Fallback ID requires --allow-fallback-ids: " + row.id);
-    else if (row.source === "vitest")
+    else if (row.source === ENGINE_ID_SOURCE)
       warnings.push("Fallback Vitest ID is less reliable: " + row.id);
     const match = (t: RunnerCase) =>
       row.source === "stable" ? stableIdOf(t) === row.id : t.id === row.id;

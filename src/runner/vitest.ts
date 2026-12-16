@@ -8,10 +8,17 @@ import {
   type TestModule,
   type Vitest,
 } from 'vitest/node';
-// Brings in the TaskMeta fields Circuit stores on each test.
-import type {} from './vitest-task.js';
 import { manifest } from '../package.js';
-import type { RunHandle, RunListener, RunnerCase, RunnerOptions, RunnerResult, TestRunner } from './types.js';
+import { readCircuitMeta } from './vitest-task.js';
+import type {
+  RunHandle,
+  RunListener,
+  RunnerCase,
+  RunnerOptions,
+  RunnerResult,
+  RunnerSelection,
+  TestRunner,
+} from './types.js';
 
 type VitestOptions = ReturnType<typeof parseCLI>['options'];
 
@@ -19,7 +26,7 @@ function toCase(test: TestCase): RunnerCase {
   const suites: string[] = [];
   for (let parent = test.parent; parent.type === 'suite'; parent = parent.parent) suites.unshift(parent.name);
   const result = test.result(),
-    meta = test.meta();
+    meta = readCircuitMeta(test.meta());
   return {
     id: test.id,
     project: test.project.config.name ?? '',
@@ -53,8 +60,8 @@ function toResult(modules: readonly TestModule[], unhandled: readonly unknown[],
   return result;
 }
 
-/** Maps Circuit's settings onto Vitest's own options. */
-function vitestOptions({ args, include, exclude, fileConcurrency, isolation }: RunnerOptions) {
+/** Maps Circuit's settings onto Vitest's own options. Exported for tests. */
+export function vitestOptions({ args, include, exclude, fileConcurrency, isolation }: RunnerOptions) {
   const { filter, options } = parseCLI(['vitest', ...args]);
   const watch = !!options.watch;
   options.watch = watch;
@@ -89,9 +96,8 @@ class VitestRunner implements TestRunner {
   readonly namePattern?: string | RegExp;
   private readonly filter: string[];
   private readonly options: VitestOptions;
-  private readonly contexts: Vitest[] = [];
-  /** The context whose collected cases `runCases` can run, and its listener. */
-  private selected?: { ctx: Vitest; tests: Map<RunnerCase, TestCase>; target: { listener?: RunListener } };
+  /** Every context that is open and not yet closed by its handle. */
+  private readonly contexts = new Set<Vitest>();
 
   constructor(settings: RunnerOptions) {
     const { filter, options } = vitestOptions(settings);
@@ -103,11 +109,13 @@ class VitestRunner implements TestRunner {
 
   private async open(options: VitestOptions) {
     const ctx = await createVitest('test', { ...options, watch: false, silent: true });
-    this.contexts.push(ctx);
+    this.contexts.add(ctx);
     return ctx;
   }
 
-  async collect(scope: 'selected' | 'all') {
+  collect(scope: 'selected'): Promise<RunnerSelection>;
+  collect(scope: 'all'): Promise<RunnerResult>;
+  async collect(scope: 'selected' | 'all'): Promise<RunnerResult | RunnerSelection> {
     if (scope === 'all') {
       const ctx = await this.open({ ...this.options, project: undefined, testNamePattern: undefined, reporters: [] });
       const { testModules, unhandledErrors } = await ctx.collect([]);
@@ -116,9 +124,11 @@ class VitestRunner implements TestRunner {
     const tests = new Map<RunnerCase, TestCase>(),
       target: { listener?: RunListener } = {};
     const ctx = await this.open({ ...this.options, reporters: [reporterFor(() => target.listener)] });
-    this.selected = { ctx, tests, target };
     const { testModules, unhandledErrors } = await ctx.collect(this.filter);
-    return toResult(testModules, unhandledErrors, tests);
+    return {
+      ...toResult(testModules, unhandledErrors, tests),
+      runCases: (cases, listener) => runSelected(ctx, tests, target, cases, listener),
+    };
   }
 
   async run(listener: RunListener): Promise<RunHandle> {
@@ -127,28 +137,42 @@ class VitestRunner implements TestRunner {
       reporters: [reporterFor(() => listener)],
       silent: true,
     });
-    // startVitest closes its own context after a single run; watch mode is closed through the handle.
-    return { close: () => ctx.close() };
-  }
-
-  async runCases(cases: readonly RunnerCase[], listener: RunListener) {
-    const selected = this.selected;
-    if (!selected) throw Error("runCases needs an earlier collect('selected').");
-    const byModule = new Map<TestModule, TestCase[]>();
-    for (const item of cases) {
-      const test = selected.tests.get(item);
-      if (!test) throw Error('Case was not collected by this runner: ' + item.fullName);
-      const group = byModule.get(test.module);
-      if (group) group.push(test);
-      else byModule.set(test.module, [test]);
-    }
-    selected.target.listener = listener;
-    await selected.ctx.runTestSpecifications([...byModule].map(([module, tests]) => module.toTestSpecification(tests)));
+    // A single run closes its own context. In watch mode the handle closes it.
+    if (!ctx) return { close: async () => {} };
+    this.contexts.add(ctx);
+    return {
+      close: async () => {
+        this.contexts.delete(ctx);
+        await ctx.close();
+      },
+    };
   }
 
   async close() {
-    await Promise.all(this.contexts.splice(0).map((ctx) => ctx.close()));
+    const open = [...this.contexts];
+    this.contexts.clear();
+    await Promise.all(open.map((ctx) => ctx.close()));
   }
+}
+
+/** Runs the given cases from one selection, grouped by test file. */
+async function runSelected(
+  ctx: Vitest,
+  tests: ReadonlyMap<RunnerCase, TestCase>,
+  target: { listener?: RunListener },
+  cases: readonly RunnerCase[],
+  listener: RunListener,
+) {
+  const byModule = new Map<TestModule, TestCase[]>();
+  for (const item of cases) {
+    const test = tests.get(item);
+    if (!test) throw Error('Case was not collected by this runner: ' + item.fullName);
+    const group = byModule.get(test.module);
+    if (group) group.push(test);
+    else byModule.set(test.module, [test]);
+  }
+  target.listener = listener;
+  await ctx.runTestSpecifications([...byModule].map(([module, group]) => module.toTestSpecification(group)));
 }
 
 export function createVitestRunner(options: RunnerOptions): TestRunner {

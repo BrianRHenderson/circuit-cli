@@ -489,7 +489,7 @@ async function main() {
         return id ? [[test.id, { id, fixtureHash }]] : [];
       }));
       process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
-      await runner.runCases(result.selected.map((s) => s.test), listener);
+      await selection.runCases(result.selected.map((s) => s.test), listener);
     } catch (error) {
       const message = redact(serializeError(error).message, redaction);
       console.error(message);

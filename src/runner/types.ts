@@ -34,6 +34,18 @@ export interface RunnerResult {
   errors: string[];
 }
 
+/** The tests `collect('selected')` found, and the means to run some of them. */
+export interface RunnerSelection extends RunnerResult {
+  /** Runs exactly these cases. They must come from this selection. */
+  runCases(cases: readonly RunnerCase[], listener: RunListener): Promise<void>;
+}
+
+/**
+ * Where a case ID came from. `vitest` is the engine's own ID, used when the test
+ * has no stable one. The value is kept so older reports still parse.
+ */
+export const ENGINE_ID_SOURCE = 'vitest';
+
 export interface RunListener {
   onRunStart?(): void;
   onRunEnd(result: RunnerResult, interrupted: boolean): Promise<void> | void;
@@ -43,18 +55,22 @@ export interface RunHandle {
   close(): Promise<void>;
 }
 
-/** Discovers and runs tests. The CLI depends on this, never on an engine. */
+/**
+ * Discovers and runs tests. The CLI depends on this, never on an engine.
+ * Each `collect` and `run` opens engine state that stays open until its handle
+ * is closed; `close` closes whatever is still open.
+ */
 export interface TestRunner {
   /** True when the engine was asked to rerun on file changes. */
   readonly watch: boolean;
   /** The user's test-name filter, if any. */
   readonly namePattern?: string | RegExp;
-  /** Discovers tests without running them. `all` ignores file, name and project filters. */
-  collect(scope: 'selected' | 'all'): Promise<RunnerResult>;
+  /** Discovers the selected tests, which can then be run with `runCases`. */
+  collect(scope: 'selected'): Promise<RunnerSelection>;
+  /** Discovers every test. `all` ignores file, name and project filters. */
+  collect(scope: 'all'): Promise<RunnerResult>;
   /** Runs the selected tests. In watch mode it keeps running until the handle is closed. */
   run(listener: RunListener): Promise<RunHandle>;
-  /** Runs exactly these cases, taken from an earlier `collect('selected')`. */
-  runCases(cases: readonly RunnerCase[], listener: RunListener): Promise<void>;
   close(): Promise<void>;
 }
 

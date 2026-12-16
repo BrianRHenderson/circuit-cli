@@ -1,15 +1,27 @@
-import type { TestContext } from 'vitest';
+import type { TaskMeta, TestContext } from 'vitest';
 import type { CasePath, Registration } from '../identity.js';
 import type { TestReport } from '../index.js';
 
-// What Circuit stores on a Vitest test. The Vitest runner reads it back into a RunnerCase.
-declare module 'vitest' {
-  interface TaskMeta {
-    /** Set when the test is registered, for stable IDs and rerun. */
-    circuitRegistration?: Registration;
-    /** Set when the test finishes. */
-    circuit?: TestReport;
-  }
+/**
+ * What Circuit stores in a Vitest test's meta. It is typed here rather than by
+ * augmenting Vitest's `TaskMeta`, so the published types don't change for consumers.
+ */
+export type CircuitMeta = TaskMeta & {
+  /** Set when the test is registered, for stable IDs and rerun. */
+  circuitRegistration?: Registration;
+  /** Set when the test finishes. */
+  circuit?: TestReport;
+};
+
+/** The meta for a test Circuit registers. */
+export function registrationMeta(registration: Registration): TaskMeta {
+  const meta: CircuitMeta = { circuitRegistration: registration };
+  return meta;
+}
+
+/** Reads Circuit's fields from a test's meta. */
+export function readCircuitMeta(meta: TaskMeta): CircuitMeta {
+  return meta as CircuitMeta;
 }
 
 /**

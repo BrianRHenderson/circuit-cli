@@ -2,7 +2,7 @@
 
 ## [0.3.0](https://www.npmjs.com/package/circuit-cli/v/0.3.0) - 2026-12-16
 
-AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15), [#16](https://github.com/BrianRHenderson/circuit-cli/pull/16), [#17](https://github.com/BrianRHenderson/circuit-cli/pull/17))
+AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15), [#16](https://github.com/BrianRHenderson/circuit-cli/pull/16), [#17](https://github.com/BrianRHenderson/circuit-cli/pull/17), [#18](https://github.com/BrianRHenderson/circuit-cli/pull/18))
 
 ### Added
 
@@ -31,7 +31,9 @@ AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.co
 - The built-in judges report a provider outage (HTTP 429 or 5xx, a network failure or a timeout) as an `InfrastructureError`, so the trial is retried when `retries` is set. Before, it was a plain error and never retried. Other HTTP errors still aren't retried.
 - `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
 - The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
-- Test discovery and rerun go through an internal runner interface. Vitest is still the engine, and the public API and report format are unchanged.
+- Running, listing and `--rerun` go through an internal runner interface. Vitest is still the engine, and the public API and report format are unchanged. ([#18](https://github.com/BrianRHenderson/circuit-cli/pull/18))
+- `circuit list` and the `--rerun` preflight now exit 2 when a test file has an error inside a nested `describe`. Before, only module-level and unhandled errors counted.
+- `circuit generate` and `circuit review` load their code only when their command runs, so other commands don't import them.
 
 See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for the trade-off in how baselines treat appealed findings.
 

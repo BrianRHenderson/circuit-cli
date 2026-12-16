@@ -10,14 +10,14 @@ import { verdictForName } from './internal.js';
 import type { BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
-import type { RunnerResult } from './runner/types.js';
+import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
   id: string;
   name: string;
-  /** `vitest` marks a runner-native fallback ID; the value is kept so older reports still parse. */
-  idSource?: 'stable' | 'vitest';
+  /** `ENGINE_ID_SOURCE` marks a runner-native fallback ID. */
+  idSource?: 'stable' | typeof ENGINE_ID_SOURCE;
   location: string;
   verdict: Outcome;
   message: string;
@@ -59,7 +59,7 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
       const report = test.report;
       return {
         id: report?.testId ?? test.id,
-        idSource: report ? 'stable' : 'vitest',
+        idSource: report ? 'stable' : ENGINE_ID_SOURCE,
         name: test.fullName,
         location: test.file + (test.line ? ':' + test.line : ''),
         verdict: classifyTestOutcome(test.state, test.errors.map((e) => e.name), report?.verdict),

@@ -4,7 +4,7 @@ import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './
 import { afterAll, describe, test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
 import { stableId } from './identity.js';
-import { taskPath } from './runner/vitest-task.js';
+import { registrationMeta, taskPath } from './runner/vitest-task.js';
 import {
   BudgetLedger,
   createEnvironment,
@@ -288,7 +288,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { timeout, execute, registration } = prepare(
       typeof second === 'function' ? (typeof third === 'number' ? { timeout: third } : {}) : second,
     );
-    return register(name, { timeout, meta: { circuitRegistration: registration } }, async (ctx) => execute(ctx, fn));
+    return register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) => execute(ctx, fn));
   };
   function each<T>(input: readonly T[] | DatasetSelection<T>) {
     const selection = Array.isArray(input) ? undefined : (input as DatasetSelection<T>);
@@ -303,7 +303,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         // Vitest formats all other placeholders; preserve the original row index.
         const title = name.replace(/%%/g, '__vitest_escaped_%__').replaceAll('%#', String(index))
           .replaceAll('%$', String(index + 1)).replaceAll('__vitest_escaped_%__', '%%');
-        register.for([row])(title, { timeout, meta: { circuitRegistration: registration } },
+        register.for([row])(title, { timeout, meta: registrationMeta(registration) },
           async (value, ctx) => execute(ctx, (context) => fn(value, context)));
       });
     };
@@ -319,7 +319,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         // repeats is the judge-test knob, so trials and minPassRate can't multiply or decide it.
         test(name, testOptions, callback) {
           const { timeout, execute, registration } = prepare(testOptions, undefined, { trials: 1, minPassRate: 1 });
-          register(name, { timeout, meta: { circuitRegistration: registration } }, async (ctx) =>
+          register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) =>
             execute(ctx, (context) => callback(context)),
           );
         },
