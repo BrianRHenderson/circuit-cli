@@ -71,6 +71,7 @@ export default defineConfig({
           { text: 'Replay', link: '/guide/replay' },
           { text: 'Redaction', link: '/guide/redaction' },
           { text: 'Model-graded evaluation', link: '/guide/evaluation' },
+          { text: 'AI judges', link: '/guide/judges' },
         ],
       },
       {

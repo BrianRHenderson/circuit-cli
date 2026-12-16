@@ -147,7 +147,7 @@ All flags: [CLI](/reference/cli).
 | --- | --- |
 | `circuit-cli` | Test files. Registers matchers, and re-exports `core`, `evidence` and `config` |
 | `circuit-cli/core` | `runAgent`, `defineAdapter`, `defineModelCall`, `createEnvironment` outside Vitest |
-| `circuit-cli/evidence` | `safeEvidence`, `saveExecution`, `loadExecution`, `evaluate`, `openAIEvaluator`, `ollamaEvaluator` |
+| `circuit-cli/evidence` | `safeEvidence`, `saveExecution`, `loadExecution`, `evaluate`, `defineJudge`, `anthropicEvaluator`, `openAIEvaluator`, `ollamaEvaluator`, `createEvaluator` |
 | `circuit-cli/config` | `defineConfig`, `resolveConfig` |
 | `circuit-cli/ai` | `aiAgent` for the [Vercel AI SDK](/guide/ai-sdk) |
 | `circuit-cli/testing` | `checkAdapterConformance` |

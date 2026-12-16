@@ -20,7 +20,7 @@ test.each(rows | selection)(name, (row, ctx) => void | Promise<void>): void
 
 A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials](/guide/trials). Also has `skip`, `only`, `concurrent`, `todo`, `extend` and `for`.
 
-`options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator` and `setup`.
+`options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`.
 
 #### Test context
 
@@ -161,17 +161,22 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `replay(record, check)` | Run `check` on a replay copy and return its result |
 | `safeEvidence(record, redaction?)` | Redact and re-validate a record |
 | `redact(value, redaction?)` | Redact any JSON value |
-| `evaluate(record, criterion, evaluator, redaction?)` | Run one [evaluation](/guide/evaluation) |
-| `evaluateRequirements(record, criteria, evaluator, redaction?)` | Run several |
+| `evaluate(record, criterion, evaluator, redaction?, { task }?)` | Run one [evaluation](/guide/evaluation). `task` is the [task under test](/guide/judges#the-task-under-test). |
+| `evaluateRequirements(record, criteria, evaluator, redaction?, { task }?)` | Run several |
+| `defineJudge({ name, evaluator, instructions?, rubric? })` | Define an [AI judge](/guide/judges) for one agent |
+| `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
 | `openAIEvaluator({ apiKey, model, baseURL?, provider?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
 | `ollamaEvaluator({ model, baseURL? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
+| `createEvaluator({ provider, model, apiKey?, baseURL? })` | A built-in judge [chosen by provider name](/guide/judges#choosing-a-provider-by-name) or alias. Without `baseURL`, the key defaults to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
+| `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
+| `providerNames` | `['anthropic', 'openai', 'ollama']` |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
 | `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
 | `serializeCalibrationReport(report)` | Validate a report and return it as JSON |
 | `parseCalibrationReport(json)` | Parse and validate a saved report |
 | `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `Criterion`, `EvaluationFinding`, `CalibrationReport`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `JudgeOptions`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `CalibrationReport`, `Redaction`.
 
 An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets).
 

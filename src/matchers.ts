@@ -39,6 +39,8 @@ export interface AssertionScope {
   findings: Finding[];
   redaction?: Redaction;
   evaluator?: Evaluator;
+  /** The test's `task` option, passed to evaluators in their brief. */
+  task?: string;
   evaluationEnabled?: boolean;
   runBudget?: import('./controllers.js').Environment['runBudget'];
 }
@@ -290,7 +292,10 @@ const builtins = {
     if (scope?.evaluationEnabled === false) throw Error('Evaluation is disabled.');
     const selected = evaluator ?? scope?.evaluator;
     if (!selected) throw Error('An explicit evaluator is required.');
-    const result = await evaluate(value, criterion, selected, scope?.redaction, scope?.runBudget);
+    const result = await evaluate(value, criterion, selected, scope?.redaction, {
+      task: scope?.task,
+      budget: scope?.runBudget,
+    });
     return {
       pass: result.verdict === 'inconclusive' ? null : result.verdict === 'pass',
       expected: criterion,

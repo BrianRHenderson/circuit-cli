@@ -55,6 +55,8 @@ Rules accumulate across config layers. A test can add rules; it can't remove the
 | JSON and JUnit reports, `circuit list --reporter json` | ✅ always |
 | `circuit inspect` and `circuit replay` output | ✅ always |
 | Evidence sent to an evaluator | ✅ always |
+| A test's [`task`](/guide/judges#the-task-under-test) sent to an evaluator | ✅ always |
+| A judge's [instructions](/guide/judges#instructions) | ❌ no, sent as written |
 | Records your test code holds in memory | ❌ no, so assertions see real values |
 | Standalone helpers called outside tests | Only with options passed explicitly |
 

@@ -506,7 +506,7 @@ it('does not let evaluators hide a hard guarantee violation during settlement', 
           },
         },
         undefined,
-        { endpoint: coordinator.endpoint, generation },
+        { budget: { endpoint: coordinator.endpoint, generation } },
       ),
     ).rejects.toThrow(/guarantee violated/);
   } finally {
