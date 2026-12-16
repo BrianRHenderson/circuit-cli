@@ -12,7 +12,7 @@ export default defineConfig({
   lastUpdated: true,
   base,
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo-small.svg` }],
     ['meta', { name: 'theme-color', content: '#0d9488' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: 'Circuit | Test AI agents with Vitest' }],
@@ -21,7 +21,7 @@ export default defineConfig({
     theme: { light: 'github-light', dark: 'github-dark' },
   },
   themeConfig: {
-    logo: '/logo.svg',
+    logo: '/logo-small.svg',
     siteTitle: 'Circuit',
     nav: [
       { text: 'Guide', link: '/guide/quickstart', activeMatch: '/guide/' },
