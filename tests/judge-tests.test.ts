@@ -228,6 +228,18 @@ const judgeTest = suiteTest({ artifacts: 'never' });
 judgeTest.judge(countedDesk, { cases: caseFile, repeats: 2, calibrationReport: reportFile, evaluatorVersion: 'v1' });
 suiteTest({ evaluation: false }).judge(countedDesk, { cases: caseFile });
 
+// The report is written after the cases, outside their scope, and must still use the suite's redaction.
+const redactedFile = join(dir, 'redacted.jsonl');
+writeFileSync(
+  redactedFile,
+  JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
+);
+const redactedReport = join(dir, 'calibration', 'redacted.json');
+suiteTest({ artifacts: 'never', redaction: { secrets: ['30-day'] } }).judge(
+  defineJudge({ ...deskOptions, name: 'redacted-desk', evaluator: windowChecker() }),
+  { cases: redactedFile, calibrationReport: redactedReport, evaluatorVersion: 'desk-30-day' },
+);
+
 afterAll(() => {
   // Four reviewed cases, judged twice each. The unreviewed case and the evaluation: false suite cost nothing.
   expect(calls.judgeRun).toBe(8);
@@ -240,6 +252,9 @@ afterAll(() => {
     ['inline', 'pass', ['pass', 'pass']],
   ]);
   expect(report.rows[0]!.critical).toBe(true);
+  const redacted = readFileSync(redactedReport, 'utf8');
+  expect(redacted).not.toContain('30-day');
+  expect(parseCalibrationReport(redacted).rows).toHaveLength(1);
 });
 
 circuitTest('a judge test reports its findings like any Circuit test', async ({ task }) => {

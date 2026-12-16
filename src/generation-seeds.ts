@@ -8,6 +8,8 @@ import { redactRecord, type Redaction } from './redaction.js';
 import { fingerprint, type Execution } from './records.js';
 
 export interface Seed {
+  /** What the agent was asked to do, when the seed case says. Generated cases keep it. */
+  task?: string;
   input: unknown;
   output: unknown;
   toolCalls?: JudgeCaseToolCall[];
@@ -77,21 +79,27 @@ export async function loadSeeds(path: string, redaction?: Redaction): Promise<Se
     // Only reviewed cases: unreviewed ones are guesses, and variants of guesses drift.
     for (const item of readJudgeCases(path).filter((item) => item.reviewed)) {
       const source = `${path} case ${item.id}`;
+      const task = item.task === undefined ? {} : { task: String(redactRecord(item.task, redaction)) };
       if (item.record !== undefined) {
         const seed = fromRecord(await caseRecord(item, path), source, redaction);
-        if (seed) seeds.push(seed);
+        if (seed) seeds.push({ ...task, ...seed });
         continue;
       }
       const redacted = redactRecord(
         { input: item.input, output: item.output, ...(item.toolCalls ? { toolCalls: item.toolCalls } : {}) },
         redaction,
-      ) as Omit<Seed, 'source'>;
-      seeds.push({ ...redacted, source });
+      ) as Omit<Seed, 'source' | 'task'>;
+      seeds.push({ ...task, ...redacted, source });
     }
   }
   const seen = new Set<string>();
   return seeds.filter((seed) => {
-    const hash = fingerprint({ input: seed.input, output: seed.output, toolCalls: seed.toolCalls ?? null });
+    const hash = fingerprint({
+      task: seed.task ?? null,
+      input: seed.input,
+      output: seed.output,
+      toolCalls: seed.toolCalls ?? null,
+    });
     if (seen.has(hash)) return false;
     seen.add(hash);
     return true;

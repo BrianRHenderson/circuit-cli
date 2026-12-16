@@ -9,7 +9,7 @@ import { evaluate, type EvaluationFinding } from './evaluation.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
 import { appealEffects, evaluatorForMode, requirementForMode, type AnyJudge, type AppealMode } from './judge-modes.js';
 import { assertionScope, type Finding } from './matchers.js';
-import { redactRecord } from './redaction.js';
+import { redactRecord, type Redaction } from './redaction.js';
 import { fingerprint, snapshot } from './records.js';
 import type { TrialEnvironment } from './trials.js';
 
@@ -83,6 +83,8 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
       `Judge ${judge.name} has no cases in ${caseFile}. Add some, or run circuit generate --judge ${judge.name}.`,
     );
   const rows = new Map<string, CalibrationResultRow>();
+  // afterAll runs outside the test's assertion scope, so the policy is kept from the cases.
+  let reportRedaction: Redaction | undefined;
   const group = mode === 'pipeline' ? `judge ${judge.name}` : `judge ${judge.name} (appeal: ${mode})`;
   describe(group, () => {
     for (const item of cases) {
@@ -94,6 +96,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         const requirement = requirementForMode(caseRequirement(judge, item), mode);
         const record = await caseRecord(item, caseFile);
         const scope = assertionScope.getStore();
+        reportRedaction = scope?.redaction;
         const outcomes = await Promise.all(
           Array.from({ length: repeats }, () =>
             evaluate(record, requirement, evaluator, scope?.redaction, {
@@ -141,7 +144,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         if (!rows.size) return;
         const ordered = cases.flatMap((item) => (rows.has(item.id) ? [rows.get(item.id)!] : []));
         const version = options.evaluatorVersion ?? defaultVersion(judge, ordered, mode);
-        const report = calibrationReportFromRows(ordered, version, assertionScope.getStore()?.redaction);
+        const report = calibrationReportFromRows(ordered, version, reportRedaction);
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, serializeCalibrationReport(report), 'utf8');
       });

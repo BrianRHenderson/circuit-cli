@@ -13,8 +13,8 @@ import { fingerprint } from './records.js';
 
 const rules = [
   'You write test cases for an AI judge that grades an AI agent.',
-  'You get one criterion and a seed: the input the agent got, the tools it called and the output it gave.',
-  'Write the requested number of new outputs for the same input and tool calls. Change only the output.',
+  'You get one criterion and a seed: the task the agent was given when there is one, the input it got, the tools it called and the output it gave.',
+  'Write the requested number of new outputs for the same task, input and tool calls. Change only the output.',
   'Mix outputs that meet the criterion with outputs that do not.',
   'Make each failing output fail for one clear reason, such as dropping a required fact, adding a prohibited claim, claiming an action no tool performed, or changing the tone.',
   'Keep every output realistic for this agent.',
@@ -87,6 +87,7 @@ export function generationPrompt(judge: AnyJudge, criterion: Criterion, seed: Se
   const user = JSON.stringify({
     criterion: shown,
     seed: {
+      ...(seed.task === undefined ? {} : { task: seed.task }),
       input: seed.input,
       toolCalls: seed.toolCalls ?? [],
       output: seed.output,
@@ -143,6 +144,7 @@ export async function generateCases(
           const draft = parseJudgeCase({
             id: 'pending',
             criterion: key,
+            ...(seed.task === undefined ? {} : { task: seed.task }),
             input: seed.input,
             output: readOutput(variant.output, prompt.outputFormat as 'text' | 'json'),
             ...(seed.toolCalls?.length ? { toolCalls: seed.toolCalls } : {}),

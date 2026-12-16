@@ -58,7 +58,10 @@ export async function discoverJudges(
 ): Promise<Map<string, FoundJudge>> {
   const root = resolve(options.root ?? process.cwd());
   const patterns = [options.pattern ?? defaultJudgePattern].flat();
-  const files = (await glob(patterns, { cwd: root, absolute: true, ignore: ['**/node_modules/**'] })).sort();
+  // tinyglobby returns forward slashes; resolve() gives the platform's own form.
+  const files = (await glob(patterns, { cwd: root, absolute: true, ignore: ['**/node_modules/**'] }))
+    .map((file) => resolve(file))
+    .sort();
   if (options.load) return indexJudges(root, files, options.load);
   return withViteLoader(root, (load) => indexJudges(root, files, load));
 }

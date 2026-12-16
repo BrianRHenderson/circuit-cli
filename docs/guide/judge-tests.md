@@ -35,7 +35,7 @@ A case file has one JSON object per line. By default `test.judge` reads `judges/
 | `input`, `output` | The short form: what the agent got and what it answered. Any JSON. |
 | `toolCalls` | With the short form: `[{ name, input?, result? }]`, or `{ name, input?, error }` for a failed call |
 | `record` | The long form: the path of a saved [execution record](/guide/execution-records), relative to the case file |
-| `task` | What the agent was asked to do. The judge gets it like a test's [`task`](/guide/judges#the-task-under-test). |
+| `task` | What the agent was asked to do. The judge gets it like a test's [`task`](/guide/judges#the-task-under-test), and generated variants keep it. |
 | `reviewed` | Only `true` cases run. Others show as skipped. |
 | `origin` | `hand`, `recording` or `generated` |
 | `generator` | For generated cases: `{ provider, model, promptHash }` |
