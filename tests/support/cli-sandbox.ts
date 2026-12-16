@@ -1,7 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The repo root, from this file's location, so the helper works whatever directory Vitest starts in.
+const repo = fileURLToPath(new URL('../..', import.meta.url));
 
 /** A throwaway project with its own build of Circuit, for tests that run the CLI on generated test files. */
 export interface CliSandbox {
@@ -18,16 +22,27 @@ export interface CliSandbox {
  * leave intentionally failing fixtures where the repo's own Vitest run would collect them.
  */
 export function createCliSandbox(prefix: string): CliSandbox {
-  const repo = process.cwd();
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  copyFileSync(join(repo, 'package.json'), join(dir, 'package.json'));
-  // A junction needs no extra rights on Windows. Other platforms ignore the type.
-  symlinkSync(resolve(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
-  execFileSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')], { cwd: repo });
+  try {
+    copyFileSync(join(repo, 'package.json'), join(dir, 'package.json'));
+    // A junction needs no extra rights on Windows. Other platforms ignore the type.
+    symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
+    const build = spawnSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')], { cwd: repo, encoding: 'utf8' });
+    // tsc prints its errors to stdout, so keep both streams in the message.
+    if (build.status !== 0) throw new Error(`Sandbox build failed:\n${build.stdout}${build.stderr}`);
+  } catch (error) {
+    // The caller never gets a sandbox to remove, so a failed build cleans up after itself.
+    removeSandboxDir(dir);
+    throw error;
+  }
   return {
     dir,
     cli: join(dir, 'dist', 'cli.js'),
-    // Removing the directory removes the link, never the repo's node_modules behind it.
-    remove: () => rmSync(dir, { recursive: true, force: true }),
+    remove: () => removeSandboxDir(dir),
   };
+}
+
+// Removing the directory removes the link, never the repo's node_modules behind it.
+function removeSandboxDir(dir: string): void {
+  rmSync(dir, { recursive: true, force: true });
 }

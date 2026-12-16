@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.2](https://www.npmjs.com/package/circuit-cli/v/0.3.2) - 2026-12-16
+
+Follow-up fixes from the 0.3.1 review. No changes to the published API. ([#20](https://github.com/BrianRHenderson/circuit-cli/pull/20))
+
+### Fixed
+
+- The changelog headings for 0.2.0 and 0.3.0 link to their GitHub releases. Neither version was published to npm, so their npm links were dead.
+- The docs site reads its version from `package.json`, so the navigation can no longer show a stale version. The docs workflow now also runs when `package.json` changes.
+- Repo tests: the tests that run the CLI find the repo from their own location, not the working directory, so they work when Vitest starts outside the repo root. A failed sandbox build removes its temp directory instead of leaving it behind, and its error shows the `tsc` output. The `circuit diff` CLI test uses the same sandbox, so it no longer builds into `.circuit/` in the repo. A new test checks that the version in the execution-records docs example matches `package.json`.
+
 ## [0.3.1](https://www.npmjs.com/package/circuit-cli/v/0.3.1) - 2026-12-16
 
 Fixes a test-suite leak. 0.3.0 was never published to npm, so this is the first release with the 0.3.0 changes. ([#19](https://github.com/BrianRHenderson/circuit-cli/pull/19))
@@ -8,7 +18,7 @@ Fixes a test-suite leak. 0.3.0 was never published to npm, so this is the first 
 
 - The repo's own `pnpm test` no longer picks up intentionally failing rerun fixtures. The CLI tests that run generated test files now build them in a temp directory outside the repo, not inside it, so an interrupted or parallel run can't leave a fixture where Vitest collects it.
 
-## [0.3.0](https://www.npmjs.com/package/circuit-cli/v/0.3.0) - 2026-12-16
+## [0.3.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.3.0) - 2026-12-16
 
 AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.com/BrianRHenderson/circuit-cli/pull/15), [#16](https://github.com/BrianRHenderson/circuit-cli/pull/16), [#17](https://github.com/BrianRHenderson/circuit-cli/pull/17), [#18](https://github.com/BrianRHenderson/circuit-cli/pull/18))
 
@@ -45,7 +55,7 @@ AI judges, Claude as a judge, appeals, and judge tests. ([#15](https://github.co
 
 See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for the trade-off in how baselines treat appealed findings.
 
-## [0.2.0](https://www.npmjs.com/package/circuit-cli/v/0.2.0) - 2026-12-15
+## [0.2.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.2.0) - 2026-12-15
 
 Improvements from running Circuit against a local Ollama model. ([#13](https://github.com/BrianRHenderson/circuit-cli/pull/13))
 

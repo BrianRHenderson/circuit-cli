@@ -2,6 +2,7 @@ import { test, expect } from 'vitest';
 import { createEnvironment, defineAdapter, runAgent } from '../src/core.js';
 import { compareTraces } from '../src/trace-diff.js';
 import { metrics, validateExecution } from '../src/records.js';
+import { createCliSandbox } from './support/cli-sandbox.js';
 
 async function capture(reverse = false, tokens = 42) {
   const env = createEnvironment();
@@ -101,20 +102,11 @@ test('does not guess ambiguous repeated sibling pairings', async () => {
 });
 
 test('CLI returns verdict exit codes and redacts both streams', async () => {
-  const { copyFile, mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises');
-  const { resolve, join } = await import('node:path');
+  const { writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
   const { spawnSync } = await import('node:child_process');
-  const root = resolve('.');
-  await mkdir(join(root, '.circuit'), { recursive: true });
-  const dir = await mkdtemp(join(root, '.circuit', 'trace-diff-test-'));
+  const { dir, cli, remove } = createCliSandbox('circuit-trace-diff-');
   try {
-    const build = spawnSync(
-      process.execPath,
-      [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')],
-      { cwd: root, encoding: 'utf8' },
-    );
-    expect(build.status, build.stderr + build.stdout).toBe(0);
-    await copyFile(join(root, 'package.json'), join(dir, 'package.json'));
     const a = await capture(),
       b = await capture(true, 43);
     const partial = {
@@ -138,7 +130,7 @@ test('CLI returns verdict exit codes and redacts both streams', async () => {
       spawnSync(
         process.execPath,
         [
-          join(dir, 'dist', 'cli.js'),
+          cli,
           'diff',
           join(dir, left),
           join(dir, right),
@@ -160,6 +152,6 @@ test('CLI returns verdict exit codes and redacts both streams', async () => {
       expect(result.stdout + result.stderr).not.toContain('secret-SENTINEL');
     }
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    remove();
   }
 }, 30000);

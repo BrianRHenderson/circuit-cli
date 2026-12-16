@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { costUnits, RunBudgetLedger } from '../src/run-budget.js';
+
+// The CLI tests build into the repo's dist/ and run the fixture configs from the repo root, wherever Vitest starts.
+const repo = fileURLToPath(new URL('..', import.meta.url));
 
 describe('run budget ledger', () => {
   it('rounds decimal amounts at the billionth without floating-point scaling', () => {
@@ -113,7 +117,7 @@ it('enforces one call across separate test files and reports the blocked operati
       execFile(
         process.execPath,
         args,
-        { cwd: process.cwd(), env, timeout: 20000, maxBuffer: 2_000_000 },
+        { cwd: repo, env, timeout: 20000, maxBuffer: 2_000_000 },
         (error, stdout, stderr) => {
           if (error && typeof error.code !== 'number') return reject(error);
           resolvePromise({
@@ -124,12 +128,12 @@ it('enforces one call across separate test files and reports the blocked operati
         },
       );
     });
-  const build = await execute([resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json']);
+  const build = await execute([resolve(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json']);
   expect(build.code, build.stderr + build.stdout).toBe(0);
   const directory = await mkdtemp(join(tmpdir(), 'circuit-budget-test-'));
   const output = join(directory, 'calls.txt');
   const run = await execute(
-    [resolve('dist/cli.js'), 'test', '--circuit-config', 'tests/run-budget-fixtures/config.ts'],
+    [resolve(repo, 'dist/cli.js'), 'test', '--circuit-config', 'tests/run-budget-fixtures/config.ts'],
     { ...process.env, BUDGET_RACE_FILE: output },
   );
   expect(run.code).toBe(2);
@@ -253,9 +257,9 @@ it('resets the coordinator for a watch rerun', async () => {
   const output = join(directory, 'calls.txt');
   const child = spawn(
     process.execPath,
-    [resolve('dist/cli.js'), 'test', '--watch', '--circuit-config', 'tests/run-budget-fixtures/config.ts'],
+    [resolve(repo, 'dist/cli.js'), 'test', '--watch', '--circuit-config', 'tests/run-budget-fixtures/config.ts'],
     {
-      cwd: process.cwd(),
+      cwd: repo,
       env: { ...process.env, BUDGET_RACE_FILE: output },
       stdio: ['pipe', 'pipe', 'pipe'],
     },
@@ -274,7 +278,7 @@ it('resets the coordinator for a watch rerun', async () => {
     const reports = (stdout.match(/"runBudget":/g) ?? []).length;
     if (reports >= 1 && !rerunRequested) {
       rerunRequested = true;
-      void utimes(resolve('tests/run-budget-fixtures/a.budget.ts'), new Date(), new Date());
+      void utimes(resolve(repo, 'tests/run-budget-fixtures/a.budget.ts'), new Date(), new Date());
     }
     if (reports >= 2 && !stopped) {
       stopped = true;
@@ -328,7 +332,7 @@ it('retains a hard reservation when a dispatched worker dies', async () => {
   const coordinator = await startBudgetCoordinator({ cost: 1 });
   try {
     const generation = (await budgetRequest(coordinator.endpoint, { action: 'generation' })).generation!;
-    const moduleUrl = pathToFileURL(resolve('dist/run-budget-ipc.js')).href;
+    const moduleUrl = pathToFileURL(resolve(repo, 'dist/run-budget-ipc.js')).href;
     const program = `import { budgetRequest, startBudgetSession } from ${JSON.stringify(moduleUrl)};
       const endpoint = JSON.parse(process.env.BUDGET_ENDPOINT);
       await startBudgetSession(endpoint);
@@ -616,8 +620,8 @@ it('rejects unsupported extended fixtures when run budgets are enabled', async (
   const result = await new Promise<{ code: number; stdout: string }>((done, reject) => {
     execFile(
       process.execPath,
-      [resolve('dist/cli.js'), 'test', '--circuit-config', 'tests/run-budget-fixtures/extended-config.ts'],
-      { cwd: process.cwd(), timeout: 15000, maxBuffer: 2_000_000 },
+      [resolve(repo, 'dist/cli.js'), 'test', '--circuit-config', 'tests/run-budget-fixtures/extended-config.ts'],
+      { cwd: repo, timeout: 15000, maxBuffer: 2_000_000 },
       (error, stdout) => {
         if (error && typeof error.code !== 'number') return reject(error);
         done({ code: typeof error?.code === 'number' ? error.code : 0, stdout });
