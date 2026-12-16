@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitepress';
+
+// The nav shows the package's own version, so a release bumps it in one place.
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 const repo = 'https://github.com/BrianRHenderson/circuit-cli';
 const base = process.env.DOCS_BASE ?? '/';
@@ -27,7 +31,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/quickstart', activeMatch: '/guide/' },
       { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
       {
-        text: '0.3.1',
+        text: version,
         items: [
           { text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md` },
           { text: 'npm', link: 'https://www.npmjs.com/package/circuit-cli' },
