@@ -37,7 +37,10 @@ export function normalizeProvider(name: string): ProviderName {
 export interface CreateEvaluatorOptions {
   provider: Provider;
   model: string;
-  /** Defaults to the provider's environment variable: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. */
+  /**
+   * Defaults to the provider's environment variable, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, but only
+   * without `baseURL`: a custom server never gets the provider's key unless you pass it here.
+   */
   apiKey?: string;
   baseURL?: string;
   timeout?: number;
@@ -62,7 +65,9 @@ export function createEvaluator(options: CreateEvaluatorOptions): Evaluator {
   const { provider, apiKey, ...settings } = options;
   const name = normalizeProvider(provider);
   const { keyVariable, create } = registry[name];
-  const key = apiKey || (keyVariable ? process.env[keyVariable] : undefined) || undefined;
+  // The provider's key only goes to the provider's own endpoint. A custom baseURL gets an explicit apiKey or none.
+  const fromEnvironment = keyVariable && !settings.baseURL ? process.env[keyVariable] : undefined;
+  const key = apiKey || fromEnvironment || undefined;
   if (keyVariable && !key && !settings.baseURL)
     throw Error(`Set ${keyVariable} or pass apiKey to use the ${name} provider.`);
   return create({ ...settings, apiKey: key });

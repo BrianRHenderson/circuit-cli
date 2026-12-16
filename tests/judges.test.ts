@@ -443,6 +443,48 @@ describe('createEvaluator', () => {
     expect(() =>
       createEvaluator({ provider: 'openai', model: 'gpt', baseURL: 'http://localhost:8080/v1' }),
     ).not.toThrow();
+  });
+
+  it('never sends the provider key from the environment to a custom baseURL', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'env-openai');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'env-anthropic');
+    const gateway = fakeFetch(openAIReply);
+    await evaluate(
+      record,
+      'Answers',
+      createEvaluator({
+        provider: 'openai',
+        model: 'gpt',
+        baseURL: 'http://gateway.test/v1',
+        fetch: gateway.fetch,
+      }),
+    );
+    expect(gateway.requests[0]!.headers).not.toHaveProperty('Authorization');
+    const claude = fakeFetch(claudeReply());
+    await evaluate(
+      record,
+      'Answers',
+      createEvaluator({
+        provider: 'claude',
+        model: 'm',
+        baseURL: 'https://gateway.test',
+        fetch: claude.fetch,
+      }),
+    );
+    expect(claude.requests[0]!.headers).not.toHaveProperty('x-api-key');
+    const explicit = fakeFetch(openAIReply);
+    await evaluate(
+      record,
+      'Answers',
+      createEvaluator({
+        provider: 'openai',
+        model: 'gpt',
+        baseURL: 'http://gateway.test/v1',
+        apiKey: 'mine',
+        fetch: explicit.fetch,
+      }),
+    );
+    expect(explicit.requests[0]!.headers.Authorization).toBe('Bearer mine');
     expect(() => createEvaluator({ provider: 'mistral' as never, model: 'm' })).toThrow(
       'Unknown provider "mistral"',
     );

@@ -10,7 +10,7 @@ AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circ
 - The `task` test option says what the test asks the agent to do. Judges get it, redacted, with each `toSatisfy`. Custom evaluators receive it, and a judge's instructions, in `context.brief`.
 - Requirements accept `passWhen` and `failWhen`, which describe a passing and a failing answer in the test author's words.
 - `anthropicEvaluator({ apiKey, model })` judges with Claude through Anthropic's Messages API and structured outputs. It also takes `maxTokens`, `effort`, `baseURL`, `timeout` and `maxModelCallCost`. A refusal is an inconclusive verdict.
-- `createEvaluator({ provider, model })` builds a built-in judge from a provider name, with the key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. `claude` is an alias for `anthropic`, and `chatgpt` and `chat-gpt` are aliases for `openai`. `normalizeProvider(name)` and `providerNames` expose the names.
+- `createEvaluator({ provider, model })` builds a built-in judge from a provider name, with the key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. The environment key never goes to a custom `baseURL`. `claude` is an alias for `anthropic`, and `chatgpt` and `chat-gpt` are aliases for `openai`. `normalizeProvider(name)` and `providerNames` expose the names.
 - Findings from a judge carry `judge: { name, hash }`. The hash covers the judge's instructions, the criterion, the provider and the model. Baselines treat a changed hash as a changed evaluator.
 
 ### Changed

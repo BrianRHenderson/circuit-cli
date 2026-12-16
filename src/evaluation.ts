@@ -44,6 +44,10 @@ export interface EvaluationScope {
     session?: { assertActive(): void };
   };
 }
+/** Before 0.3 the fifth argument was the run budget itself. That form still works. */
+function scopeOf(scope: EvaluationScope | EvaluationScope['budget']): EvaluationScope {
+  return scope && 'endpoint' in scope ? { budget: scope } : (scope ?? {});
+}
 /** The test's task, checked and redacted like everything else the judge sees. */
 function briefFor(task: string | undefined, options?: Redaction): Readonly<JudgeBrief> {
   if (task === undefined) return Object.freeze({});
@@ -55,14 +59,14 @@ export async function evaluate(
   criterion: string | Criterion,
   evaluator: Evaluator,
   options?: Redaction,
-  scope?: EvaluationScope,
+  scope?: EvaluationScope | EvaluationScope['budget'],
 ): Promise<EvaluationFinding> {
   const requirement = snapshot(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
-  const budget = scope?.budget;
-  const brief = briefFor(scope?.task, options);
+  const { budget, task } = scopeOf(scope);
+  const brief = briefFor(task, options);
   const packet = safeEvidence(execution, options);
   let blocked: BudgetBlockedError | undefined;
   let budgetFailure: unknown;
@@ -185,7 +189,7 @@ export async function evaluateRequirements(
   requirements: (string | Criterion)[],
   evaluator: Evaluator,
   options?: Redaction,
-  scope?: EvaluationScope,
+  scope?: EvaluationScope | EvaluationScope['budget'],
 ) {
   return Promise.all(requirements.map((c) => evaluate(record, c, evaluator, options, scope)));
 }

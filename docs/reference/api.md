@@ -167,7 +167,7 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
 | `openAIEvaluator({ apiKey, model, baseURL?, provider?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
 | `ollamaEvaluator({ model, baseURL? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
-| `createEvaluator({ provider, model, apiKey?, baseURL? })` | A built-in judge [chosen by provider name](/guide/judges#choosing-a-provider-by-name) or alias. The key defaults to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
+| `createEvaluator({ provider, model, apiKey?, baseURL? })` | A built-in judge [chosen by provider name](/guide/judges#choosing-a-provider-by-name) or alias. Without `baseURL`, the key defaults to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
 | `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |

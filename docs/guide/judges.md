@@ -195,7 +195,7 @@ const configured = createEvaluator({
 | `openai` | `chatgpt`, `chat-gpt` | `OPENAI_API_KEY` |
 | `ollama` | | No key |
 
-Names ignore case and surrounding spaces. Findings and reports always record the canonical name, such as `anthropic`. An unknown name throws and lists the names above. `apiKey` wins over the environment variable. Without either, `createEvaluator` throws, unless `baseURL` points at a server that needs no key. To keep keys out of your shell, load them with [`--env-file`](/reference/cli).
+Names ignore case and surrounding spaces. Findings and reports always record the canonical name, such as `anthropic`. An unknown name throws and lists the names above. `apiKey` wins over the environment variable. The environment variable is only used for the provider's own endpoint: with `baseURL`, the server gets the `apiKey` you pass or no key at all, so a gateway or local server never receives your provider key by accident. Without a key or a `baseURL`, `createEvaluator` throws. To keep keys out of your shell, load them with [`--env-file`](/reference/cli).
 
 ## Findings name the judge
 

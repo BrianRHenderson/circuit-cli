@@ -177,7 +177,7 @@ it('marks a multi-call evaluator inconclusive when its second dispatch is blocke
         },
       },
       undefined,
-      { budget: { endpoint: coordinator.endpoint, generation } },
+      { endpoint: coordinator.endpoint, generation },
     );
     expect(finding.verdict).toBe('inconclusive');
     expect(calls).toBe(1);
@@ -592,7 +592,7 @@ it('marks an evaluation inconclusive when a halted dispatch error is caught', as
         },
       },
       undefined,
-      { budget: { endpoint: { port: address.port, token: coordinator.endpoint.token }, generation } },
+      { endpoint: { port: address.port, token: coordinator.endpoint.token }, generation },
     );
     expect(finding.verdict).toBe('inconclusive');
     expect(calls).toBe(0);
