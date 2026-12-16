@@ -19,7 +19,7 @@ AI judges, and Claude as a judge. ([#15](https://github.com/BrianRHenderson/circ
 - `openAIEvaluator` and `ollamaEvaluator` turn a model refusal into an inconclusive verdict instead of an error.
 - The built-in judges' rules gain one sentence: when a requirement has `passWhen` or `failWhen`, decide by them.
 
-Judge tests and case generation. ([#PR](https://github.com/BrianRHenderson/circuit-cli/pull/PR))
+Judge tests and case generation. ([#17](https://github.com/BrianRHenderson/circuit-cli/pull/17))
 
 ### Added
 
