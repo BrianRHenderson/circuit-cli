@@ -1,45 +1,22 @@
-import { relative } from "node:path";
-import type { TestContext } from "vitest";
-import type { TestCase } from "vitest/node";
-import { fingerprint } from "./records.js";
+import { relative } from 'node:path';
+import { fingerprint } from './records.js';
 
 export interface Registration {
   caseId?: string;
   fixtureHash: string | null;
 }
-function id(project: string, file: string, names: string[], name: string) {
-  return fingerprint([
-    project,
-    relative(process.cwd(), file).replaceAll("\\", "/"),
-    ...names,
-    name,
-  ]);
+
+/** Where a test sits, independent of the engine that runs it. */
+export interface CasePath {
+  project: string;
+  /** Absolute path of the test file. */
+  file: string;
+  /** Enclosing suite names, outermost first. */
+  suites: string[];
+  name: string;
 }
-export function stableTaskId(task: TestContext["task"], caseId?: string) {
-  const names: string[] = [];
-  let suite = task.suite;
-  while (suite && suite !== task.file) {
-    names.unshift(suite.name);
-    suite = suite.suite;
-  }
-  return id(
-    task.file.projectName ?? "",
-    task.file.filepath,
-    names,
-    caseId ?? task.name,
-  );
-}
-export function stableCaseId(test: TestCase, registration: Registration) {
-  const names: string[] = [];
-  let suite = test.parent;
-  while (suite.type === "suite") {
-    names.unshift(suite.name);
-    suite = suite.parent;
-  }
-  return id(
-    test.project.config.name ?? "",
-    test.module.moduleId,
-    names,
-    registration.caseId ?? test.name,
-  );
+
+/** A test ID that survives reordering and engine upgrades: a hash of where the test sits. */
+export function stableId({ project, file, suites, name }: CasePath, caseId?: string) {
+  return fingerprint([project, relative(process.cwd(), file).replaceAll('\\', '/'), ...suites, caseId ?? name]);
 }

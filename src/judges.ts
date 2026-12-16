@@ -9,7 +9,8 @@ import { defaultSampleRates, type SampleRates } from './appeals.js';
 import { criterionSchema, sampleRatesSchema } from './evaluation-schema.js';
 import { unbudgetedModelCall } from './internal.js';
 import { appealOf, isJudge, registerJudge, type AppealSettings } from './judge-registry.js';
-import { fingerprint, snapshot, type Execution } from './records.js';
+import { errorMessage, fingerprint, snapshot, type Execution } from './records.js';
+import { briefWithInstructions } from './judge-protocol.js';
 
 /** Named criteria. Each one is a `Criterion`, usually with `passWhen` and `failWhen`. */
 export type Rubric = Record<string, Criterion>;
@@ -65,7 +66,7 @@ function readInstructions(name: string, source: string | URL) {
     try {
       content = readFileSync(fileURLToPath(source), 'utf8');
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       throw Error(`Could not read instructions for judge ${name}: ${reason}`, { cause: error });
     }
   if (!content.trim()) throw Error(`Instructions for judge ${name} are empty.`);
@@ -107,7 +108,7 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
     async evaluate(evidence: Execution, criterion: Criterion, context?: EvaluationContext) {
       const briefed: EvaluationContext = {
         ...(context ?? { modelCall: unbudgetedModelCall }),
-        brief: Object.freeze({ ...context?.brief, ...(instructions ? { instructions } : {}) }),
+        brief: briefWithInstructions(context?.brief, instructions),
       };
       const finding = await inner.evaluate(evidence, criterion, briefed);
       // A malformed finding is rejected by evaluate(); null keeps the hash from failing first.

@@ -1,13 +1,14 @@
 // Finds the project's judges for the CLI: imports each `*.judge.ts` file and indexes the judges it
 // exports by name. Judges can't live in circuit.config.ts, because the config reaches test workers
 // as JSON and a judge holds a model client.
+import { errorMessage } from './records.js';
 import { relative, resolve } from 'node:path';
 import { glob } from 'tinyglobby';
 import { createServer } from 'vite';
 import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 
 /** Where judges live when circuit.config.ts doesn't say. */
-export const defaultJudgePattern = 'judges/**/*.judge.ts';
+const defaultJudgePattern = 'judges/**/*.judge.ts';
 
 export interface FoundJudge {
   judge: AnyJudge;
@@ -59,7 +60,7 @@ async function indexJudges(root: string, files: readonly string[], load: ModuleL
     try {
       exports = await load(path);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       throw Error(`Could not load judges from ${file}: ${reason}`, { cause: error });
     }
     for (const judge of new Set(Object.values(exports).filter(looksLikeJudge))) {

@@ -2,7 +2,7 @@
 // prompting, budgets and reading the verdict are the same for every provider and live here.
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
 import { unbudgetedModelCall } from '../internal.js';
-import { judgePrompt, parseVerdictReply, type JudgePrompt } from '../judge-protocol.js';
+import { judgePrompt, parseVerdictReply, verdictReplyJSONSchema } from '../judge-protocol.js';
 
 /** A provider's answer to one judge prompt. */
 export interface TransportReply {
@@ -14,9 +14,6 @@ export interface TransportReply {
   refusal?: string;
   tokens?: number;
 }
-
-/** Sends one judge prompt to a provider and returns its answer. */
-export type JudgeTransport = (prompt: JudgePrompt) => Promise<TransportReply>;
 
 /** One prompt whose reply must be JSON matching `schema`. */
 export interface StructuredPrompt {
@@ -31,16 +28,19 @@ export interface StructuredPrompt {
 /** Sends one prompt to a provider and returns its answer, which is JSON matching the prompt's schema. */
 export type StructuredModel = (prompt: StructuredPrompt) => Promise<TransportReply>;
 
+/** A judge on top of any provider's structured model: it asks for a verdict in `verdictReplyJSONSchema`. */
 export function modelEvaluator(
   identity: { provider: string; model: string },
-  send: JudgeTransport,
+  model: StructuredModel,
   maxModelCallCost?: number,
 ): Evaluator {
   return {
     budgetAware: true,
     async evaluate(evidence, requirement, context): Promise<EvaluationFinding> {
       const prompt = judgePrompt(evidence, requirement, context?.brief);
-      const call = async () => ({ value: await send(prompt) });
+      const call = async () => ({
+        value: await model({ ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' }),
+      });
       const reply = context
         ? await context.modelCall(call, maxModelCallCost)
         : await unbudgetedModelCall(call);

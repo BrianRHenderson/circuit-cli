@@ -79,6 +79,10 @@ export const capabilitySchema = z.strictObject({
 export type Capabilities = z.infer<typeof capabilitySchema>;
 const errorSchema = z.strictObject({ name: z.string(), message: z.string(), stack: z.string().optional() });
 export type SerializedError = z.infer<typeof errorSchema>;
+/** The message of any thrown value, safe for values that can't be printed. */
+export function errorMessage(value: unknown) {
+  return serializeError(value).message;
+}
 export function serializeError(value: unknown): SerializedError {
   try {
     if (value instanceof Error)

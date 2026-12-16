@@ -1,3 +1,4 @@
+import { errorMessage } from './records.js';
 import { createServer, createConnection, type Server } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import {
@@ -120,7 +121,7 @@ export async function startBudgetCoordinator(config: RunBudgetConfig) {
           JSON.stringify({
             ok: false,
             blocked: error instanceof BudgetBlockedError,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorMessage(error),
           }) + '\n',
         );
       }

@@ -24,6 +24,11 @@ export interface JudgePrompt {
   user: string;
 }
 
+/** The brief with a judge's instructions added, as the judge and its appeals judge both receive it. */
+export function briefWithInstructions(brief: Readonly<JudgeBrief> | undefined, instructions?: string) {
+  return Object.freeze({ ...brief, ...(instructions ? { instructions } : {}) });
+}
+
 export function judgePrompt(
   evidence: Execution,
   requirement: Criterion,

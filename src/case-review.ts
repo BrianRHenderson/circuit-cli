@@ -26,7 +26,7 @@ function show(value: unknown) {
 }
 
 /** A case as a person reads it in the terminal. */
-export function describeCase(item: JudgeCase, position: string) {
+function describeCase(item: JudgeCase, position: string) {
   const criterion = typeof item.criterion === 'string' ? item.criterion : item.criterion.criterion;
   const lines = [
     `Case ${position}: ${item.id}`,

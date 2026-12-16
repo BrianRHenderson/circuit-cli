@@ -3,7 +3,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { TestModule } from 'vitest/node';
 import type { TestReport } from './index.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { summarizeAppeals } from './trials.js';
@@ -11,12 +10,14 @@ import { verdictForName } from './internal.js';
 import type { BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
+import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
   id: string;
   name: string;
-  idSource?: 'stable' | 'vitest';
+  /** `ENGINE_ID_SOURCE` marks a runner-native fallback ID. */
+  idSource?: 'stable' | typeof ENGINE_ID_SOURCE;
   location: string;
   verdict: Outcome;
   message: string;
@@ -52,37 +53,20 @@ export function classifyTestOutcome(
   if (outcomes.includes('inconclusive')) return 'inconclusive';
   return reportVerdict ?? 'error';
 }
-export function collectReport(
-  modules: readonly TestModule[],
-  unhandled: readonly unknown[],
-  options?: Redaction,
-): RunReport {
-  const errors = unhandled.map((e) => String((e as Error)?.message ?? e)),
-    cases: CaseReport[] = [];
-  for (const file of modules) {
-    for (const suite of [file, ...file.children.allSuites()])
-      for (const error of suite.errors()) errors.push(error.message ?? 'Suite failed');
-    for (const test of file.children.allTests()) {
-      const state = test.result(),
-        report = (test.meta() as { circuit?: TestReport }).circuit;
-      const status = classifyTestOutcome(
-        state.state,
-        state.errors?.map((e) => e.name) ?? [],
-        report?.verdict,
-      );
-      const location = file.moduleId + (test.location ? ':' + test.location.line : '');
-      const message = state.errors?.map((e) => e.message).join('\n') ?? '';
-      cases.push({
+export function collectReport(run: RunnerResult, options?: Redaction): RunReport {
+  const errors = [...run.errors],
+    cases: CaseReport[] = run.cases.map((test) => {
+      const report = test.report;
+      return {
         id: report?.testId ?? test.id,
-        idSource: report ? 'stable' : 'vitest',
+        idSource: report ? 'stable' : ENGINE_ID_SOURCE,
         name: test.fullName,
-        location,
-        verdict: status,
-        message,
+        location: test.file + (test.line ? ':' + test.line : ''),
+        verdict: classifyTestOutcome(test.state, test.errors.map((e) => e.name), report?.verdict),
+        message: test.errors.map((e) => e.message).join('\n'),
         ...(report ? { report } : {}),
-      });
-    }
-  }
+      };
+    });
   if (!cases.length) errors.push('No tests discovered.');
   return redactRecord(
     {

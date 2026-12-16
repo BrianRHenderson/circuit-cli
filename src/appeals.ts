@@ -1,5 +1,6 @@
 // Appeals: which first verdicts go to the appeals judge, and how the outcome is recorded.
 // evaluate() runs the calls; this module holds the rules, so they can be read in one place.
+import { errorMessage } from './records.js';
 import type { z } from 'zod';
 import type { appealSchema, sampleRatesSchema } from './evaluation-schema.js';
 import type { EvaluationFinding } from './evaluation.js';
@@ -58,7 +59,7 @@ export class AppealError extends Error {
     readonly original: EvaluationFinding,
     cause: unknown,
   ) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorMessage(cause);
     super(`The appeals judge failed, so the first verdict (${original.verdict}) can't count: ${reason}`, {
       cause,
     });

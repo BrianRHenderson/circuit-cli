@@ -1,10 +1,10 @@
 // Model judges chosen by provider name, for setups driven by config rather than code.
 // To add a provider, add its name, any aliases and a registry entry; nothing else changes.
 import type { Evaluator } from '../evaluation.js';
-import { anthropicEvaluator, anthropicModel } from './anthropic.js';
-import type { StructuredModel } from './model.js';
+import { anthropicModel } from './anthropic.js';
+import { modelEvaluator, type StructuredModel } from './model.js';
 import { normalizeProvider, type Provider, type ProviderName } from './names.js';
-import { ollamaEvaluator, openAIEvaluator, openAIModel } from './openai.js';
+import { ollamaModel, openAIModel } from './openai.js';
 export { anthropicEvaluator, type AnthropicEvaluatorOptions } from './anthropic.js';
 export { ollamaEvaluator, openAIEvaluator, type OpenAIEvaluatorOptions } from './openai.js';
 export { normalizeProvider, providerNames, type Provider, type ProviderName } from './names.js';
@@ -25,31 +25,21 @@ export interface CreateEvaluatorOptions {
 }
 type ProviderSettings = Omit<CreateEvaluatorOptions, 'provider'>;
 
+/** A provider supplies only its structured model; judges are built on top of it the same way for all. */
 interface ProviderEntry {
   keyVariable?: string;
-  evaluator(settings: ProviderSettings): Evaluator;
+  /** False when the provider reports no cost, so a per-call cost cap can't apply. */
+  reportsCost?: false;
   model(settings: ProviderSettings): StructuredModel;
 }
 const registry: Record<ProviderName, ProviderEntry> = {
-  anthropic: {
-    keyVariable: 'ANTHROPIC_API_KEY',
-    evaluator: (settings) => anthropicEvaluator(settings),
-    model: (settings) => anthropicModel(settings),
-  },
-  openai: {
-    keyVariable: 'OPENAI_API_KEY',
-    evaluator: (settings) => openAIEvaluator(settings),
-    model: (settings) => openAIModel(settings),
-  },
-  ollama: {
-    evaluator: ({ model, baseURL, timeout, fetch }) => ollamaEvaluator({ model, baseURL, timeout, fetch }),
-    model: ({ model, baseURL, timeout, fetch }) =>
-      openAIModel({ model, baseURL: baseURL ?? 'http://localhost:11434/v1', timeout: timeout ?? 120000, fetch }),
-  },
+  anthropic: { keyVariable: 'ANTHROPIC_API_KEY', model: anthropicModel },
+  openai: { keyVariable: 'OPENAI_API_KEY', model: openAIModel },
+  ollama: { reportsCost: false, model: ({ model, baseURL, timeout, fetch }) => ollamaModel({ model, baseURL, timeout, fetch }) },
 };
 
 /** Picks the provider's entry and its API key. The environment key never goes to a custom baseURL. */
-function resolve(options: CreateEvaluatorOptions): { entry: ProviderEntry; settings: ProviderSettings } {
+function resolve(options: CreateEvaluatorOptions): { name: ProviderName; entry: ProviderEntry; settings: ProviderSettings } {
   const { provider, apiKey, ...settings } = options;
   const name = normalizeProvider(provider);
   const entry = registry[name];
@@ -57,13 +47,14 @@ function resolve(options: CreateEvaluatorOptions): { entry: ProviderEntry; setti
   const key = apiKey || fromEnvironment || undefined;
   if (entry.keyVariable && !key && !settings.baseURL)
     throw Error(`Set ${entry.keyVariable} or pass apiKey to use the ${name} provider.`);
-  return { entry, settings: { ...settings, apiKey: key } };
+  return { name, entry, settings: { ...settings, apiKey: key } };
 }
 
 /** Creates a judge for a provider named in config, such as `{ provider: 'claude', model }`. */
 export function createEvaluator(options: CreateEvaluatorOptions): Evaluator {
-  const { entry, settings } = resolve(options);
-  return entry.evaluator(settings);
+  const { name, entry, settings } = resolve(options);
+  const maxCost = entry.reportsCost === false ? undefined : settings.maxModelCallCost;
+  return modelEvaluator({ provider: name, model: settings.model }, entry.model(settings), maxCost);
 }
 
 /**

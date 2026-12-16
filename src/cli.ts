@@ -2,13 +2,12 @@
 import { redactRecord } from './redaction.js';
 import { startBudgetCoordinator } from './run-budget-ipc.js';
 import { manifest } from './package.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfigFromFile } from 'vite';
-import { createVitest, parseCLI, startVitest, type Reporter } from 'vitest/node';
 import { resolveConfig, defineConfig, type CircuitConfig, type Config } from './config.js';
 import {
   iterateExecutions,
@@ -30,12 +29,11 @@ import {
 } from './report.js';
 import { classify } from './trials.js';
 import type { Verdict } from './matchers.js';
-import { parseRerun, selectRerun } from './rerun.js';
-import { stableCaseId, type Registration } from './identity.js';
+import { parseRerun, selectRerun, stableCaseId } from './rerun.js';
+import { createVitestRunner, warnOnVitestMismatch } from './runner/vitest.js';
+import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
 import { needsBudgetCoordinator } from './run-budget.js';
-import { generateCommand } from './commands/generate.js';
-import { reviewCommand } from './commands/review.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -128,25 +126,6 @@ function loadEnvFile() {
   if (!existsSync(file)) throw Error('Missing ' + file);
   process.loadEnvFile(file);
 }
-/** Warns when the project's own Vitest is a different major than the one Circuit runs. */
-function warnOnVitestMismatch() {
-  try {
-    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-    const theirs = pkg.devDependencies?.vitest ?? pkg.dependencies?.vitest;
-    const ours = manifest.dependencies?.vitest;
-    const major = (range?: string) => range?.match(/\d+/)?.[0];
-    const [a, b] = [major(theirs), major(ours)];
-    // Skip ranges with no version number, such as workspace:*, catalog: or latest.
-    if (a && b && a !== b)
-      console.warn(
-        'Note: this project uses vitest ' +
-          theirs +
-          ' and Circuit runs vitest ' +
-          ours +
-          '. Keep *.circuit.test.ts out of your own Vitest run with --exclude. See https://brianrhenderson.github.io/circuit-cli/guide/quickstart#next-to-an-existing-vitest-suite',
-      );
-  } catch {}
-}
 async function configFile() {
   const file = take('--circuit-config') ?? 'circuit.config.ts';
   if (!existsSync(file)) {
@@ -221,12 +200,15 @@ async function main() {
       project,
     };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit generate --help.');
+    // Loaded on demand, so test runs don't pay for the generator and its providers.
+    const { generateCommand } = await import('./commands/generate.js');
     await generateCommand(options);
     return;
   }
   if (command === 'review') {
     const options = { judge: take('--judge'), cases: take('--cases') };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit review --help.');
+    const { reviewCommand } = await import('./commands/review.js');
     await reviewCommand(options);
     return;
   }
@@ -414,46 +396,30 @@ async function main() {
     throw Error('Select one machine reporter for --outputFile.');
   const coordinator =
     command === 'test' && needsBudgetCoordinator(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
-  process.env.CIRCUIT_SETTINGS = JSON.stringify({
+  // Test workers read their settings from here; rerun adds its selection before the run.
+  const settings: Record<string, unknown> = {
     runBudgetEndpoint: coordinator?.endpoint,
     project,
     cli,
     metadata: await provenance(),
+  };
+  process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
+  const runner = createVitestRunner({
+    args,
+    include: config.include,
+    exclude: config.exclude,
+    fileConcurrency: config.fileConcurrency,
+    isolation: config.isolation,
   });
-  const { filter, options } = parseCLI(['vitest', ...args]);
-  const watch = !!options.watch;
-  if (rerun && watch) throw Error('--rerun cannot be used with --watch.');
-  options.watch = watch;
-  options.run = !watch;
-  options.includeTaskLocation = true;
-  if (config.include.length) options.include = config.include;
-  if (config.exclude.length) options.exclude = config.exclude;
-  if (config.fileConcurrency !== undefined) {
-    options.maxWorkers = config.fileConcurrency;
-    if (config.fileConcurrency === 1) options.fileParallelism = false;
-  }
-  if (config.isolation === 'process') {
-    options.pool = 'forks';
-    options.isolate = true;
-  }
+  if (rerun && runner.watch) throw Error('--rerun cannot be used with --watch.');
   if (command === 'list') {
-    const ctx = await createVitest('test', {
-      ...options,
-      watch: false,
-      reporters: [],
-    });
     try {
-      const { testModules, unhandledErrors } = await ctx.collect(filter);
-      const cases = testModules.flatMap((file) =>
-        [...file.children.allTests()]
-          .filter((t) => t.options.mode !== 'skip')
-          .map((t) => ({ name: t.fullName, file: file.moduleId })),
-      );
-      if (!cases.length || unhandledErrors.length || testModules.some((f) => f.errors().length))
-        process.exitCode = 2;
-      const safeCases = cases.map(({ file, name }) => ({
-        file: redact(file, redaction),
-        name: redact(name, redaction),
+      const result = await runner.collect('selected');
+      const cases = result.cases.filter((t) => t.mode !== 'skip');
+      if (!cases.length || result.errors.length) process.exitCode = 2;
+      const safeCases = cases.map((c) => ({
+        file: redact(c.file, redaction),
+        name: redact(c.fullName, redaction),
       }));
       console.log(
         config.reporters.includes('json')
@@ -461,109 +427,84 @@ async function main() {
           : safeCases.map((c) => c.file + ' > ' + c.name).join('\n'),
       );
     } finally {
-      await ctx.close();
+      await runner.close();
     }
     return;
   }
   let code = 2;
   let rerunInfo: { selectedIds: string[]; warnings: string[] } | undefined;
-  const reporter: Reporter = {
-    onTestRunStart() {
+  const writeOutput = async (content: string) => {
+    if (!target) return console.log(content);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content);
+  };
+  const listener: RunListener = {
+    onRunStart() {
       coordinator?.reset();
     },
-    async onTestRunEnd(modules, errors, reason) {
-      const report = collectReport(modules, errors, redaction);
+    async onRunEnd(result, interrupted) {
+      const report = collectReport(result, redaction);
       if (coordinator) report.runBudget = coordinator.snapshot();
       if (rerunInfo) Object.assign(report, { rerun: rerunInfo });
+      const pattern = runner.namePattern;
       if (
-        options.testNamePattern &&
+        pattern &&
         report.cases.every((c) => c.verdict === 'skip') &&
-        !report.cases.some((c) => new RegExp(options.testNamePattern!, 'i').test(c.name))
+        !report.cases.some((c) => new RegExp(pattern, 'i').test(c.name))
       ) {
         report.errors.push('No tests selected.');
         report.exitCode = 2;
       }
-      if (reason === 'interrupted') report.exitCode = 2;
+      if (interrupted) report.exitCode = 2;
       const comparison = compare
         ? await compareBaseline(config.directory, compare, report, config.baselineChecks)
         : undefined;
       if (comparison) applyBaselineChecks(report, comparison);
       if (save && report.exitCode !== 2) await saveBaseline(config.directory, save, report);
       for (const format of config.reporters) {
-        if (format === 'terminal') {
-          console.log(terminal(report));
-        } else {
-          const content = format === 'json' ? JSON.stringify(report, null, 2) : junit(report);
-          if (target) {
-            await mkdir(dirname(target), { recursive: true });
-            await writeFile(target, content);
-          } else console.log(content);
-        }
+        if (format === 'terminal') console.log(terminal(report));
+        else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
       }
       code = report.exitCode;
       process.exitCode = code;
     },
   };
   if (rerun) {
-    let ctx: Awaited<ReturnType<typeof createVitest>> | undefined;
-    let allCtx: Awaited<ReturnType<typeof createVitest>> | undefined;
     let warnings: string[] = [];
     try {
       const rows = parseRerun(JSON.parse(await readFile(rerun, 'utf8')), includeErrors, includeInconclusive);
       // Collect the unfiltered universe to distinguish excluded cases from missing cases.
-      allCtx = await createVitest('test', { ...options, project: undefined, testNamePattern: undefined,
-        watch: false, silent: true, reporters: [] });
-      const allResult = await allCtx.collect([]);
-      if (allResult.unhandledErrors.length || allResult.testModules.some((m) => m.errors().length))
-        throw Error('Failed to collect current tests for rerun preflight.');
-      ctx = await createVitest('test', { ...options, watch: false, silent: true, reporters: [reporter] });
-      const filteredResult = await ctx.collect(filter);
-      if (filteredResult.unhandledErrors.length || filteredResult.testModules.some((m) => m.errors().length))
-        throw Error('Failed to collect filtered tests for rerun preflight.');
-      const all = allResult.testModules.flatMap((m) => [...m.children.allTests()]);
-      const filtered = filteredResult.testModules.flatMap((m) => [...m.children.allTests()])
-        .filter((t) => t.result().state !== 'skipped');
-      const result = selectRerun(rows, all, filtered, allowFallback);
+      const all = await runner.collect('all');
+      if (all.errors.length) throw Error('Failed to collect current tests for rerun preflight.');
+      const selection = await runner.collect('selected');
+      if (selection.errors.length) throw Error('Failed to collect filtered tests for rerun preflight.');
+      const filtered = selection.cases.filter((t) => t.state !== 'skipped');
+      const result = selectRerun(rows, all.cases, filtered, allowFallback);
       warnings = result.warnings;
       for (const warning of result.warnings) console.error(redact('WARNING ' + warning, redaction));
       if (result.diagnostics.length) throw Error(result.diagnostics.join('\n'));
       rerunInfo = redactRecord({ selectedIds: result.selected.map((s) => s.row.id), warnings: result.warnings }, redaction) as typeof rerunInfo;
-      const settings = JSON.parse(process.env.CIRCUIT_SETTINGS!);
-      settings.selection = Object.fromEntries(result.selected.flatMap((s) => {
-        const registration = (s.test.meta() as { circuitRegistration?: Registration }).circuitRegistration;
-        return registration ? [[s.test.id, { id: stableCaseId(s.test, registration), fixtureHash: s.fixtureHash }]] : [];
+      settings.selection = Object.fromEntries(result.selected.flatMap(({ test, fixtureHash }) => {
+        const id = stableCaseId(test);
+        return id ? [[test.id, { id, fixtureHash }]] : [];
       }));
       process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
-      const byModule = new Map<typeof result.selected[number]['test']['module'], typeof result.selected[number]['test'][]>();
-      for (const { test } of result.selected) {
-        const group = byModule.get(test.module) ?? [];
-        group.push(test);
-        byModule.set(test.module, group);
-      }
-      await ctx.runTestSpecifications([...byModule].map(([module, tests]) => module.toTestSpecification(tests)));
+      await selection.runCases(result.selected.map((s) => s.test), listener);
     } catch (error) {
       const message = redact(serializeError(error).message, redaction);
       console.error(message);
-      if (config.reporters.includes('json')) {
-        const content = JSON.stringify(redactRecord({ version: 1, cases: [], errors: [message], exitCode: 2,
-          rerun: { selectedIds: [], warnings } }, redaction), null, 2);
-        if (target) { await mkdir(dirname(target), { recursive: true }); await writeFile(target, content); }
-        else console.log(content);
-      }
+      if (config.reporters.includes('json'))
+        await writeOutput(JSON.stringify(redactRecord({ version: 1, cases: [], errors: [message], exitCode: 2,
+          rerun: { selectedIds: [], warnings } }, redaction), null, 2));
       code = 2;
     } finally {
-      if (ctx) await ctx.close();
-      if (allCtx) await allCtx.close();
+      await runner.close();
     }
     process.exitCode = code;
     return;
   }
-  const ctx = await startVitest('test', filter, {
-    ...options,
-    reporters: [reporter],
-    silent: true,
-  });
-  if (!watch) {
+  const handle = await runner.run(listener);
+  if (!runner.watch) {
     await coordinator?.close();
     process.exitCode = code;
     return;
@@ -572,7 +513,7 @@ async function main() {
   const stop = async () => {
     if (closing) return;
     closing = true;
-    await ctx.close();
+    await handle.close();
     await coordinator?.close();
     process.exitCode = code;
     process.stdin.pause();

@@ -8,6 +8,7 @@ import { fingerprint, snapshot, type Execution } from './records.js';
 import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './evaluation-schema.js';
 import { AppealError, appealRate, decided, picked, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
+import { briefWithInstructions } from './judge-protocol.js';
 export type Criterion = z.infer<typeof criterionSchema>;
 export type EvaluationFinding = z.infer<typeof findingSchema>;
 /** The test author's context for a model judge, beyond the criterion itself. */
@@ -84,10 +85,7 @@ export async function evaluate(
   if (!picked(rate)) return first.finding;
   if (appeals && !(await appealCounter(appeals, 'appeal')))
     return skipped(first.finding, rate, 'max-appeals');
-  const appealBrief = Object.freeze({
-    ...brief,
-    ...(appeal.instructions ? { instructions: appeal.instructions } : {}),
-  });
+  const appealBrief = briefWithInstructions(brief, appeal.instructions);
   let second: Consultation;
   try {
     second = await ask(appeal.judge, appealBrief);

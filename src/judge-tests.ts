@@ -3,12 +3,11 @@
 // reports with every other test. Unreviewed cases show as skipped. The rules for one case live in
 // judge-case-run.ts and the calibration report in judge-calibration.ts; this module registers.
 import { resolve } from 'node:path';
-import { afterAll, describe, test as vitest } from 'vitest';
 import type { EvaluationFinding } from './evaluation.js';
 import { CalibrationCollector } from './judge-calibration.js';
 import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
-import { evaluatorForMode, requirementForMode, type AppealMode } from './judge-modes.js';
+import { evaluatorForMode, modeLabel, requirementForMode, type AppealMode } from './judge-modes.js';
 import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 import { assertionScope, InconclusiveError, type Finding } from './matchers.js';
 import { redactRecord, type Redaction } from './redaction.js';
@@ -47,6 +46,12 @@ export interface JudgeTestHost {
     options: { caseId: string; fixture: unknown },
     callback: (context: TrialEnvironment) => Promise<void>,
   ): void;
+  /** Registers a test that shows as skipped. */
+  skip(name: string): void;
+  /** Groups the tests that `define` registers under one name. */
+  group(name: string, define: () => void): void;
+  /** Runs once after the group's tests. */
+  afterAll(callback: () => Promise<void> | void): void;
   /** False when the run or suite sets `evaluation: false`; then every case is skipped. */
   evaluationEnabled: boolean;
 }
@@ -76,11 +81,12 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
   const calibration = options.calibrationReport
     ? new CalibrationCollector(judge, mode, options.calibrationReport, options.evaluatorVersion)
     : undefined;
-  const group = mode === 'pipeline' ? `judge ${judge.name}` : `judge ${judge.name} (appeal: ${mode})`;
-  describe(group, () => {
+  const label = modeLabel(judge.name, mode),
+    group = `judge ${label}`;
+  host.group(group, () => {
     for (const item of cases) {
       if (!item.reviewed || !host.evaluationEnabled) {
-        vitest.skip(item.reviewed ? item.id : `${item.id} (unreviewed)`, () => {});
+        host.skip(item.reviewed ? item.id : `${item.id} (unreviewed)`);
         continue;
       }
       host.test(item.id, { caseId: `${group} ${item.id}`, fixture: item }, async (env) => {
@@ -98,23 +104,15 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         for (const finding of run.blocked) publish(env, scope?.redaction, item, finding, 'inconclusive');
         if (run.errors.length) throw run.errors[0];
         if (run.blocked.length) throw new InconclusiveError(blockedMessage(judge.name, item.id, run));
-        const critical = !!requirement.critical;
         const verdicts = run.findings.map((finding) => finding.verdict);
-        if (judgeAgreement(verdicts, item.expected, critical, minAgreement).pass) return;
+        const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
+        if (result.pass) return;
         throw new JudgeDisagreement(
-          disagreementMessage({
-            judge: judge.name,
-            mode,
-            caseId: item.id,
-            expected: item.expected,
-            findings: run.findings,
-            minAgreement,
-            critical,
-          }),
+          disagreementMessage({ label, caseId: item.id, expected: item.expected, findings: run.findings, minAgreement, result }),
         );
       });
     }
-    if (calibration) afterAll(() => calibration.write(cases));
+    if (calibration) host.afterAll(() => calibration.write(cases));
   });
 }
 
