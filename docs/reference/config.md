@@ -67,6 +67,13 @@ See [Budgets and timeouts](/guide/budgets).
 | `redaction` | `{ keys?: string[], secrets?: string[] }` | `{}` | Extra [redaction](/guide/redaction) rules |
 | `evaluation` | `boolean` | `true` | `false` forbids evaluator calls at every layer |
 
+### Judges
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `judges` | `string \| string[]` | `'judges/**/*.judge.ts'` | Where the CLI [finds judges](/guide/judges#how-the-cli-finds-judges) by name |
+| `generator` | `{ provider, model, baseURL?, apiKeyEnv?, timeout? }` | none | The model [`circuit generate`](/guide/judge-tests#the-generator-model) uses. `provider` is `anthropic`, `openai` or `ollama`, or an alias (`claude`, `chatgpt`, `chat-gpt`), stored as the canonical name. There is no default. The key comes from the provider's environment variable, or from the variable `apiKeyEnv` names, which a custom `baseURL` needs. `timeout` is milliseconds per call, default `120000`. |
+
 ### Reporting
 
 | Option | Type | Default | Description |

@@ -73,6 +73,7 @@ export default defineConfig({
           { text: 'Model-graded evaluation', link: '/guide/evaluation' },
           { text: 'AI judges', link: '/guide/judges' },
           { text: 'Appeals', link: '/guide/appeals' },
+          { text: 'Judge tests', link: '/guide/judge-tests' },
         ],
       },
       {

@@ -82,30 +82,50 @@ function validate(value: unknown): CalibrationReport {
   return report;
 }
 
-/** Create an exportable report. Case IDs must be stable across evaluator versions. */
-export async function createCalibrationReport(
-  cases: CalibrationCase[],
-  evaluator: Evaluator,
-  evaluatorVersion: string,
-  repeats = 2,
-  redaction?: Redaction,
-): Promise<CalibrationReport> {
-  const safeVersion = text.parse(redactRecord(evaluatorVersion, redaction));
+/** One reference case's outcomes, before redaction and counting. `calibrate` returns these rows. */
+export interface CalibrationResultRow {
+  caseId: string;
+  criterion: string;
+  requirementHash: string;
+  recordingHash: string;
+  expected: Row['expected'];
+  critical: boolean;
+  results: Row['results'];
+  evaluatorMetadata: Row['evaluatorMetadata'];
+}
+
+/** Check IDs before redaction can merge two of them, and before any evaluator call is made. */
+function checkReferences(rows: readonly { id: string; criterion: string }[], redaction?: Redaction) {
   const keys = new Set<string>();
   const referenceIds = new Map<string, string>();
-  for (const item of cases) {
-    const caseId = text.parse(redactRecord(text.parse(item.id), redaction));
+  for (const item of rows) {
     const originalId = text.parse(item.id);
+    const caseId = text.parse(redactRecord(originalId, redaction));
     if (referenceIds.has(caseId) && referenceIds.get(caseId) !== originalId)
       throw Error('Redaction would merge calibration reference IDs.');
     referenceIds.set(caseId, originalId);
-    const criterion = text.parse(redactRecord(text.parse(item.requirement.criterion), redaction));
+    const criterion = text.parse(redactRecord(text.parse(item.criterion), redaction));
     const identity = key({ caseId, criterion });
     if (keys.has(identity)) throw Error('Duplicate calibration reference and criterion.');
     keys.add(identity);
   }
-  const result = await calibrate(cases, evaluator, repeats);
-  const rows = result.rows.map((row) => {
+}
+
+/**
+ * Builds a report from outcomes you already have, such as a `test.judge` run's. Redacts IDs,
+ * criteria and evaluator names, and computes the counts.
+ */
+export function calibrationReportFromRows(
+  results: readonly CalibrationResultRow[],
+  evaluatorVersion: string,
+  redaction?: Redaction,
+): CalibrationReport {
+  const safeVersion = text.parse(redactRecord(evaluatorVersion, redaction));
+  checkReferences(
+    results.map((row) => ({ id: row.caseId, criterion: row.criterion })),
+    redaction,
+  );
+  const rows = results.map((row) => {
     const safe = redactRecord(
       {
         caseId: row.caseId,
@@ -125,6 +145,23 @@ export async function createCalibrationReport(
     return { ...base, ...metrics(base) };
   });
   return validate({ schemaVersion: 1, evaluatorVersion: safeVersion, rows });
+}
+
+/** Create an exportable report. Case IDs must be stable across evaluator versions. */
+export async function createCalibrationReport(
+  cases: CalibrationCase[],
+  evaluator: Evaluator,
+  evaluatorVersion: string,
+  repeats = 2,
+  redaction?: Redaction,
+): Promise<CalibrationReport> {
+  text.parse(redactRecord(evaluatorVersion, redaction));
+  checkReferences(
+    cases.map((item) => ({ id: item.id as string, criterion: item.requirement.criterion })),
+    redaction,
+  );
+  const result = await calibrate(cases, evaluator, repeats);
+  return calibrationReportFromRows(result.rows, evaluatorVersion, redaction);
 }
 
 export function serializeCalibrationReport(report: CalibrationReport): string {

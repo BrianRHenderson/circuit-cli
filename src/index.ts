@@ -17,10 +17,12 @@ import {
 import { conversations, type Run } from './conversation.js';
 import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
-import { resolveConfig, type CircuitConfig } from './config.js';
+import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
 import { MAX_TIMER_MS } from './internal.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
+import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
+import type { AnyJudge } from './judge-shape.js';
 export * from './matchers.js';
 export * from './core.js';
 export * from './evidence.js';
@@ -29,6 +31,17 @@ export * from './config.js';
 export * from './conversation.js';
 export * from './datasets.js';
 export * from './isolation.js';
+export { type JudgeTestOptions } from './judge-tests.js';
+export { appealEffects, judgeAgreement } from './judge-case-run.js';
+export { type AppealMode } from './judge-modes.js';
+export {
+  appendJudgeCases,
+  defaultCaseFile,
+  parseJudgeCase,
+  parseJudgeCases,
+  readJudgeCases,
+  type JudgeCase,
+} from './judge-cases.js';
 
 export interface CircuitFixtures extends TrialEnvironment {
   run: Run;
@@ -71,6 +84,11 @@ export interface CircuitTest {
   each<T>(
     rows: readonly T[],
   ): (name: string, callback: (row: T, ctx: CircuitFixtures & TestContext) => MaybePromise<void>) => void;
+  /**
+   * Turns each reviewed case in the judge's case file (default `judges/<name>/cases.jsonl`) into a
+   * test that passes when the judge gives the expected verdict. Unreviewed cases are skipped.
+   */
+  judge(judge: AnyJudge, options?: JudgeTestOptions): void;
 }
 function settings() {
   return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}') as {
@@ -82,16 +100,22 @@ function settings() {
   };
 }
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
-  function prepare(options: CircuitTestOptions, datasetSelection?: DatasetSelectionManifest) {
+  /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
+  function prepare(
+    options: CircuitTestOptions,
+    datasetSelection?: DatasetSelectionManifest,
+    pinned?: Pick<Config, 'trials' | 'minPassRate'>,
+  ) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
-    const config = resolveConfig(project ?? {}, suite, local, cli ?? {});
+    const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
     const { fileConcurrency: _scheduling, ...hashedConfig } = config;
     const cliOverrides: CliOverride[] = [];
     for (const setting of ['trials', 'minPassRate', 'concurrency', 'retries', 'timeout', 'mode'] as const) {
+      if (pinned && setting in pinned) continue;
       const chosen = local[setting] ?? suite[setting];
       if (chosen !== undefined && cli?.[setting] !== undefined && cli[setting] !== chosen)
         cliOverrides.push({ setting, test: chosen, cli: cli[setting] });
@@ -283,7 +307,24 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       });
     };
   }
-  return Object.assign(api, { each });
+  function judge(selected: AnyJudge, options?: JudgeTestOptions) {
+    const { project, cli } = settings();
+    registerJudgeTests(
+      {
+        evaluationEnabled: resolveConfig(project ?? {}, suite, cli ?? {}).evaluation,
+        // repeats is the judge-test knob, so trials and minPassRate can't multiply or decide it.
+        test(name, testOptions, callback) {
+          const { timeout, execute, registration } = prepare(testOptions, undefined, { trials: 1, minPassRate: 1 });
+          register(name, { timeout, meta: { circuitRegistration: registration } as never }, async (ctx) =>
+            execute(ctx, (context) => callback(context)),
+          );
+        },
+      },
+      selected,
+      options,
+    );
+  }
+  return Object.assign(api, { each, judge });
 }
 type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
 const native = base.extend<NativeFixtures>({

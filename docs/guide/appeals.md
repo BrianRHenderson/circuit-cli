@@ -121,5 +121,5 @@ Circuit doesn't check that the appeals judge is stronger. That's up to you:
 - Use a clearly stronger model than the first judge, ideally from a different provider, so the two don't share blind spots. The same model at a higher `effort` is a cheaper middle ground for [Claude](/guide/judges#claude).
 - An appeals judge that runs the same model and settings as the first judge mostly adds cost.
 - Start with the default, then sample a small share of passes, such as `0.05`, to see how often the first judge passes output it should fail.
-- [Calibrate](/guide/evaluation#calibration) the appeals judge on its own against reviewed cases before you rely on it.
+- Check the appeals judge on its own with [`test.judge(judge, { appeal: 'only' })`](/guide/judge-tests#testing-with-appeals) before you rely on it.
 - Keep deterministic assertions for anything critical, such as money moving. Appeals make a judge more reliable. They don't replace code checks.

@@ -16,11 +16,14 @@ The entry point for test files. Importing it registers Circuit's matchers on Vit
 test(name: string, fn: (ctx) => void | Promise<void>, timeout?: number): void
 test(name: string, options: CircuitTestOptions, fn: (ctx) => void | Promise<void>): void
 test.each(rows | selection)(name, (row, ctx) => void | Promise<void>): void
+test.judge(judge, options?): void
 ```
 
 A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials](/guide/trials). Also has `skip`, `only`, `concurrent`, `todo`, `extend` and `for`.
 
 `options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`.
+
+`test.judge(judge, { cases?, repeats?, minAgreement?, appeal?, calibrationReport?, evaluatorVersion? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
 
 #### Test context
 
@@ -81,6 +84,20 @@ loadDataset<T>(path: string, schema?: object | boolean): Promise<DatasetCase<T>[
 ```
 
 See [Datasets](/guide/datasets).
+
+### Judge case files
+
+| Export | Description |
+| --- | --- |
+| `readJudgeCases(path)` | Read and check a [case file](/guide/judge-tests#case-files). A missing file has no cases. |
+| `parseJudgeCases(text, source?)` | Parse case file text. Errors name the source and line. |
+| `parseJudgeCase(value)` | Check one case |
+| `appendJudgeCases(path, cases)` | Append cases, skipping any whose content is already in the file. Returns the cases added. |
+| `defaultCaseFile(name, root?)` | `judges/<name>/cases.jsonl` under `root` |
+| `judgeAgreement(verdicts, expected, critical, minAgreement)` | The rule a judge test uses to pass a case |
+| `appealEffects(findings, expected)` | How many verdicts appeals fixed and broke |
+
+Types: `JudgeCase`, `JudgeTestOptions`, `AppealMode`.
 
 ### `selectDataset(cases, options?)`
 
@@ -162,6 +179,7 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `safeEvidence(record, redaction?)` | Redact and re-validate a record |
 | `redact(value, redaction?)` | Redact any JSON value |
 | `evaluate(record, criterion, evaluator, redaction?, { task }?)` | Run one [evaluation](/guide/evaluation). `task` is the [task under test](/guide/judges#the-task-under-test). |
+| `isBudgetBlockedFinding(finding)` | True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's. Pass the finding `evaluate` returned, not a copy. |
 | `evaluateRequirements(record, criteria, evaluator, redaction?, { task }?)` | Run several |
 | `defineJudge({ name, evaluator, instructions?, rubric?, appeal? })` | Define an [AI judge](/guide/judges) for one agent, optionally with an [appeals judge](/guide/appeals) |
 | `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
@@ -171,13 +189,16 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `createEvaluator({ provider, model, apiKey?, baseURL? })` | A built-in judge [chosen by provider name](/guide/judges#choosing-a-provider-by-name) or alias. Without `baseURL`, the key defaults to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
 | `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |
+| `syntheticRecord({ input, output, toolCalls?, id? })` | A minimal, deterministic execution record for an output that was never recorded. See [Case files](/guide/judge-tests#case-files). |
+| `createStructuredModel({ provider, model, apiKey?, baseURL? })` | A client that sends one prompt and gets JSON in a given shape, keyed like `createEvaluator`. `circuit generate` uses it. |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
 | `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
+| `calibrationReportFromRows(rows, version, redaction?)` | Build a report from outcomes you already have, such as `calibrate(...).rows` |
 | `serializeCalibrationReport(report)` | Validate a report and return it as JSON |
 | `parseCalibrationReport(json)` | Parse and validate a saved report |
 | `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `CalibrationReport`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
 
 An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets).
 
@@ -218,7 +239,7 @@ Merges config layers with Circuit's [precedence rules](/reference/config#precede
 
 ### Types
 
-`Config`, `CircuitConfig`, `BaselineChecks`.
+`Config`, `CircuitConfig`, `BaselineChecks`, `GeneratorConfig`.
 
 ## Errors
 

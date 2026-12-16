@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
 import { verdictReplyJSONSchema } from '../judge-protocol.js';
 import { postJSON } from './http.js';
-import { modelEvaluator, type TransportReply } from './model.js';
+import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
@@ -71,7 +71,8 @@ function readReply(message: Message, maxTokens: number): TransportReply {
   };
 }
 
-export function anthropicEvaluator(options: AnthropicEvaluatorOptions): Evaluator {
+/** A client for Anthropic's Messages API that asks for JSON in a given shape. */
+export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxModelCallCost'>): StructuredModel {
   if (!options.model || (!options.apiKey && !options.baseURL))
     throw Error('Configure a model and API key explicitly.');
   const maxTokens = z
@@ -80,30 +81,35 @@ export function anthropicEvaluator(options: AnthropicEvaluatorOptions): Evaluato
     .parse(options.maxTokens ?? 16000);
   const effort = z.enum(efforts).optional().parse(options.effort);
   const url = (options.baseURL ?? 'https://api.anthropic.com').replace(/\/+$/, '') + '/v1/messages';
+  return async (prompt) => {
+    const reply = await postJSON({
+      url,
+      fetch: options.fetch,
+      timeout: options.timeout ?? 120000,
+      headers: {
+        'anthropic-version': apiVersion,
+        ...(options.apiKey ? { 'x-api-key': options.apiKey } : {}),
+      },
+      body: {
+        model: options.model,
+        max_tokens: maxTokens,
+        system: prompt.system,
+        messages: [{ role: 'user', content: prompt.user }],
+        output_config: {
+          ...(effort ? { effort } : {}),
+          format: { type: 'json_schema', schema: prompt.schema },
+        },
+      },
+    });
+    return readReply(messageSchema.parse(reply), maxTokens);
+  };
+}
+
+export function anthropicEvaluator(options: AnthropicEvaluatorOptions): Evaluator {
+  const send = anthropicModel(options);
   return modelEvaluator(
     { provider: 'anthropic', model: options.model },
-    async (prompt) => {
-      const reply = await postJSON({
-        url,
-        fetch: options.fetch,
-        timeout: options.timeout ?? 120000,
-        headers: {
-          'anthropic-version': apiVersion,
-          ...(options.apiKey ? { 'x-api-key': options.apiKey } : {}),
-        },
-        body: {
-          model: options.model,
-          max_tokens: maxTokens,
-          system: prompt.system,
-          messages: [{ role: 'user', content: prompt.user }],
-          output_config: {
-            ...(effort ? { effort } : {}),
-            format: { type: 'json_schema', schema: verdictReplyJSONSchema },
-          },
-        },
-      });
-      return readReply(messageSchema.parse(reply), maxTokens);
-    },
+    (prompt) => send({ ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' }),
     options.maxModelCallCost,
   );
 }

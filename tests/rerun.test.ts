@@ -6,7 +6,10 @@ import { join, relative } from 'node:path';
 let dir: string, cli: string, fixture: string, calls: string, reportFile: string;
 let original: { cases: any[]; version: number; errors: string[]; exitCode: number };
 function run(...flags: string[]) {
-  const result = spawnSync(process.execPath, [cli, 'test', relative(process.cwd(), fixture), '--reporter', 'json', ...flags],
+  const result = spawnSync(process.execPath, [cli, 'test', relative(process.cwd(), fixture), '--reporter', 'json',
+    // Rerun preflight collects every test under --dir. Without it, it would also collect fixtures
+    // other test files are writing in the repo at the same moment, and fail at random.
+    '--dir', relative(process.cwd(), dir), ...flags],
     { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
   expect(result.error).toBeUndefined();
   if (!result.stdout.trim()) throw Error(`CLI returned no JSON: ${result.stderr} (status ${result.status})`);
