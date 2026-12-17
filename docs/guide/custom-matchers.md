@@ -55,6 +55,9 @@ Put matchers in a module and import it from a Vitest [setup file](https://vitest
 | `actual` | `unknown` | Shown in failure messages and findings |
 | `explanation` | `string` | Short description of what was checked |
 | `evidenceIds` | `string[]` | IDs of the events that support the verdict |
+| `gap` | `Gap` | Optional, with `pass: null`: which evidence was missing. Circuit then writes the inconclusive message, with a reason, a fix and a docs link, the way built-in matchers do. Without it, your `explanation` is the message. |
+
+A `Gap` is `{ kind: 'tools' \| 'models', coverage, adapter }`, `{ kind: 'usage', metric: 'tokens' \| 'cost' }` or `{ kind: 'redacted' }`.
 
 ## `requires`
 

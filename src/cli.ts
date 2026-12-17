@@ -116,6 +116,7 @@ Circuit options:
     --include-errors, --include-inconclusive, --allow-fallback-ids
   --env-file <path>          Load environment variables before the run
   --circuit-config <path>    Config file (default circuit.config.ts)
+  --verbose                  Print every count, both intervals and passing trials' evidence
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
 and --no-file-parallelism. Run circuit test --help --vitest to list them.`;
@@ -350,6 +351,7 @@ async function main() {
     throw Error('Unknown command ' + command + '. Run circuit --help.');
   const rerun = take('--rerun');
   const includeErrors = flag('--include-errors');
+  const verbose = flag('--verbose');
   const includeInconclusive = flag('--include-inconclusive');
   const allowFallback = flag('--allow-fallback-ids');
   if ((includeErrors || includeInconclusive || allowFallback) && !rerun)
@@ -423,8 +425,10 @@ async function main() {
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, content);
   };
+  let startedAt = performance.now();
   const listener: RunListener = {
     onRunStart() {
+      startedAt = performance.now();
       coordinator?.reset();
     },
     async onRunEnd(result, interrupted) {
@@ -447,7 +451,8 @@ async function main() {
       if (comparison) applyBaselineChecks(report, comparison);
       if (save && report.exitCode !== 2) await saveBaseline(config.directory, save, report);
       for (const format of config.reporters) {
-        if (format === 'terminal') console.log(terminal(report));
+        if (format === 'terminal')
+          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
         else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
       }
       code = report.exitCode;

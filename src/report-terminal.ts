@@ -1,0 +1,214 @@
+// The terminal reporter. Compact by default: a one-trial pass is one line, a failure prints its
+// cause once, and a summary closes the run. `verbose` prints every count, both intervals and every
+// failed trial's timeline.
+import { relative, sep } from 'node:path';
+import type { Finding } from './matchers.js';
+import type { CaseReport, RunReport } from './report.js';
+import type { summarizeAppeals } from './trials.js';
+
+export interface TerminalOptions {
+  /** Print both intervals, every count and evidence for passing attempts too. */
+  verbose?: boolean;
+  /** Wall time of the run, for the summary line. */
+  durationMs?: number;
+  /** Folder that locations are shown relative to. Default `process.cwd()`. */
+  cwd?: string;
+}
+type Report = NonNullable<CaseReport['report']>;
+type Interval = Report['recordedSuccessInterval'];
+
+/** `file:line` relative to `cwd`, with forward slashes on every platform. */
+export function displayLocation(location: string, cwd = process.cwd()) {
+  const match = location.match(/^(.*?)(:\d+)?$/);
+  const file = match?.[1] ?? location;
+  if (!/^([a-zA-Z]:)?[\\/]/.test(file)) return location;
+  const shown = relative(cwd, file);
+  if (shown.startsWith('..')) return location;
+  return shown.split(sep).join('/') + (match?.[2] ?? '');
+}
+function percent(value: number) {
+  return (100 * value).toFixed(1) + '%';
+}
+function plural(count: number, word: string) {
+  return count + ' ' + word + (count === 1 ? '' : 's');
+}
+function appealLine(a: ReturnType<typeof summarizeAppeals>) {
+  const appealed = a.upheld + a.overturned;
+  if (!appealed && !a.skipped) return [];
+  return [`appeals ${appealed} (upheld ${a.upheld}, overturned ${a.overturned}, skipped ${a.skipped})`];
+}
+function overturned(f: Finding) {
+  const appeal = f.evaluation?.appeal;
+  return appeal?.status === 'overturned' ? ` (overturned on appeal, was ${appeal.original.verdict})` : '';
+}
+
+function caseHeader(c: CaseReport, options: TerminalOptions) {
+  const header = c.verdict.toUpperCase() + ' ' + c.name + ' (' + displayLocation(c.location, options.cwd) + ')';
+  const median = c.report?.metrics.median;
+  const quiet = !options.verbose && c.report?.planned === 1 && c.verdict === 'pass';
+  return quiet && median != null ? header + ' ' + median.toFixed(1) + ' ms' : header;
+}
+
+/** The counts line. Compact mode leaves out zero counts. */
+function countsLine(report: Report, verbose: boolean) {
+  const head = report.passed + '/' + report.planned + ' passed (' + percent(report.passRate) + ')';
+  if (verbose)
+    return [
+      head,
+      report.failed + ' failed',
+      report.errors + ' errors',
+      report.inconclusive + ' inconclusive',
+      report.missing + ' missing',
+    ].join(', ');
+  const parts = [head];
+  if (report.failed) parts.push(report.failed + ' failed');
+  if (report.errors) parts.push(plural(report.errors, 'error'));
+  if (report.inconclusive) parts.push(report.inconclusive + ' inconclusive');
+  if (report.missing) parts.push(plural(report.missing, 'trial') + ' never ran');
+  return parts.join(', ');
+}
+function verboseInterval(label: string, value: Interval) {
+  return value
+    ? label + ' (' + value.successes + '/' + value.total + '): 95% Wilson interval [' +
+        percent(value.lower) + ', ' + percent(value.upper) + ']'
+    : label + ': unavailable (no trials in denominator)';
+}
+function compactInterval(value: Interval) {
+  return value ? '95% CI ' + percent(value.lower) + ' to ' + percent(value.upper) : undefined;
+}
+/** Interval lines. Compact mode prints the conclusive interval, and the recorded one only when it differs. */
+function intervalLines(report: Report, verbose: boolean): string[] {
+  if (verbose)
+    return [
+      verboseInterval('Recorded success', report.recordedSuccessInterval),
+      verboseInterval('Conclusive success', report.conclusiveSuccessInterval),
+    ];
+  const lines: string[] = [];
+  const conclusive = compactInterval(report.conclusiveSuccessInterval);
+  if (conclusive) lines.push(conclusive + ' (' + report.passed + ' of ' + (report.passed + report.failed) + ' conclusive trials)');
+  const differs = report.inconclusive || report.errors || report.missing;
+  const recorded = compactInterval(report.recordedSuccessInterval);
+  if (differs && recorded) lines.push(recorded + ' counting inconclusive, errored and missing trials as failures');
+  return lines;
+}
+/** The metrics line. One trial has no spread, so `single` leaves out the median and P95. */
+function metricsLine(report: Report, single = false): string | undefined {
+  const m = report.metrics;
+  if (!m.executions) return undefined;
+  // Leave out a metric the adapter declares it can't observe; keep '?' for metrics that should
+  // have been observable but weren't.
+  const records = report.trials.flatMap((t) => t.attempts.flatMap((a) => a.records));
+  const unobservable = (key: 'tools' | 'models' | 'usage') =>
+    records.length > 0 && records.every((r) => r.coverage?.[key] === 'unavailable');
+  const parts = [
+    ...(single ? [] : ['Median ' + m.median?.toFixed(1) + ' ms', 'P95 ' + m.p95?.toFixed(1) + ' ms']),
+    ...(unobservable('models') ? [] : ['model calls ' + (m.modelCalls ?? '?')]),
+    ...(unobservable('tools') ? [] : ['tools ' + (m.toolCalls ?? '?')]),
+    ...(unobservable('models') ? [] : ['steps ' + (m.steps ?? '?')]),
+    ...(unobservable('usage')
+      ? []
+      : ['tokens ' + (m.tokens ?? '?'), 'cost ' + (m.cost ?? '?'), 'average ' + (m.averageCost ?? '?')]),
+    ...(m.evaluator.calls ? ['evaluator cost ' + (m.evaluator.cost ?? '?')] : []),
+    ...appealLine(m.evaluator.appeals),
+  ];
+  return parts.length ? parts.join(', ') : undefined;
+}
+function findingLines(f: Finding): string[] {
+  // An inconclusive finding's explanation already states the claim, negation included, then its
+  // reason, fix and link on further lines.
+  const [claim = '', ...rest] = f.explanation.split('\n');
+  const negation = f.negated && f.verdict !== 'inconclusive' ? 'not ' : '';
+  return [
+    f.matcher + ' ' + negation + claim + overturned(f) +
+      ' expected ' + JSON.stringify(f.expected) + ' observed ' + JSON.stringify(f.actual),
+    ...rest.map((line) => '  ' + line.trim()),
+  ];
+}
+/** What went wrong in each failed attempt: the cause once, the trace and the evidence files. */
+function trialLines(report: Report, verbose: boolean): string[] {
+  const lines: string[] = [];
+  const single = report.planned === 1;
+  for (const t of report.trials)
+    for (const a of t.attempts) {
+      if (a.verdict !== 'pass') {
+        const findings = a.findings.filter((f) => f.verdict !== 'pass');
+        // A failed matcher's error repeats its finding, so compact mode prints only the finding.
+        const cause = verbose || !findings.length ? a.error ?? '' : '';
+        const label = single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
+        if (label || cause) lines.push((label + cause).trimEnd());
+        const indent = label ? '  ' : '';
+        for (const f of findings) lines.push(...findingLines(f).map((line) => indent + line));
+        for (const r of a.records)
+          lines.push(
+            indent + '  ' +
+              r.events.map((e) => e.sequence + ' ' + e.type + ('name' in e ? ' ' + e.name : '')).join(' → '),
+          );
+      }
+      if (verbose || a.verdict !== 'pass') for (const artifact of a.artifacts) lines.push('Evidence ' + artifact);
+    }
+  return lines;
+}
+function caseLines(c: CaseReport, options: TerminalOptions): string[] {
+  const verbose = !!options.verbose;
+  const lines = [caseHeader(c, options)];
+  const report = c.report;
+  // Without a report this is a plain Vitest failure, and its message is all there is. With one,
+  // the trial lines below carry the cause.
+  if (!report || verbose) {
+    if (c.message) lines.push('  ' + c.message);
+    if (!report) return lines;
+  }
+  const body: string[] = [];
+  const single = !verbose && report.planned === 1;
+  if (verbose || report.planned > 1) body.push(countsLine(report, verbose), ...intervalLines(report, verbose));
+  for (const o of report.cliOverrides ?? [])
+    body.push('CLI ' + o.setting + ' ' + JSON.stringify(o.cli) + " replaced the test's " + JSON.stringify(o.test));
+  // A one-trial pass stays one line; its time is on the header.
+  const metrics = single && c.verdict === 'pass' ? undefined : metricsLine(report, single);
+  if (metrics) body.push(metrics);
+  body.push(...trialLines(report, verbose));
+  return [...lines, ...body.map((line) => '  ' + line)];
+}
+function baselineLines(run: RunReport): string[] {
+  if (!run.comparison) return [];
+  if (!run.comparison.some((c) => c.rules))
+    return ['Baseline observations\n' + JSON.stringify(run.comparison, null, 2)];
+  const lines = ['Baseline comparison'];
+  for (const c of run.comparison) {
+    lines.push('  ' + c.id + ': ' + c.state);
+    if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
+    for (const rule of c.rules ?? [])
+      lines.push(
+        '    ' + rule.status.toUpperCase() + ' ' + rule.rule + ': baseline ' + (rule.baseline ?? '?') +
+          ', observed ' + (rule.observed ?? '?') + ', threshold ' + rule.threshold + ' ' + rule.units +
+          (rule.reason ? ' (' + rule.reason + ')' : ''),
+      );
+  }
+  return lines;
+}
+/** "5 tests: 3 passed, 1 failed, 1 inconclusive (1.2 s)", leaving out zero counts. */
+export function runSummary(run: RunReport, durationMs?: number) {
+  if (!run.cases.length) return undefined;
+  const order = [
+    ['pass', 'passed'],
+    ['fail', 'failed'],
+    ['inconclusive', 'inconclusive'],
+    ['error', 'errors'],
+    ['skip', 'skipped'],
+  ] as const;
+  const parts = order.flatMap(([verdict, word]) => {
+    const count = run.cases.filter((c) => c.verdict === verdict).length;
+    return count ? [count + ' ' + (verdict === 'error' && count === 1 ? 'error' : word)] : [];
+  });
+  const time = durationMs === undefined ? '' : ' (' + (durationMs / 1000).toFixed(2) + ' s)';
+  return plural(run.cases.length, 'test') + ': ' + parts.join(', ') + time;
+}
+export function terminal(run: RunReport, options: TerminalOptions = {}) {
+  const lines = run.errors.map((message) => 'ERROR ' + message);
+  if (run.runBudget) lines.push('Run budget ' + JSON.stringify(run.runBudget));
+  for (const c of run.cases) lines.push(...caseLines(c, options));
+  lines.push(...baselineLines(run));
+  const summary = runSummary(run, options.durationMs);
+  if (summary) lines.push('', summary);
+  return lines.join('\n');
+}

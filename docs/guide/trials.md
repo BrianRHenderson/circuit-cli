@@ -19,10 +19,10 @@ test(
 
 ```txt
 PASS answers the return-policy question (tests/policy.circuit.test.ts:3)
-  19/20 passed (95.0%), 1 failed, 0 errors, 0 inconclusive, 0 missing
-  Recorded success (19/20): 95% Wilson interval [76.4%, 99.1%]
-  Conclusive success (19/20): 95% Wilson interval [76.4%, 99.1%]
+  19/20 passed (95.0%), 1 failed
+  95% CI 76.4% to 99.1% (19 of 20 conclusive trials)
   Median 842.0 ms, P95 1910.3 ms, model calls 40, tools 20, steps 40, tokens 51200, cost 0.031, …
+  Trial 7 fail …
 ```
 
 ## Options
@@ -105,7 +105,9 @@ Every attempt is kept in the report.
 | `recordedSuccessInterval` | `passed / planned` | How often did a scheduled trial produce a recorded pass? |
 | `conclusiveSuccessInterval` | `passed / (passed + failed)` | Among trials with a clear pass or fail, how often did it pass? |
 
-Missing, errored and inconclusive trials count in the planned denominator but have no pass-or-fail outcome, so they're left out of the conclusive interval. If no trial was conclusive, that interval is `null`, and the terminal shows it as unavailable.
+Missing, errored and inconclusive trials count in the planned denominator but have no pass-or-fail outcome, so they're left out of the conclusive interval. If no trial was conclusive, that interval is `null`.
+
+The terminal shows the conclusive interval as `95% CI`. It adds the recorded interval only when the two differ, that is, when some trials were inconclusive, errored or never ran. `circuit test --verbose` prints both intervals for every test. The JSON report always has both.
 
 ```ts
 import assert from 'node:assert/strict';

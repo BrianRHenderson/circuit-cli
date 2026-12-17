@@ -17,6 +17,8 @@ export type Schema<T = unknown> =
   | ((value: T) => boolean)
   | { safeParse(value: unknown): { success: boolean; error?: unknown } }
   | { validate(value: unknown): boolean };
+import { explainGap, type Gap } from './inconclusive-message.js';
+export type { Gap } from './inconclusive-message.js';
 export class InconclusiveError extends Error {
   constructor(message: string) {
     super('INCONCLUSIVE: ' + message);
@@ -57,15 +59,30 @@ function runs(value: Subject): readonly Execution[] {
   if (value && 'turns' in value && Array.isArray(value.turns)) return value.turns;
   throw Error('Expected a Circuit execution or conversation.');
 }
+const coverageRank = { unavailable: 0, partial: 1, complete: 2 } as const;
+/** The weakest coverage of `kind` across the records, and the adapter that declared it. */
+function coverageGap(records: readonly Execution[], kind: 'tools' | 'models'): Gap {
+  const weakest = records.reduce<Execution | undefined>(
+    (low, r) => (!low || coverageRank[r.coverage[kind]] < coverageRank[low.coverage[kind]] ? r : low),
+    undefined,
+  );
+  return { kind, coverage: weakest?.coverage[kind] ?? 'unavailable', adapter: weakest?.provenance.adapter ?? 'function' };
+}
 function tools(value: Subject) {
   const records = runs(value),
-    events = records.flatMap((r) => r.events);
+    events = records.flatMap((r) => r.events),
+    complete = records.length > 0 && records.every((r) => r.coverage.tools === 'complete'),
+    redacted = records.some((r) => r.provenance.redacted);
   return {
     events,
     calls: events.filter((e) => e.type === 'tool.requested'),
     successes: events.filter((e) => e.type === 'tool.succeeded'),
-    complete: records.length > 0 && records.every((r) => r.coverage.tools === 'complete'),
-    redacted: records.some((r) => r.provenance.redacted),
+    complete,
+    redacted,
+    /** Why a check that needs every tool call couldn't decide. */
+    gap: coverageGap(records, 'tools'),
+    /** The same, for checks that also compare arguments or results, which redaction hides. */
+    detailGap: redacted ? ({ kind: 'redacted' } as const) : coverageGap(records, 'tools'),
   };
 }
 function subset(actual: unknown, expected: unknown): boolean {
@@ -138,6 +155,8 @@ export interface MatchResult {
   expected: unknown;
   evidenceIds?: string[];
   evaluation?: EvaluationFinding;
+  /** Why the evidence couldn't decide, when `pass` is null. Shapes the inconclusive message. */
+  gap?: Gap;
 }
 function outcome(
   pass: boolean,
@@ -146,13 +165,15 @@ function outcome(
   expected: unknown,
   actual: unknown,
   events: AgentEvent[],
+  gap?: Gap,
 ): MatchResult {
   return {
     pass: decisive ? pass : null,
-    explanation: decisive ? explanation : 'Incomplete observation for ' + explanation,
+    explanation,
     expected,
     actual,
     evidenceIds: events.map((e) => e.id),
+    ...(decisive ? {} : { gap }),
   };
 }
 function metric(key: keyof Execution['metrics']) {
@@ -160,6 +181,10 @@ function metric(key: keyof Execution['metrics']) {
     if (limit === null || !executionSchema.shape.metrics.shape[key].safeParse(limit).success)
       throw Error('Invalid ' + key + ' limit.');
     const actual = subject.metrics[key];
+    const gap: Gap =
+      key === 'tokens' || key === 'cost'
+        ? { kind: 'usage', metric: key }
+        : coverageGap([subject], key === 'toolCalls' ? 'tools' : 'models');
     return outcome(
       actual !== null && actual <= limit,
       actual !== null,
@@ -167,13 +192,14 @@ function metric(key: keyof Execution['metrics']) {
       limit,
       actual,
       subject.events.filter((e) => e.type.startsWith(key === 'toolCalls' ? 'tool.' : 'model.')),
+      gap,
     );
   };
 }
 const builtins = {
   toMatchSchema: matchSchema,
   toHaveCalledTool(value: Subject, name: string) {
-    const { calls, complete } = tools(value),
+    const { calls, complete, gap } = tools(value),
       found = calls.some((e) => e.name === name);
     return outcome(
       found,
@@ -182,10 +208,11 @@ const builtins = {
       name,
       calls.map((e) => e.name),
       calls,
+      gap,
     );
   },
   toHaveCalledToolWith(value: Subject, name: string, args: unknown) {
-    const { calls, complete, redacted } = tools(value),
+    const { calls, complete, redacted, detailGap } = tools(value),
       matching = calls.filter((e) => e.name === name),
       found = matching.some((e) => subset(e.input, args));
     return outcome(
@@ -195,12 +222,13 @@ const builtins = {
       args,
       matching.map((e) => e.input),
       matching,
+      detailGap,
     );
   },
   toHaveCalledToolTimes(value: Subject, name: string, count: number) {
     if (!Number.isSafeInteger(count) || count < 0)
       throw Error('Tool call count must be a nonnegative safe integer.');
-    const { calls, complete } = tools(value),
+    const { calls, complete, gap } = tools(value),
       matching = calls.filter((e) => e.name === name);
     return outcome(
       matching.length === count,
@@ -209,6 +237,7 @@ const builtins = {
       count,
       matching.length,
       matching,
+      gap,
     );
   },
   toHaveCalledToolsInOrder(
@@ -216,7 +245,7 @@ const builtins = {
     names: readonly string[],
     order: 'request' | 'completion' = 'request',
   ) {
-    const { events, complete, calls } = tools(value);
+    const { events, complete, calls, gap } = tools(value);
     const relevant =
       order === 'request'
         ? calls
@@ -233,10 +262,11 @@ const builtins = {
       names,
       observed,
       relevant,
+      gap,
     );
   },
   toHaveCompletedTool(value: Subject, name: string) {
-    const { successes, complete } = tools(value),
+    const { successes, complete, gap } = tools(value),
       found = successes.some((e) => e.name === name);
     return outcome(
       found,
@@ -245,10 +275,11 @@ const builtins = {
       name,
       successes.map((e) => e.name),
       successes,
+      gap,
     );
   },
   toHaveToolResult(value: Subject, name: string, result: unknown) {
-    const { successes, complete, redacted } = tools(value),
+    const { successes, complete, redacted, detailGap } = tools(value),
       matching = successes.filter((e) => e.name === name),
       found = matching.some((e) => subset(e.result, result));
     return outcome(
@@ -258,15 +289,16 @@ const builtins = {
       result,
       matching.map((e) => e.result),
       matching,
+      detailGap,
     );
   },
   toHaveNoToolErrors(value: Subject) {
-    const { events, complete } = tools(value),
+    const { events, complete, gap } = tools(value),
       errors = events.filter((e) => ['tool.failed', 'tool.cancelled', 'tool.blocked'].includes(e.type));
-    return outcome(!errors.length, complete || !!errors.length, 'no tool errors', [], errors, errors);
+    return outcome(!errors.length, complete || !!errors.length, 'no tool errors', [], errors, errors, gap);
   },
   toHaveUsedOnlyTools(value: Subject, names: readonly string[]) {
-    const { calls, complete } = tools(value),
+    const { calls, complete, gap } = tools(value),
       unexpected = calls.filter((e) => !names.includes(e.name));
     return outcome(
       !unexpected.length,
@@ -275,6 +307,7 @@ const builtins = {
       names,
       calls.map((e) => e.name),
       calls,
+      gap,
     );
   },
   toHaveModelCallsAtMost: metric('modelCalls'),
@@ -357,9 +390,15 @@ function wrap(matcher: string, check: Check) {
         if (result.evidenceIds.some((id) => !seen.has(id)))
           return fail(Error('Unknown matcher evidence ID.'));
       }
+      // A matcher that says which evidence was missing gets a message with the reason and a fix;
+      // others, such as judges, keep their own explanation.
+      const decided =
+        result.pass === null && result.gap
+          ? { ...result, explanation: explainGap(result.gap, result.explanation, negated) }
+          : result;
       const f = publish(
         result.pass === null ? 'inconclusive' : result.pass !== negated ? 'pass' : 'fail',
-        result,
+        decided,
       );
       if (result.pass === null) throw new InconclusiveError(f.explanation);
       return {

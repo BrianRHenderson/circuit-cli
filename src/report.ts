@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { TestReport } from './index.js';
-import type { Finding, Verdict } from './matchers.js';
-import type { summarizeAppeals } from './trials.js';
+import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
 import type { BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
@@ -81,146 +80,7 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
     options,
   ) as RunReport;
 }
-function appealLine(a: ReturnType<typeof summarizeAppeals>) {
-  const appealed = a.upheld + a.overturned;
-  if (!appealed && !a.skipped) return undefined;
-  return [`appeals ${appealed} (upheld ${a.upheld}, overturned ${a.overturned}, skipped ${a.skipped})`];
-}
-function overturned(f: Finding) {
-  const appeal = f.evaluation?.appeal;
-  return appeal?.status === 'overturned' ? ` (overturned on appeal, was ${appeal.original.verdict})` : '';
-}
-export function terminal(run: RunReport) {
-  const lines = run.errors.map((message) => 'ERROR ' + message);
-  if (run.runBudget) lines.push('Run budget ' + JSON.stringify(run.runBudget));
-  for (const c of run.cases) {
-    const report = c.report;
-    lines.push(c.verdict.toUpperCase() + ' ' + c.name + ' (' + c.location + ')');
-    if (c.message) lines.push('  ' + c.message);
-    if (!report) continue;
-    lines.push(
-      '  ' +
-        report.passed +
-        '/' +
-        report.planned +
-        ' passed (' +
-        (100 * report.passRate).toFixed(1) +
-        '%), ' +
-        report.failed +
-        ' failed, ' +
-        report.errors +
-        ' errors, ' +
-        report.inconclusive +
-        ' inconclusive, ' +
-        report.missing +
-        ' missing',
-    );
-    function interval(
-      label: string,
-      value: NonNullable<CaseReport['report']>['recordedSuccessInterval'],
-    ) {
-      return value
-        ? '  ' +
-            label +
-            ' (' +
-            value.successes +
-            '/' +
-            value.total +
-            '): 95% Wilson interval [' +
-            (100 * value.lower).toFixed(1) +
-            '%, ' +
-            (100 * value.upper).toFixed(1) +
-            '%]'
-        : '  ' + label + ': unavailable (no trials in denominator)';
-    }
-    lines.push(interval('Recorded success', report.recordedSuccessInterval));
-    lines.push(
-      interval('Conclusive success', report.conclusiveSuccessInterval),
-    );
-    for (const o of report.cliOverrides ?? [])
-      lines.push(
-        '  CLI ' + o.setting + ' ' + JSON.stringify(o.cli) + ' replaced the test\'s ' + JSON.stringify(o.test),
-      );
-    const m = report.metrics;
-    if (m.executions) {
-      // Leave out a metric the adapter declares it can't observe; keep '?' for metrics that should
-      // have been observable but weren't.
-      const records = report.trials.flatMap((t) => t.attempts.flatMap((a) => a.records));
-      const unobservable = (key: 'tools' | 'models' | 'usage') =>
-        records.length > 0 && records.every((r) => r.coverage?.[key] === 'unavailable');
-      const parts = [
-        'Median ' + m.median?.toFixed(1) + ' ms',
-        'P95 ' + m.p95?.toFixed(1) + ' ms',
-        ...(unobservable('models') ? [] : ['model calls ' + (m.modelCalls ?? '?')]),
-        ...(unobservable('tools') ? [] : ['tools ' + (m.toolCalls ?? '?')]),
-        ...(unobservable('models') ? [] : ['steps ' + (m.steps ?? '?')]),
-        ...(unobservable('usage')
-          ? []
-          : [
-              'tokens ' + (m.tokens ?? '?'),
-              'cost ' + (m.cost ?? '?'),
-              'average ' + (m.averageCost ?? '?'),
-            ]),
-        ...(m.evaluator.calls ? ['evaluator cost ' + (m.evaluator.cost ?? '?')] : []),
-        ...(appealLine(m.evaluator.appeals) ?? []),
-      ];
-      lines.push('  ' + parts.join(', '));
-    }
-    for (const t of report.trials)
-      for (const a of t.attempts) {
-        if (a.verdict !== 'pass') {
-          lines.push('  Trial ' + t.trial + ' ' + a.verdict + ' ' + (a.error ?? ''));
-          for (const f of a.findings)
-            if (f.verdict !== 'pass')
-              lines.push(
-                '    ' +
-                  f.matcher +
-                  ' ' +
-                  f.explanation +
-                  overturned(f) +
-                  ' expected ' +
-                  JSON.stringify(f.expected) +
-                  ' observed ' +
-                  JSON.stringify(f.actual),
-              );
-          for (const r of a.records)
-            lines.push(
-              '    ' +
-                r.events
-                  .map((e) => e.sequence + ' ' + e.type + ('name' in e ? ' ' + e.name : ''))
-                  .join(' → '),
-            );
-        }
-        for (const artifact of a.artifacts) lines.push('  Evidence ' + artifact);
-      }
-  }
-  if (run.comparison && !run.comparison.some((c) => c.rules)) {
-    lines.push('Baseline observations\n' + JSON.stringify(run.comparison, null, 2));
-  } else if (run.comparison) {
-    lines.push('Baseline comparison');
-    for (const c of run.comparison) {
-      lines.push('  ' + c.id + ': ' + c.state);
-      if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
-      for (const rule of c.rules ?? [])
-        lines.push(
-          '    ' +
-            rule.status.toUpperCase() +
-            ' ' +
-            rule.rule +
-            ': baseline ' +
-            (rule.baseline ?? '?') +
-            ', observed ' +
-            (rule.observed ?? '?') +
-            ', threshold ' +
-            rule.threshold +
-            ' ' +
-            rule.units +
-            (rule.reason ? ' (' + rule.reason + ')' : ''),
-        );
-    }
-  }
-  return lines.join('\n');
-}
+export { terminal, type TerminalOptions } from './report-terminal.js';
 function xml(v: string) {
   return v
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
