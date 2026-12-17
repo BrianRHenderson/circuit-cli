@@ -82,6 +82,24 @@ You don't rewrite your agent. Have it take its model and tools as parameters, th
 
 Circuit relies on these declarations being accurate. Use [adapter conformance checks](/guide/adapter-conformance) to verify them.
 
+### The `'controlled'` shorthand
+
+When every tool and model call goes through the context, write `capabilities: 'controlled'`. It means `{ tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true }`. To add keys, spread the exported constant:
+
+```ts
+import { controlled, defineAdapter } from 'circuit-cli';
+
+const agent = defineAdapter({
+  name: 'support',
+  capabilities: { ...controlled, conversation: true, cancellation: true },
+  async execute(question, { callModel, callTool }) {
+    // …
+  },
+});
+```
+
+`complete` is a claim Circuit trusts, so the shorthand is only right when nothing bypasses the context.
+
 ## The execution context
 
 The second argument to `execute`.

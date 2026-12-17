@@ -55,9 +55,7 @@ export default defineConfig({
           { text: 'Mocking tools', link: '/guide/mocking-tools' },
           { text: 'Scripting models', link: '/guide/scripting-models' },
           { text: 'Assertions', link: '/guide/assertions' },
-          { text: 'Custom matchers', link: '/guide/custom-matchers' },
           { text: 'Conversations', link: '/guide/conversations' },
-          { text: 'Adapter conformance', link: '/guide/adapter-conformance' },
         ],
       },
       {
@@ -87,6 +85,13 @@ export default defineConfig({
           { text: 'Vercel AI SDK', link: '/guide/ai-sdk' },
           { text: 'Live mode', link: '/guide/live-mode' },
           { text: 'CI and baselines', link: '/guide/ci' },
+        ],
+      },
+      {
+        text: 'Advanced',
+        items: [
+          { text: 'Custom matchers', link: '/guide/custom-matchers' },
+          { text: 'Adapter conformance', link: '/guide/adapter-conformance' },
         ],
       },
       {
