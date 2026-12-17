@@ -2,7 +2,7 @@
 
 ## [0.4.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.4.0) - 2026-12-17
 
-Ease-of-use fixes from a new-user review: configs load in CommonJS projects, quieter output, clearer inconclusive messages, and ways to test the agent you already ship. ([#21](https://github.com/BrianRHenderson/circuit-cli/pull/21))
+Ease-of-use fixes from a new-user review: configs load in CommonJS projects, quieter output, clearer inconclusive messages, and ways to test the agent you already ship. ([#22](https://github.com/BrianRHenderson/circuit-cli/pull/22))
 
 ### Added
 
