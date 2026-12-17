@@ -1,7 +1,7 @@
 // The terminal reporter. Compact by default: a one-trial pass is one line, a failure prints its
 // cause once, and a summary closes the run. `verbose` prints every count, both intervals and every
 // failed trial's timeline.
-import { relative, sep } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
 import type { CaseReport, RunReport } from './report.js';
 import type { summarizeAppeals } from './trials.js';
@@ -17,14 +17,19 @@ export interface TerminalOptions {
 type Report = NonNullable<CaseReport['report']>;
 type Interval = Report['recordedSuccessInterval'];
 
-/** `file:line` relative to `cwd`, with forward slashes on every platform. */
-export function displayLocation(location: string, cwd = process.cwd()) {
+/**
+ * `file:line` relative to `cwd`, with forward slashes on every platform. A file outside `cwd`, or
+ * on another drive, keeps its full path.
+ */
+export function displayLocation(location: string, cwd = process.cwd(), path = { isAbsolute, relative, sep }) {
   const match = location.match(/^(.*?)(:\d+)?$/);
   const file = match?.[1] ?? location;
-  if (!/^([a-zA-Z]:)?[\\/]/.test(file)) return location;
-  const shown = relative(cwd, file);
-  if (shown.startsWith('..')) return location;
-  return shown.split(sep).join('/') + (match?.[2] ?? '');
+  const line = match?.[2] ?? '';
+  const slashes = (p: string) => p.split(path.sep).join('/');
+  if (!path.isAbsolute(file)) return slashes(file) + line;
+  const shown = path.relative(cwd, file);
+  const outside = shown === '..' || shown.startsWith('..' + path.sep) || path.isAbsolute(shown);
+  return outside ? location : slashes(shown) + line;
 }
 function percent(value: number) {
   return (100 * value).toFixed(1) + '%';
@@ -114,15 +119,14 @@ function metricsLine(report: Report, single = false): string | undefined {
   return parts.length ? parts.join(', ') : undefined;
 }
 function findingLines(f: Finding): string[] {
-  // An inconclusive finding's explanation already states the claim, negation included, then its
-  // reason, fix and link on further lines.
-  const [claim = '', ...rest] = f.explanation.split('\n');
-  const negation = f.negated && f.verdict !== 'inconclusive' ? 'not ' : '';
-  return [
-    f.matcher + ' ' + negation + claim + overturned(f) +
-      ' expected ' + JSON.stringify(f.expected) + ' observed ' + JSON.stringify(f.actual),
-    ...rest.map((line) => '  ' + line.trim()),
-  ];
+  const values = 'expected ' + JSON.stringify(f.expected) + ' observed ' + JSON.stringify(f.actual);
+  if (f.verdict === 'inconclusive') {
+    // The explanation already states the claim, negation included, and its reason; the fix and
+    // link follow on further lines. The values go last, on their own line.
+    const [claim = '', ...rest] = f.explanation.split('\n');
+    return [f.matcher + ' ' + claim, ...rest.map((line) => '  ' + line.trim()), '  ' + values];
+  }
+  return [f.matcher + ' ' + (f.negated ? 'not ' : '') + f.explanation + overturned(f) + ' ' + values];
 }
 /** What went wrong in each failed attempt: the cause once, the trace and the evidence files. */
 function trialLines(report: Report, verbose: boolean): string[] {

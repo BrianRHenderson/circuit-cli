@@ -5,9 +5,13 @@ import { createAgent, supportTools } from './agent.js';
 
 const support = wrapAiAgent<string, string>({
   name: 'support',
-  run: async (input, { model, tools, signal }) => {
+  run: async (input, { model, tools, signal, history }) => {
     const agent = createAgent({ model, tools: tools(supportTools) });
-    const result = await agent.generate({ prompt: input, abortSignal: signal });
+    const messages = [
+      ...history.map((m) => ({ role: m.role, content: String(m.content) })),
+      { role: 'user' as const, content: input },
+    ];
+    const result = await agent.generate({ messages, abortSignal: signal });
     return result.text;
   },
 });

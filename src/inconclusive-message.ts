@@ -39,11 +39,17 @@ function advice(gap: Gap): Advice {
         link: docs + 'guide/concepts#coverage',
       };
     case 'usage':
-      return {
-        reason: `at least one model call reported no ${gap.metric === 'cost' ? 'cost' : 'token usage'}.`,
-        fix: 'Pass usage to scripted responses, or use a provider that reports it.',
-        link: docs + 'guide/scripting-models#usage-and-cost',
-      };
+      return gap.metric === 'cost'
+        ? {
+            reason: 'at least one model call has no cost.',
+            fix: "Set pricing on the adapter or wrapper to estimate cost from tokens, or give scripted usage a cost and a source.",
+            link: docs + 'guide/scripting-models#usage-and-cost',
+          }
+        : {
+            reason: 'at least one model call reported no token usage.',
+            fix: 'Pass usage to scripted responses, or use a provider that reports token counts.',
+            link: docs + 'guide/scripting-models#usage-and-cost',
+          };
     case 'redacted':
       return {
         reason: 'the record is redacted, so arguments and results are hidden.',
@@ -53,9 +59,31 @@ function advice(gap: Gap): Advice {
   }
 }
 
-/** The message for a matcher that couldn't decide: what it couldn't prove, why, how to fix it and where to read more. */
-export function explainGap(gap: Gap, explanation: string, negated: boolean): string {
-  const claim = `Can't prove "${negated ? 'not ' : ''}${explanation}"`;
+const coverages = ['complete', 'partial', 'unavailable'];
+/** Whether a value is a well-formed Gap. Custom matchers return gaps, so they are checked. */
+export function isGap(value: unknown): value is Gap {
+  const gap = value as Record<string, unknown> | null;
+  if (!gap || typeof gap !== 'object') return false;
+  switch (gap.kind) {
+    case 'tools':
+    case 'models':
+      return coverages.includes(gap.coverage as string) && typeof gap.adapter === 'string';
+    case 'usage':
+      return gap.metric === 'tokens' || gap.metric === 'cost';
+    case 'redacted':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The message for a matcher that couldn't decide: what it couldn't prove, why, how to fix it and
+ * where to read more. Undefined for a malformed gap, so the caller keeps the matcher's own text.
+ */
+export function explainGap(gap: unknown, explanation: string, negated: boolean): string | undefined {
+  if (!isGap(gap)) return undefined;
+  const claim = negated ? `Can't prove that "${explanation}" is false` : `Can't prove "${explanation}"`;
   const { reason, fix, link } = advice(gap);
   return [claim + ': ' + reason, fix, link].join('\n  ');
 }

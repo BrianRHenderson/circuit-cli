@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { join } from 'node:path';
-import { defineAdapter, runAgent, runTrials } from '../src/index.js';
+import { join, win32 } from 'node:path';
+import { defineAdapter, expect as circuitExpect, runAgent, runTrials } from '../src/index.js';
 import { terminal, type CaseReport, type RunReport } from '../src/report.js';
 import { displayLocation, runSummary } from '../src/report-terminal.js';
+import { explainGap } from '../src/inconclusive-message.js';
+import type { Finding } from '../src/matchers.js';
 
 const unit = defineAdapter({
   name: 'unit',
@@ -72,5 +74,54 @@ describe('terminal reporter', () => {
     const outside = join(process.cwd(), '..', 'elsewhere', 'x.test.ts') + ':9';
     expect(displayLocation(outside)).toBe(outside);
     expect(displayLocation('fixture')).toBe('fixture');
+  });
+
+  test('Windows paths show relative with forward slashes', () => {
+    expect(displayLocation('C:\\proj\\tests\\a.test.ts:3', 'C:\\proj', win32)).toBe('tests/a.test.ts:3');
+    expect(displayLocation('C:\\proj\\..cache\\a.test.ts', 'C:\\proj', win32)).toBe('..cache/a.test.ts');
+    expect(displayLocation('D:\\other\\a.test.ts:3', 'C:\\proj', win32)).toBe('D:\\other\\a.test.ts:3');
+    expect(displayLocation('tests\\a.test.ts', 'C:\\proj', win32)).toBe('tests/a.test.ts');
+  });
+
+  test('an inconclusive finding prints its claim, the fix and the values on separate lines', async () => {
+    const report = await runTrials(
+      async ({ records }) => {
+        const record = await runAgent(unit, { input: null });
+        records.push(record);
+        circuitExpect(record).not.toHaveCalledTool('issueRefund');
+      },
+      { trials: 1 },
+    );
+    // Inside a Circuit test the matcher records this finding; runTrials alone doesn't.
+    const finding: Finding = {
+      matcher: 'toHaveCalledTool',
+      verdict: 'inconclusive',
+      negated: true,
+      expected: 'issueRefund',
+      actual: [],
+      explanation: explainGap({ kind: 'tools', coverage: 'unavailable', adapter: 'unit' }, 'tool issueRefund to have been called', true)!,
+      evidenceIds: [],
+      durationMs: 0,
+    };
+    const [trial] = report.trials;
+    const withFinding = { ...report, trials: [{ ...trial!, attempts: [{ ...trial!.attempts[0]!, findings: [finding] }] }] };
+    const text = terminal(
+      run([
+        {
+          id: 'unsure',
+          name: 'unsure',
+          location: 'tests/unsure.circuit.test.ts:1',
+          verdict: report.verdict,
+          message: '',
+          report: { ...withFinding, testId: 'unsure', fixtureHash: null, configHash: 'x' },
+        },
+      ]),
+    );
+    const lines = text.split('\n');
+    const claim = lines.findIndex((l) => l.includes(`toHaveCalledTool Can't prove that "tool issueRefund to have been called" is false`));
+    expect(claim).toBeGreaterThan(-1);
+    expect(lines[claim + 1]).toMatch(/^\s+Route tool calls through context\.callTool/);
+    expect(lines.slice(claim).some((l) => /^\s+expected "issueRefund" observed \[\]$/.test(l))).toBe(true);
+    expect(text.match(/Can't prove/g)).toHaveLength(1);
   });
 });

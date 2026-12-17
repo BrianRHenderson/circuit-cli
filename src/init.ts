@@ -19,9 +19,11 @@ export async function ignoreEvidence(cwd = process.cwd()): Promise<'added' | 'pr
   if (!existsSync(file)) return 'missing';
   const folder = resolveConfig().directory.replace(/^\.\//, '').replace(/\/$/, '');
   const text = await readFile(file, 'utf8');
-  const lines = text.split(/\r?\n/).map((line) => line.trim().replace(/^\//, '').replace(/\/$/, ''));
-  if (lines.includes(folder)) return 'present';
-  await appendFile(file, (text === '' || text.endsWith('\n') ? '' : '\n') + folder + '/\n');
+  // `.circuit`, `/.circuit/`, `.circuit/*` and `.circuit/**` all ignore the folder.
+  const entry = (line: string) => line.trim().replace(/^\//, '').replace(/\/(\*\*?)?$/, '');
+  if (text.split(/\r?\n/).some((line) => entry(line) === folder)) return 'present';
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  await appendFile(file, (text === '' || text.endsWith('\n') ? '' : eol) + folder + '/' + eol);
   return 'added';
 }
 

@@ -214,7 +214,19 @@ Returns an adapter around a Vercel AI SDK `ToolLoopAgent` built from tool schema
 
 ### `wrapAiAgent(options)`
 
-Returns an adapter around your own AI SDK agent. `run(input, { model, tools, signal, history, mode })` builds and runs it with the injected model and tools. `live` sets the provider model for live mode. See [Test your existing agent](/guide/wrapping-agents#vercel-ai-sdk-agents).
+Returns an adapter around your own AI SDK agent. `run(input, { model, tools, signal, history, mode })` builds and runs it with the injected model and tools. See [Test your existing agent](/guide/wrapping-agents#vercel-ai-sdk-agents).
+
+#### `wrapAiAgent` options
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `name` | `string` | Adapter name shown in records and messages. |
+| `run` | `(input, context) => Promise<O>` | Builds and runs your agent with the injected `model`, `tools`, `signal`, `history` and `mode`. |
+| `live` | `LanguageModelV3` | Provider model used in live mode. Without it the adapter is mock-only. |
+| `pricing` | `{ perMillionInput, perMillionOutput, reference }` | Estimates each live call's cost from its token counts. |
+| `maxModelCallCost` | `number` | Guaranteed maximum cost of each provider call, used by run budgets. |
+| `capabilities` | `Partial<Capabilities>` | Overrides the declared capabilities, for example `conversation: false`. Tools and models default to complete. |
+| `agentHash` | `string` | Fingerprint stored on records so baselines notice agent changes. Defaults to none. |
 
 ### `AiSession`
 

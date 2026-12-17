@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse } from '../core.js';
 import { toolCalls } from '../internal.js';
-import { callOriginal, estimate, replaceMethod, routeModelCall, type Pricing } from './route.js';
+import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
 
 type Block =
   | { type: 'text'; text: string }
@@ -17,7 +17,12 @@ export interface AnthropicMessage {
   content: Block[];
   stop_reason: string | null;
   stop_sequence: string | null;
-  usage: { input_tokens: number; output_tokens: number };
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_creation_input_tokens?: number | null;
+    cache_read_input_tokens?: number | null;
+  };
 }
 interface AnthropicParams {
   model: string;
@@ -38,7 +43,7 @@ export interface WrapAnthropicOptions {
 const path = ['messages', 'create'] as const;
 
 function normalize(reply: AnthropicMessage, pricing?: Pricing) {
-  if (!['end_turn', 'tool_use', 'stop_sequence'].includes(reply.stop_reason ?? ''))
+  if (!['end_turn', 'tool_use', 'stop_sequence', 'refusal'].includes(reply.stop_reason ?? ''))
     throw Error('Model interrupted: ' + reply.stop_reason);
   const calls = reply.content
     .filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
@@ -47,8 +52,14 @@ function normalize(reply: AnthropicMessage, pricing?: Pricing) {
     .filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text')
     .map((b) => b.text)
     .join('');
-  const result: ModelResponse = calls.length ? { type: 'tool_calls', calls } : { type: 'text', text };
-  const usage = estimate(reply.usage.input_tokens, reply.usage.output_tokens, pricing);
+  const result: ModelResponse = calls.length
+    ? { type: 'tool_calls', calls }
+    : { type: 'text', text: requireText(text, reply.stop_reason === 'refusal' ? 'stop_reason refusal' : undefined) };
+  // input_tokens leaves out prompt-cache reads and writes, which Anthropic reports separately.
+  // They are priced at the input rate here; set pricing to an average rate if that differs.
+  const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = reply.usage;
+  const input = input_tokens + (cache_creation_input_tokens ?? 0) + (cache_read_input_tokens ?? 0);
+  const usage = estimate(input, output_tokens, pricing);
   if (reply.model) usage.model = reply.model;
   return { result, usage };
 }
@@ -87,7 +98,7 @@ export function wrapAnthropic<T extends AnthropicLike>(
         messages: params.messages,
         tools: (params.tools ?? []).map((t) => t.name),
       },
-      send: (signal) => callOriginal(client, path, params, { ...requestOptions, signal }) as Promise<AnthropicMessage>,
+      send: (signal) => callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
       normalize: (reply) => normalize(reply, options.pricing),
       synthesize: (response) => synthesize(response, params.model),
     });

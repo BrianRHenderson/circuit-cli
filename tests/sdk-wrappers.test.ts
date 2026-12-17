@@ -126,3 +126,121 @@ describe('wrapAnthropic', () => {
     expect(seen[0]!.content[0]).toMatchObject({ type: 'tool_use', name: 'getOrder', input: { id: 'ORD-9' } });
   });
 });
+
+/** An adapter that makes one wrapped call and returns the reply, for checking reply handling. */
+function singleCall(call: (ctx: ExecutionContext) => Promise<unknown>) {
+  return defineAdapter<string, unknown>({
+    name: 'single',
+    capabilities: { tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true, live: true },
+    execute: (_input, ctx) => call(ctx),
+  });
+}
+function openAIReply(message: Partial<OpenAIChatCompletion['choices'][0]['message']>): OpenAIChatCompletion {
+  return {
+    id: 'r',
+    object: 'chat.completion',
+    created: 0,
+    model: 'gpt-test',
+    choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null, ...message } }],
+  };
+}
+
+describe('wrapped replies', () => {
+  test('an OpenAI refusal fails the call and says so', async () => {
+    const client = { chat: { completions: { create: async (_params: unknown) => openAIReply({ refusal: 'not allowed' }) } } };
+    const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
+    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow(
+      'The model refused: not allowed',
+    );
+  });
+
+  test('a blank reply with no tool calls fails the call', async () => {
+    const client = { chat: { completions: { create: async (_params: unknown) => openAIReply({ content: '  ' }) } } };
+    const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
+    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow(
+      'The model returned no text and no tool calls.',
+    );
+  });
+
+  test('mock OpenAI replies carry zero usage, so code that reads it keeps working', async () => {
+    const client = new FakeOpenAI();
+    const env = createEnvironment();
+    env.model.respondWithText('hi');
+    const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
+    const record = await runAgent(agent, { input: 'x' }, env);
+    expect((record.output as OpenAIChatCompletion).usage).toEqual({ prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
+  });
+
+  test("the caller's own abort signal still reaches the API", async () => {
+    let seen: AbortSignal | undefined;
+    const client = {
+      chat: {
+        completions: {
+          create: async (_params: unknown, options?: { signal?: AbortSignal }) => {
+            seen = options?.signal;
+            return openAIReply({ content: 'ok' });
+          },
+        },
+      },
+    };
+    const own = new AbortController();
+    own.abort();
+    const agent = singleCall((ctx) =>
+      wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }, { signal: own.signal }),
+    );
+    await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
+    expect(seen?.aborted).toBe(true);
+  });
+
+  test('Anthropic prompt-cache tokens count as input', async () => {
+    const client = {
+      messages: {
+        create: async (_params: unknown): Promise<AnthropicMessage> => ({
+          id: 'm',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-test',
+          content: [{ type: 'text', text: 'ok' }],
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000 },
+        }),
+      },
+    };
+    const pricing = { perMillionInput: 1, perMillionOutput: 2, reference: 'fixture' };
+    const agent = singleCall((ctx) =>
+      wrapAnthropic(client, ctx, { pricing }).messages.create({ model: 'claude-test', max_tokens: 10, messages: [] }),
+    );
+    const record = await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
+    expect(record.metrics).toMatchObject({ tokens: 1115, cost: (1110 + 10) / 1e6 });
+  });
+
+  test('an Anthropic refusal fails the call and says so', async () => {
+    const client = {
+      messages: {
+        create: async (_params: unknown): Promise<AnthropicMessage> => ({
+          id: 'm',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-test',
+          content: [],
+          stop_reason: 'refusal',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 0 },
+        }),
+      },
+    };
+    const agent = singleCall((ctx) =>
+      wrapAnthropic(client, ctx).messages.create({ model: 'claude-test', max_tokens: 10, messages: [] }),
+    );
+    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow('The model refused');
+  });
+
+  test('Anthropic rejects streaming', async () => {
+    const client = { messages: { create: async (_params: unknown) => ({}) } };
+    const agent = singleCall((ctx) =>
+      wrapAnthropic(client, ctx).messages.create({ model: 'claude-test', max_tokens: 10, messages: [], stream: true }),
+    );
+    await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow('Streaming is unsupported');
+  });
+});

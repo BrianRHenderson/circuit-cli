@@ -34,7 +34,21 @@ export function callOriginal(root: object, path: readonly string[], ...args: unk
   return owner[path.at(-1)!](...args);
 }
 
-export function estimate(input: number, output: number, pricing?: Pricing): Usage {
+/** Token usage, with an estimated cost when `pricing` is given. Unknown counts give no usage. */
+/** Circuit's signal, plus the caller's own request signal if it passed one. */
+export function withSignal<T extends { signal?: AbortSignal }>(options: T | undefined, signal: AbortSignal) {
+  const own = options?.signal;
+  return { ...options, signal: own ? AbortSignal.any([own, signal]) : signal };
+}
+
+/** A reply with no tool calls must have text. Says why there was none, for a clear failure. */
+export function requireText(text: string, refusal?: string | null): string {
+  if (text.trim()) return text;
+  throw new Error(refusal ? 'The model refused: ' + refusal : 'The model returned no text and no tool calls.');
+}
+
+export function estimate(input: number | undefined, output: number | undefined, pricing?: Pricing): Usage {
+  if (input === undefined || output === undefined) return {};
   const usage: Usage = { tokens: input + output };
   if (pricing) {
     usage.cost = (input * pricing.perMillionInput + output * pricing.perMillionOutput) / 1e6;

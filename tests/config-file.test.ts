@@ -76,9 +76,17 @@ describe('circuit init', () => {
     expect(await ignoreEvidence(dir)).toBe('missing');
   });
 
-  test.each(['.circuit', '/.circuit/', '.circuit/'])('treats %s as already ignored', async (line) => {
+  test.each(['.circuit', '/.circuit/', '.circuit/', '.circuit/*', '.circuit/**', '  .circuit/  '])('treats %s as already ignored', async (line) => {
     const dir = await project();
     await writeFile(join(dir, '.gitignore'), line + '\n');
+    expect(await ignoreEvidence(dir)).toBe('present');
+  });
+
+  test('keeps Windows line endings when it appends', async () => {
+    const dir = await project();
+    await writeFile(join(dir, '.gitignore'), 'node_modules\r\ndist');
+    expect(await ignoreEvidence(dir)).toBe('added');
+    expect(await readFile(join(dir, '.gitignore'), 'utf8')).toBe('node_modules\r\ndist\r\n.circuit/\r\n');
     expect(await ignoreEvidence(dir)).toBe('present');
   });
 });

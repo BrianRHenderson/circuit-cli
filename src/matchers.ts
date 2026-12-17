@@ -81,8 +81,11 @@ function tools(value: Subject) {
     redacted,
     /** Why a check that needs every tool call couldn't decide. */
     gap: coverageGap(records, 'tools'),
-    /** The same, for checks that also compare arguments or results, which redaction hides. */
-    detailGap: redacted ? ({ kind: 'redacted' } as const) : coverageGap(records, 'tools'),
+    /**
+     * The same, for checks that also compare arguments or results, which redaction hides. Missing
+     * coverage comes first: removing redaction wouldn't help until every call is visible.
+     */
+    detailGap: redacted && complete ? ({ kind: 'redacted' } as const) : coverageGap(records, 'tools'),
   };
 }
 function subset(actual: unknown, expected: unknown): boolean {
@@ -392,10 +395,9 @@ function wrap(matcher: string, check: Check) {
       }
       // A matcher that says which evidence was missing gets a message with the reason and a fix;
       // others, such as judges, keep their own explanation.
-      const decided =
-        result.pass === null && result.gap
-          ? { ...result, explanation: explainGap(result.gap, result.explanation, negated) }
-          : result;
+      const explained =
+        result.pass === null && result.gap ? explainGap(result.gap, result.explanation, negated) : undefined;
+      const decided = explained ? { ...result, explanation: explained } : result;
       const f = publish(
         result.pass === null ? 'inconclusive' : result.pass !== negated ? 'pass' : 'fail',
         decided,
@@ -460,7 +462,7 @@ export function defineMatcher<A extends unknown[]>(
     check: (record: Execution, ...args: A) => MaybePromise<MatchResult>;
   },
 ) {
-  if (name in builtins) throw Error('Cannot replace built-in matcher ' + name);
+  if (name in builtins || name === 'toSatisfy') throw Error('Cannot replace built-in matcher ' + name);
   expect.extend({
     [name]: wrap(name, (record: Execution, ...args: A) => {
       const missing = definition.requires?.filter((key) => record.coverage[key] !== 'complete');

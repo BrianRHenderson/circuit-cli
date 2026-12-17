@@ -43,9 +43,13 @@ import { createAgent, supportTools } from '../src/agent.js';
 
 const support = wrapAiAgent<string, string>({
   name: 'support',
-  run: async (input, { model, tools, signal }) => {
+  run: async (input, { model, tools, signal, history }) => {
     const agent = createAgent({ model, tools: tools(supportTools) });
-    return (await agent.generate({ prompt: input, abortSignal: signal })).text;
+    const messages = [
+      ...history.map((m) => ({ role: m.role, content: String(m.content) })),
+      { role: 'user' as const, content: input },
+    ];
+    return (await agent.generate({ messages, abortSignal: signal })).text;
   },
 });
 
@@ -59,7 +63,11 @@ test('looks the order up before answering', async ({ run, tools, model }) => {
 });
 ```
 
-The adapter declares full tool and model coverage, so absence checks such as `not.toHaveCalledTool('issueRefund')` are decisive. A tool call that fails, is blocked or has invalid arguments fails the run.
+The adapter declares full tool and model coverage, so absence checks such as `not.toHaveCalledTool('issueRefund')` are decisive. A tool call that fails, is blocked or has invalid arguments fails the run, even when it happens on the agent's last step. Arguments are checked with the tool's own input schema: Zod and Standard Schema tools are validated, and a plain `jsonSchema()` without a `validate` function is passed through unchecked.
+
+`history` holds earlier turns when the test runs a conversation; pass it on so multi-turn tests see the same context. Every option is listed in the [API reference](/reference/api#wrapaiagent-options).
+
+Records carry an `agentHash` so baselines can tell when the agent changed. Circuit can't see inside your factory, so the hash is empty unless you pass `agentHash`, for example a hash of your system prompt and tool names.
 
 The [`examples/ai-sdk-agent`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples/ai-sdk-agent) folder has this setup end to end.
 
@@ -86,7 +94,7 @@ test('live smoke', { mode: 'live', trials: 3 }, async ({ run, tools }) => {
 
 ## OpenAI and Anthropic SDK agents
 
-If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
+If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Other methods, such as the Responses API or `messages.stream`, are not intercepted and call the API directly, so route your agent through the wrapped method. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
 
 ```ts [src/agent.ts]
 export async function answer(question: string, client: OpenAI, tools: typeof supportTools) {
@@ -109,7 +117,7 @@ const agent = defineAdapter<string, string>({
 
 In mock mode the wrapped client returns your scripted replies, shaped as OpenAI chat completions or Anthropic messages, and never calls the API. In live mode it calls the real method and records the token counts; pass `{ pricing }` to estimate cost. In live mode, tools run only when the test intercepts them, for example `tools.intercept('getOrder', supportTools.getOrder)`.
 
-`circuit-cli/anthropic` exports `wrapAnthropic` the same way. Both are non-streaming: a request with `stream: true` fails. Neither SDK is a dependency of Circuit; the wrappers work with any client that has the same method.
+`circuit-cli/anthropic` exports `wrapAnthropic` the same way. Both are non-streaming: a request with `stream: true` fails. A reply with a refusal, or with no text and no tool calls, fails the call with a message that says so. The wrapped method returns a plain promise, so SDK extras such as `.withResponse()` aren't available on it. Neither SDK is a dependency of Circuit; the wrappers work with any client that has the same method.
 
 ## A hand-written agent loop
 

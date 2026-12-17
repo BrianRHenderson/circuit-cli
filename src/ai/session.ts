@@ -2,27 +2,21 @@
 // ctx.callModel, and tools whose calls go through ctx.callTool. They share one session, so a tool
 // failure stops the model loop and fails the run instead of being handed back to the model.
 import { randomUUID } from 'node:crypto';
-import type { ToolSet } from 'ai';
+import { asSchema, type ToolSet } from 'ai';
 import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
 import { toolCalls } from '../internal.js';
+import { estimate, type Pricing } from '../sdk/route.js';
 
-export interface Pricing {
-  perMillionInput: number;
-  perMillionOutput: number;
-  /** Where the prices come from, recorded with each estimate. */
-  reference: string;
-}
+export type { Pricing } from '../sdk/route.js';
 export interface SessionOptions {
   /** The provider model for live mode. Mock mode never calls it. */
   live?: LanguageModelV3;
   /** Enables cost estimates from the provider's token counts. */
   pricing?: Pricing;
 }
-/** A schema the session can check tool arguments against before a tool runs. */
-interface Checkable {
-  safeParse(value: unknown): { success: boolean };
-}
+/** Checks tool arguments before a tool runs. */
+type Validate = (value: unknown) => Promise<boolean>;
 
 function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
   if (!['stop', 'tool-calls'].includes(reply.finishReason.unified))
@@ -42,17 +36,7 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
           .map((c) => c.text)
           .join(''),
       };
-  const input = reply.usage.inputTokens.total,
-    output = reply.usage.outputTokens.total;
-  const usage: Usage = {};
-  if (input !== undefined && output !== undefined) {
-    usage.tokens = input + output;
-    if (pricing) {
-      usage.cost = (input * pricing.perMillionInput + output * pricing.perMillionOutput) / 1e6;
-      usage.source = 'estimate';
-      usage.pricing = pricing.reference;
-    }
-  }
+  const usage: Usage = estimate(reply.usage.inputTokens.total, reply.usage.outputTokens.total, pricing);
   if (reply.response?.modelId) usage.model = reply.response.modelId;
   return { result, usage };
 }
@@ -76,15 +60,21 @@ function scripted(response: ModelResponse): LanguageModelV3GenerateResult {
     },
   };
 }
-function checkable(schema: unknown): Checkable | undefined {
-  return schema && typeof (schema as Checkable).safeParse === 'function' ? (schema as Checkable) : undefined;
+/**
+ * A validator for a tool's input schema: Zod and Standard Schema validate, as does a `jsonSchema()`
+ * given a `validate` function. A plain JSON Schema has no validator, as in the AI SDK itself.
+ */
+function validator(schema: unknown): Validate | undefined {
+  if (!schema) return undefined;
+  const validate = asSchema(schema as Parameters<typeof asSchema>[0]).validate;
+  return validate ? async (value) => (await validate(value)).success : undefined;
 }
 
 /** One agent run's Circuit-controlled model and tools. Make one per `execute` call. */
 export class AiSession {
   private readonly errors: unknown[] = [];
   /** Tool names, with a schema when it can check arguments. */
-  private readonly known = new Map<string, Checkable | undefined>();
+  private readonly known = new Map<string, Validate | undefined>();
   /** A model whose every call goes through `ctx.callModel`: scripted in mock mode, `live` in live mode. */
   readonly model: LanguageModelV3;
 
@@ -103,13 +93,16 @@ export class AiSession {
   tools<T extends ToolSet>(tools: T): T {
     return Object.fromEntries(
       Object.entries(tools).map(([name, definition]) => {
-        this.known.set(name, checkable(definition.inputSchema));
+        this.known.set(name, validator(definition.inputSchema));
         return [name, { ...definition, execute: (args: unknown) => this.callTool(name, args) }];
       }),
     ) as unknown as T;
   }
 
-  /** Throws the first tool failure, if any. Call it after the agent returns. */
+  /**
+   * Throws the first tool failure, if any. Call it after the agent returns or throws: a failed
+   * tool is the cause of whatever the agent did next.
+   */
   rethrow() {
     if (this.errors.length) throw this.errors[0];
   }
@@ -154,10 +147,10 @@ export class AiSession {
           },
         );
         for (const call of toolCalls(response)) {
-          if (!this.known.has(call.name)) throw Error('Unknown tool ' + call.name);
-          const schema = this.known.get(call.name);
-          if (schema && !schema.safeParse(call.input).success)
-            throw Error('Invalid arguments for tool ' + call.name);
+          if (!this.known.has(call.name))
+            throw Error('Unknown tool ' + call.name + '. Pass every tool through tools() so Circuit knows it.');
+          const validate = this.known.get(call.name);
+          if (validate && !(await validate(call.input))) throw Error('Invalid arguments for tool ' + call.name);
         }
         return original ?? scripted(response);
       },

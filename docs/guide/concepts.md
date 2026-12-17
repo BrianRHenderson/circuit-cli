@@ -77,7 +77,7 @@ A Circuit test ends in one of four verdicts:
 The message says what couldn't be proven, why, and what to change:
 
 ```txt
-INCONCLUSIVE: Can't prove "not tool issueRefund to have been called": this agent is a plain function, so Circuit can't see its tool calls.
+INCONCLUSIVE: Can't prove that "tool issueRefund to have been called" is false: this agent is a plain function, so Circuit can't see its tool calls.
   Wrap it with defineAdapter and route tool calls through context.callTool.
   https://brianrhenderson.github.io/circuit-cli/guide/running-agents#adapters
 ```

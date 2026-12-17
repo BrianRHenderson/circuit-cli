@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse } from '../core.js';
 import { toolCalls } from '../internal.js';
-import { callOriginal, estimate, replaceMethod, routeModelCall, type Pricing } from './route.js';
+import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
 
 /** The parts of an OpenAI chat completion Circuit reads and writes. */
 export interface OpenAIChatCompletion {
@@ -50,7 +50,7 @@ function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
   }));
   const result: ModelResponse = calls.length
     ? { type: 'tool_calls', calls }
-    : { type: 'text', text: choice.message.content ?? '' };
+    : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
   const usage = reply.usage ? estimate(reply.usage.prompt_tokens, reply.usage.completion_tokens, pricing) : {};
   if (reply.model) usage.model = reply.model;
   return { result, usage };
@@ -62,6 +62,8 @@ function synthesize(response: ModelResponse, model: string): OpenAIChatCompletio
     object: 'chat.completion',
     created: Math.floor(Date.now() / 1000),
     model,
+    // Scripted replies report no tokens; zero keeps code that reads usage working in mock mode.
+    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     choices: [
       {
         index: 0,
@@ -99,7 +101,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContex
         tools: (params.tools ?? []).flatMap((t) => (t.function ? [t.function.name] : [])),
       },
       send: (signal) =>
-        callOriginal(client, path, params, { ...requestOptions, signal }) as Promise<OpenAIChatCompletion>,
+        callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<OpenAIChatCompletion>,
       normalize: (reply) => normalize(reply, options.pricing),
       synthesize: (response) => synthesize(response, params.model),
     });

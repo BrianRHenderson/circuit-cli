@@ -74,8 +74,10 @@
   "devDependencies": {
     "@ai-sdk/openai": "^3.0.149",
     "@ai-sdk/provider": "^3.0.19",
+    "@anthropic-ai/sdk": "^1.22.0",
     "@types/node": "^22.10.2",
     "ai": "^6.0.347",
+    "openai": "^7.77.0",
     "prettier": "^3.10.2",
     "typescript": "^5.7.2"
   },

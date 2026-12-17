@@ -2,7 +2,7 @@
 // hands you, and Circuit sees and controls every call.
 import type { ToolSet } from 'ai';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import { defineAdapter, fingerprint, type Adapter, type Capabilities, type ExecutionContext, type Message } from '../core.js';
+import { defineAdapter, type Adapter, type Capabilities, type ExecutionContext, type Message } from '../core.js';
 import { AiSession, type Pricing } from './session.js';
 
 export interface WrapAiAgentRun<I> {
@@ -26,7 +26,11 @@ export interface WrapAiAgentOptions<I, O> {
   maxModelCallCost?: number;
   /** Overrides for the declared capabilities, for example `conversation: false`. */
   capabilities?: Partial<Capabilities>;
-  /** Changes when the agent changes, such as a hash of its prompt and tool list. */
+  /**
+   * A hash that changes when the agent changes, such as one of its prompt and tool list. Baselines
+   * use it to warn that the agent changed. Circuit can't see inside `run`, so without it there is
+   * no agent hash.
+   */
   agentHash?: string;
 }
 
@@ -50,18 +54,25 @@ export function wrapAiAgent<I, O>(options: WrapAiAgentOptions<I, O>): Adapter<I,
     },
     metadata: {
       requestedModel: options.live?.modelId ?? null,
-      agentHash: options.agentHash ?? fingerprint({ adapter: options.name }),
+      agentHash: options.agentHash ?? null,
     },
     async execute(input, ctx) {
       const session = new AiSession(ctx, { live: options.live, pricing: options.pricing });
-      const output = await options.run(input, {
-        model: session.model,
-        tools: (tools) => session.tools(tools),
-        signal: ctx.signal,
-        history: ctx.history,
-        mode: ctx.mode,
-        input,
-      });
+      let output: O;
+      try {
+        output = await options.run(input, {
+          model: session.model,
+          tools: (tools) => session.tools(tools),
+          signal: ctx.signal,
+          history: ctx.history,
+          mode: ctx.mode,
+          input,
+        });
+      } catch (error) {
+        // A failed tool is why the agent gave up (for example on its last step), so report it.
+        session.rethrow();
+        throw error;
+      }
       session.rethrow();
       return output;
     },

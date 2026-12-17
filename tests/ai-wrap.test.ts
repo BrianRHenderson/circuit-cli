@@ -86,3 +86,33 @@ describe('wrapAiAgent', () => {
     expect(record.provenance.requestedModel).toBe('live-model');
   });
 });
+
+describe('wrapAiAgent tool errors', () => {
+  test('a tool error on the last step is reported, not hidden behind the step limit', async () => {
+    const env = createEnvironment();
+    env.model.respondWithToolCall('getOrder', { orderId: 'ORD-1' });
+    const agent = wrapAiAgent<string, string>({
+      name: 'one-step',
+      run: async (input, { model, tools, signal }) => {
+        const result = await new ToolLoopAgent({ model, tools: tools(supportTools([])), stopWhen: stepCountIs(1) }).generate({
+          prompt: input,
+          abortSignal: signal,
+        });
+        if (result.finishReason === 'tool-calls') throw Error('Maximum steps reached');
+        return result.text;
+      },
+    });
+    const error = await runAgent(agent, { input: 'x' }, env).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ExecutionError);
+    expect(String((error as Error).message)).toContain('blocked');
+    expect(String((error as Error).message)).not.toContain('Maximum steps');
+  });
+
+  test('records no agent hash unless one is given', async () => {
+    const env = createEnvironment();
+    env.model.respondWithText('ok');
+    expect((await runAgent(wrapped([]), { input: 'x' }, env)).provenance.agentHash).toBeNull();
+    const hashed = wrapAiAgent<string, string>({ name: 'h', agentHash: 'abc', run: async () => 'ok' });
+    expect((await runAgent(hashed, { input: 'x' }, createEnvironment())).provenance.agentHash).toBe('abc');
+  });
+});
