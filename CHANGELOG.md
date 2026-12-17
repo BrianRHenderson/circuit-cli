@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.4.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.4.0) - 2026-12-17
+
+Ease-of-use fixes from a new-user review: configs load in CommonJS projects, quieter output, clearer inconclusive messages, and ways to test the agent you already ship. ([#PR](https://github.com/BrianRHenderson/circuit-cli/pull/PR))
+
+### Added
+
+- `wrapAiAgent({ name, run, live? })` in `circuit-cli/ai` tests your own Vercel AI SDK agent. `run` builds the agent with a Circuit model and your own tools, whose `execute` is replaced by a Circuit call, so the tested agent is the one you ship. `AiSession` is the model and tools underneath, for custom adapters, and `interceptOwnTools(tools, toolSet, { except })` lets a live test run a tool's own `execute` on purpose.
+- `circuit-cli/openai` and `circuit-cli/anthropic`: `wrapOpenAI(client, context)` and `wrapAnthropic(client, context)` return the same SDK client with `chat.completions.create` or `messages.create` routed through Circuit. Replies keep the SDK's shape: scripted in mock mode, real in live mode with token usage recorded. Non-streaming only. Neither SDK is a dependency.
+- `controlledTools(context, tools)` returns tool functions with the same names and signatures, routed through `callTool`, for agents that dispatch their own tools.
+- `capabilities: 'controlled'` in `defineAdapter` declares complete, intercepted tools and models. The `controlled` constant spreads into longer declarations.
+- `circuit test --verbose` prints the full per-test output: every count, both confidence intervals and evidence for passing trials.
+- `circuit test --help --vitest` prints the options of the Vitest that Circuit runs.
+- `circuit init` adds `.circuit/` to an existing `.gitignore`.
+- Custom matchers can return a `gap` with `pass: null` to get the built-in inconclusive message.
+- Docs: a new guide, [Test your existing agent](https://brianrhenderson.github.io/circuit-cli/guide/wrapping-agents); a learning path on the docs home; an `examples/ai-sdk-agent` folder with a `ToolLoopAgent` and real tools tested offline.
+
+### Changed
+
+- `toSatisfy(criterion, evaluator?)` is now `toMeetCriterion`. The old name clashed with Vitest's own `toSatisfy(predicate)`, replacing it at runtime and breaking type checks with `skipLibCheck: false`. In 0.4.x, `toSatisfy` with a function is Vitest's predicate check again, and with a criterion it still grades, with a one-time deprecation warning.
+- The terminal reporter is compact. A one-trial pass is one line with its time. A failure prints its cause once, with the event trace and evidence path. Tests with several trials show non-zero counts, the conclusive 95% interval, and the recorded interval only when it differs. Locations are relative to the working folder, and a summary line closes the run. JSON and JUnit reports are unchanged.
+- Inconclusive messages say what couldn't be proven, why, how to fix it and where to read more, for example that a plain function's tool calls are invisible and how to wrap it.
+- `aiAgent` is built on `wrapAiAgent`. Its behavior and options are unchanged.
+- The docs sidebar moves Custom matchers and Adapter conformance into an Advanced group.
+- The examples import from `circuit-cli`, so they can be copied into a project as they are.
+
+### Fixed
+
+- `circuit init` configs failed to load in CommonJS packages (no `"type": "module"`), and every later command exited 2. `circuit-cli/config` now has a `default` export condition, so Vite's bundled config can `require` it.
+- Circuit also finds `circuit.config.mts`, `.js` and `.mjs`, and a config that fails to load names the file.
+
 ## [0.3.2](https://www.npmjs.com/package/circuit-cli/v/0.3.2) - 2026-12-16
 
 Follow-up fixes from the 0.3.1 review. No changes to the published API. ([#20](https://github.com/BrianRHenderson/circuit-cli/pull/20))
