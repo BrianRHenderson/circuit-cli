@@ -56,13 +56,13 @@ test(
   { evaluator: supportJudge, task: 'Answer a customer who asks how long they have to return shoes.' },
   async ({ run }) => {
     const record = await run(agent, { input: 'How long do I have to send these back?' });
-    await expect(record).toSatisfy(supportJudge.rubric.window);
-    await expect(record).toSatisfy('Offers to start the return');
+    await expect(record).toMeetCriterion(supportJudge.rubric.window);
+    await expect(record).toMeetCriterion('Offers to start the return');
   },
 );
 ```
 
-`toSatisfy` uses the test's `evaluator` when you don't pass one. An inline criterion, like the second one, also gets the judge's instructions and the test's task.
+`toMeetCriterion` uses the test's `evaluator` when you don't pass one. An inline criterion, like the second one, also gets the judge's instructions and the test's task.
 
 ## Instructions
 
@@ -89,7 +89,7 @@ When a requirement has them, the judge decides by them. They work on inline requ
 
 ## The task under test
 
-The `task` test option says what this test asks the agent to do. The judge gets it with every `toSatisfy` in the test. Instructions are shared by every test of the agent, while the task belongs to one test.
+The `task` test option says what this test asks the agent to do. The judge gets it with every `toMeetCriterion` in the test. Instructions are shared by every test of the agent, while the task belongs to one test.
 
 The task is [redacted](/guide/redaction) with the test's policy, like the evidence. Outside a test, pass it to `evaluate` as the fifth argument:
 
@@ -158,7 +158,7 @@ If Claude declines to answer, the verdict is inconclusive, and the explanation n
 
 ### A local judge with Ollama
 
-`ollamaEvaluator` runs the judge on a local Ollama model, so `toSatisfy` works offline with no key:
+`ollamaEvaluator` runs the judge on a local Ollama model, so `toMeetCriterion` works offline with no key:
 
 ```ts
 import { ollamaEvaluator } from 'circuit-cli/evidence';
@@ -167,7 +167,7 @@ const judge = ollamaEvaluator({ model: 'qwen3.5:9b' });
 
 test('answers politely', { evaluator: judge }, async ({ run }) => {
   const record = await run(agent, { input: 'Where is my order?' });
-  await expect(record).toSatisfy('The reply is polite and names the order status');
+  await expect(record).toMeetCriterion('The reply is polite and names the order status');
 });
 ```
 

@@ -318,7 +318,7 @@ const builtins = {
   toHaveCostAtMost: metric('cost'),
   toCostAtMost: metric('cost'),
   toCompleteWithin: metric('durationMs'),
-  async toSatisfy(
+  async toMeetCriterion(
     value: Execution,
     criterion: string | Criterion,
     evaluator?: Evaluator,
@@ -425,6 +425,34 @@ function wrap(matcher: string, check: Check) {
   };
 }
 expect.extend(Object.fromEntries(Object.entries(builtins).map(([name, fn]) => [name, wrap(name, fn)])));
+const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion);
+let warnedToSatisfy = false;
+// Vitest has its own toSatisfy(predicate, message?). Circuit's judge matcher used the same name
+// until 0.4.0, so toSatisfy serves both: a function is Vitest's predicate check, anything else is
+// the deprecated judge form of toMeetCriterion.
+expect.extend({
+  toSatisfy(
+    this: { isNot: boolean; utils: { stringify(value: unknown): string } },
+    subject: unknown,
+    criterion: unknown,
+    second?: unknown,
+  ) {
+    if (typeof criterion === 'function') {
+      const pass = !!criterion(subject);
+      return {
+        pass,
+        message: () =>
+          'expected ' + this.utils.stringify(subject) + (this.isNot ? ' not' : '') + ' to satisfy ' +
+          (typeof second === 'string' ? second : (criterion.name || 'the predicate')),
+      };
+    }
+    if (!warnedToSatisfy) {
+      warnedToSatisfy = true;
+      process.emitWarning('expect(record).toSatisfy(criterion) is deprecated. Use toMeetCriterion.', 'DeprecationWarning');
+    }
+    return meetCriterion.call(this, subject, criterion, second);
+  },
+});
 export function defineMatcher<A extends unknown[]>(
   name: string,
   definition: {
@@ -465,6 +493,11 @@ declare module 'vitest' {
     toHaveTokensAtMost(limit: number): void;
     toHaveCostAtMost(limit: number): void;
     toCostAtMost(limit: number): void;
+    /** Has an AI judge grade the run against a criterion. */
+    toMeetCriterion(criterion: string | Criterion, evaluator?: Evaluator): Promise<void>;
+    /** Vitest's predicate check. */
+    toSatisfy<E>(matcher: (value: E) => boolean, message?: string): void;
+    /** @deprecated Use toMeetCriterion. */
     toSatisfy(criterion: string | Criterion, evaluator?: Evaluator): Promise<void>;
     toMatchSchema(schema: Schema<T>): void;
   }

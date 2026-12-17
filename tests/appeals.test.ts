@@ -302,7 +302,7 @@ describe('appeals', () => {
 
 describe('appeal reports', () => {
   const finding = (verdict: Verdict, appeal?: EvaluationFinding['appeal']): Finding => ({
-    matcher: 'toSatisfy',
+    matcher: 'toMeetCriterion',
     verdict,
     negated: false,
     expected: 'Answers',
@@ -418,7 +418,7 @@ suiteTest({ artifacts: 'never' })(
     const answer = await run(() => 'Returns are accepted within 30 days.', {
       input: 'What is the return window?',
     });
-    await expect(answer).toSatisfy('States the return window');
+    await expect(answer).toMeetCriterion('States the return window');
     reports.set('overturn', () => (task.meta as { circuit: TestReport }).circuit);
   },
 );

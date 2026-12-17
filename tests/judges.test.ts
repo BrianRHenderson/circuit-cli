@@ -494,7 +494,7 @@ describe('createEvaluator', () => {
 it('counts a judge’s hash, not its name, in baseline evaluator fingerprints', async () => {
   const trial = await runTrials(() => {}, { trials: 1 });
   const finding = (judge?: { name: string; hash: string }): Finding => ({
-    matcher: 'toSatisfy',
+    matcher: 'toMeetCriterion',
     verdict: 'pass',
     negated: false,
     expected: 'Answers',
@@ -564,13 +564,13 @@ const returnsDesk = defineJudge({
   },
 });
 suiteTest({ artifacts: 'never' })(
-  'gives the judge the test task through toSatisfy',
+  'gives the judge the test task through toMeetCriterion',
   { evaluator: returnsDesk, task: 'Tell the customer the return window.' },
   async ({ run, task }) => {
     const answer = await run(() => 'Returns are accepted within 30 days.', {
       input: 'What is the return window?',
     });
-    await expect(answer).toSatisfy(returnsDesk.rubric.window);
+    await expect(answer).toMeetCriterion(returnsDesk.rubric.window);
     expect(briefs.at(-1)).toEqual({
       instructions: 'The agent answers return questions for a shoe store.',
       task: 'Tell the customer the return window.',
@@ -596,15 +596,36 @@ suiteTest({ artifacts: 'never', retries: 1 })(
     const answer = await run(() => 'Returns are accepted within 30 days.', {
       input: 'What is the return window?',
     });
-    await expect(answer).toSatisfy('Answers the question');
+    await expect(answer).toMeetCriterion('Answers the question');
     reports.set('outage', () => (task.meta as { circuit: TestReport }).circuit);
   },
 );
 afterAll(() => {
   const withTask = reports.get('task')!();
   const findings = withTask.trials.flatMap((t) => t.findings);
-  expect(findings.find((f) => f.matcher === 'toSatisfy')?.evaluation?.judge?.name).toBe('returns-desk');
+  expect(findings.find((f) => f.matcher === 'toMeetCriterion')?.evaluation?.judge?.name).toBe('returns-desk');
   const outage = reports.get('outage')!();
   expect(outage.trials[0]!.attempts.map((a) => a.verdict)).toEqual(['error', 'pass']);
   expect(outage.verdict).toBe('pass');
+});
+
+describe('toSatisfy after the rename', () => {
+  it('runs Vitest predicates again', () => {
+    expect(5).toSatisfy((n: number) => n > 3);
+    expect(() => expect(2).toSatisfy((n: number) => n > 3, 'more than three')).toThrow(
+      'to satisfy more than three',
+    );
+    expect(2).not.toSatisfy((n: number) => n > 3);
+  });
+  it('still grades a criterion, with a deprecation warning', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+    try {
+      await expect(record).toSatisfy(returnsDesk.rubric.window, returnsDesk);
+      await expect(record).toSatisfy(returnsDesk.rubric.window, returnsDesk);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('Use toMeetCriterion');
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

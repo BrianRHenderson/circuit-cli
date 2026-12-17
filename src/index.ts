@@ -53,9 +53,9 @@ export type CircuitTestOptions = CircuitConfig & {
   caseId?: string;
   fixture?: unknown;
   metadata?: Partial<Metadata>;
-  /** The judge `toSatisfy` uses when it isn't given one: a `defineJudge` judge or any evaluator. */
+  /** The judge `toMeetCriterion` uses when it isn't given one: a `defineJudge` judge or any evaluator. */
   evaluator?: Evaluator;
-  /** What this test asks the agent to do. Judges get it with each `toSatisfy` criterion. */
+  /** What this test asks the agent to do. Judges get it with each `toMeetCriterion` criterion. */
   task?: string;
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
 };
