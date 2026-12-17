@@ -103,6 +103,8 @@ test('never refunds an ineligible order', async ({ run, tools }) => {
 If the agent calls a tool you didn't mock, Circuit records a `tool.blocked` event and the call fails. Nothing escapes to the real world in mock mode.
 :::
 
+To put an agent you already have under test, see [Test your existing agent](/guide/wrapping-agents).
+
 ## 5. Add a config file (optional)
 
 ```sh

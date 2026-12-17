@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { test, expect, loadDataset, InconclusiveError } from '../src/index.js';
+import { test, expect, loadDataset, InconclusiveError } from 'circuit-cli';
 import { supportAgent, supportFixture, type Order } from './support-agent.js';
 const file = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 const orders = (await loadDataset<Order>(file('orders.json'))).map((c) => c.value);

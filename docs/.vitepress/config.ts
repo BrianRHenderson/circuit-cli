@@ -44,6 +44,7 @@ export default defineConfig({
         items: [
           { text: 'Introduction', link: '/' },
           { text: 'Quickstart', link: '/guide/quickstart' },
+          { text: 'Test your existing agent', link: '/guide/wrapping-agents' },
           { text: 'Core concepts', link: '/guide/concepts' },
         ],
       },

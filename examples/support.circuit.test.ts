@@ -1,4 +1,4 @@
-import { expect, test } from '../src/index.js';
+import { expect, test } from 'circuit-cli';
 import { supportAgent } from './support-agent.js';
 
 test('explains the policy offline', async ({ run }) => {

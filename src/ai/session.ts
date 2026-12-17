@@ -1,0 +1,166 @@
+// The two pieces every AI SDK adapter needs: a LanguageModelV3 whose calls go through
+// ctx.callModel, and tools whose calls go through ctx.callTool. They share one session, so a tool
+// failure stops the model loop and fails the run instead of being handed back to the model.
+import { randomUUID } from 'node:crypto';
+import type { ToolSet } from 'ai';
+import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
+import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
+import { toolCalls } from '../internal.js';
+
+export interface Pricing {
+  perMillionInput: number;
+  perMillionOutput: number;
+  /** Where the prices come from, recorded with each estimate. */
+  reference: string;
+}
+export interface SessionOptions {
+  /** The provider model for live mode. Mock mode never calls it. */
+  live?: LanguageModelV3;
+  /** Enables cost estimates from the provider's token counts. */
+  pricing?: Pricing;
+}
+/** A schema the session can check tool arguments against before a tool runs. */
+interface Checkable {
+  safeParse(value: unknown): { success: boolean };
+}
+
+function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
+  if (!['stop', 'tool-calls'].includes(reply.finishReason.unified))
+    throw Error('Model interrupted: ' + reply.finishReason.unified);
+  const calls = reply.content
+    .filter((c) => c.type === 'tool-call')
+    .map((c) => {
+      if (c.providerExecuted) throw Error('Provider-executed tools are unsupported.');
+      return { name: c.toolName, input: JSON.parse(c.input) };
+    });
+  const result: ModelResponse = calls.length
+    ? { type: 'tool_calls', calls }
+    : {
+        type: 'text',
+        text: reply.content
+          .filter((c) => c.type === 'text')
+          .map((c) => c.text)
+          .join(''),
+      };
+  const input = reply.usage.inputTokens.total,
+    output = reply.usage.outputTokens.total;
+  const usage: Usage = {};
+  if (input !== undefined && output !== undefined) {
+    usage.tokens = input + output;
+    if (pricing) {
+      usage.cost = (input * pricing.perMillionInput + output * pricing.perMillionOutput) / 1e6;
+      usage.source = 'estimate';
+      usage.pricing = pricing.reference;
+    }
+  }
+  if (reply.response?.modelId) usage.model = reply.response.modelId;
+  return { result, usage };
+}
+function scripted(response: ModelResponse): LanguageModelV3GenerateResult {
+  const calls = toolCalls(response);
+  return {
+    content:
+      response.type === 'text'
+        ? [{ type: 'text', text: response.text }]
+        : calls.map((c) => ({
+            type: 'tool-call',
+            toolCallId: randomUUID(),
+            toolName: c.name,
+            input: JSON.stringify(c.input),
+          })),
+    finishReason: { unified: calls.length ? 'tool-calls' : 'stop', raw: undefined },
+    warnings: [],
+    usage: {
+      inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+      outputTokens: { total: undefined, text: undefined, reasoning: undefined },
+    },
+  };
+}
+function checkable(schema: unknown): Checkable | undefined {
+  return schema && typeof (schema as Checkable).safeParse === 'function' ? (schema as Checkable) : undefined;
+}
+
+/** One agent run's Circuit-controlled model and tools. Make one per `execute` call. */
+export class AiSession {
+  private readonly errors: unknown[] = [];
+  /** Tool names, with a schema when it can check arguments. */
+  private readonly known = new Map<string, Checkable | undefined>();
+  /** A model whose every call goes through `ctx.callModel`: scripted in mock mode, `live` in live mode. */
+  readonly model: LanguageModelV3;
+
+  constructor(
+    private readonly ctx: ExecutionContext,
+    private readonly options: SessionOptions = {},
+  ) {
+    this.model = this.createModel();
+  }
+
+  /**
+   * Your own AI SDK tools, with each `execute` replaced by `ctx.callTool`. Descriptions and input
+   * schemas stay, so the model sees the same tools. In mock mode results come from `tools.mock`;
+   * in live mode from `tools.intercept` (see `interceptOwnTools`). A failed call fails the run.
+   */
+  tools<T extends ToolSet>(tools: T): T {
+    return Object.fromEntries(
+      Object.entries(tools).map(([name, definition]) => {
+        this.known.set(name, checkable(definition.inputSchema));
+        return [name, { ...definition, execute: (args: unknown) => this.callTool(name, args) }];
+      }),
+    ) as unknown as T;
+  }
+
+  /** Throws the first tool failure, if any. Call it after the agent returns. */
+  rethrow() {
+    if (this.errors.length) throw this.errors[0];
+  }
+
+  private async callTool(name: string, args: unknown) {
+    try {
+      return await this.ctx.callTool(name, args, this.ctx.lastModelEventId);
+    } catch (error) {
+      this.errors.push(error);
+      throw error;
+    }
+  }
+
+  private createModel(): LanguageModelV3 {
+    const { ctx, options } = this;
+    const live = options.live;
+    return {
+      specificationVersion: 'v3',
+      provider: 'circuit',
+      modelId: live?.modelId ?? 'scripted',
+      supportedUrls: {},
+      doStream: async () => {
+        throw Error('Streaming is unsupported by this adapter.');
+      },
+      doGenerate: async (request) => {
+        this.rethrow();
+        let original: LanguageModelV3GenerateResult | undefined;
+        const response = await ctx.callModel(
+          {
+            messages: request.prompt.map((m) => ({
+              role: m.role,
+              content:
+                typeof m.content === 'string'
+                  ? m.content
+                  : m.content.map((p) => (p.type === 'text' ? p.text : p.type)),
+            })),
+          },
+          async (signal) => {
+            if (!live) throw Error('Explicit provider required.');
+            original = await live.doGenerate({ ...request, abortSignal: signal });
+            return normalized(original, options.pricing);
+          },
+        );
+        for (const call of toolCalls(response)) {
+          if (!this.known.has(call.name)) throw Error('Unknown tool ' + call.name);
+          const schema = this.known.get(call.name);
+          if (schema && !schema.safeParse(call.input).success)
+            throw Error('Invalid arguments for tool ' + call.name);
+        }
+        return original ?? scripted(response);
+      },
+    };
+  }
+}

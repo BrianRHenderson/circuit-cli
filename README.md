@@ -64,6 +64,7 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
 
 | Feature | Guide |
 | --- | --- |
+| Testing the agent you already ship | [Test your existing agent](https://brianrhenderson.github.io/circuit-cli/guide/wrapping-agents) |
 | Adapters, capabilities and coverage | [Running agents](https://brianrhenderson.github.io/circuit-cli/guide/running-agents), [Core concepts](https://brianrhenderson.github.io/circuit-cli/guide/concepts) |
 | Tool mocks and scripted model responses | [Mocking tools](https://brianrhenderson.github.io/circuit-cli/guide/mocking-tools), [Scripting models](https://brianrhenderson.github.io/circuit-cli/guide/scripting-models) |
 | Matchers for tools, order, limits and schemas; custom matchers | [Assertions](https://brianrhenderson.github.io/circuit-cli/guide/assertions), [Custom matchers](https://brianrhenderson.github.io/circuit-cli/guide/custom-matchers) |

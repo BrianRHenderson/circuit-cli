@@ -54,7 +54,7 @@ export const supportAgent = defineAdapter<string, string>({
 ```
 
 ::: tip Wrapping an existing agent
-You usually don't rewrite your agent. Pass `context.callTool` and `context.callModel` into it where it would normally call its tool registry and LLM client. The [AI SDK adapter](/guide/ai-sdk) does exactly this for Vercel AI SDK agents.
+You don't rewrite your agent. Have it take its model and tools as parameters, then pass Circuit's in the test. [Test your existing agent](/guide/wrapping-agents) shows the change for AI SDK agents, hand-written loops and single prompts.
 :::
 
 ### Adapter fields

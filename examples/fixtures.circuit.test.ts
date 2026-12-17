@@ -1,7 +1,7 @@
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { test, expect, type TrialEnvironment } from '../src/index.js';
+import { test, expect, type TrialEnvironment } from 'circuit-cli';
 
 // A disposable file-backed store with a fake HTTP boundary and queue.
 async function customerFixture(env: TrialEnvironment) {

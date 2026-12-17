@@ -1,0 +1,88 @@
+import { describe, expect, test } from 'vitest';
+import { z } from 'zod';
+import { ToolLoopAgent, stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
+import { interceptOwnTools, wrapAiAgent } from '../src/ai.js';
+import { createEnvironment, ExecutionError, runAgent } from '../src/core.js';
+
+/** Production code: an agent factory that takes its model and tools, as the wrapping guide shows. */
+function createSupportAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
+  return new ToolLoopAgent({ model, tools, instructions: 'Look up orders.', stopWhen: stepCountIs(4) });
+}
+function supportTools(log: string[]) {
+  return {
+    getOrder: tool({
+      description: 'Look up an order',
+      inputSchema: z.object({ orderId: z.string() }),
+      execute: async ({ orderId }) => {
+        log.push('real getOrder ' + orderId);
+        return { orderId, status: 'shipped' };
+      },
+    }),
+  };
+}
+function wrapped(log: string[], live?: MockLanguageModelV3) {
+  return wrapAiAgent<string, string>({
+    name: 'support',
+    live,
+    run: async (input, { model, tools, signal }) =>
+      (await createSupportAgent({ model, tools: tools(supportTools(log)) }).generate({ prompt: input, abortSignal: signal }))
+        .text,
+  });
+}
+
+describe('wrapAiAgent', () => {
+  test('runs your own agent against mocks and never calls the real tools in mock mode', async () => {
+    const log: string[] = [];
+    const env = createEnvironment();
+    env.tools.mock('getOrder', { status: 'mocked' });
+    env.model.respondWithToolCall('getOrder', { orderId: 'ORD-1' }).respondWithText('It shipped.');
+    const record = await runAgent(wrapped(log), { input: 'Where is ORD-1?' }, env);
+    expect(record.output).toBe('It shipped.');
+    expect(log).toEqual([]);
+    expect(record.coverage).toMatchObject({ tools: 'complete', models: 'complete' });
+    expect(record.events.filter((e) => e.type === 'tool.succeeded')).toHaveLength(1);
+  });
+
+  test('blocks an unmocked tool and fails the run', async () => {
+    const env = createEnvironment();
+    env.model.respondWithToolCall('getOrder', { orderId: 'ORD-1' }).respondWithText('never');
+    await expect(runAgent(wrapped([]), { input: 'x' }, env)).rejects.toBeInstanceOf(ExecutionError);
+  });
+
+  test('rejects invalid arguments before the tool runs', async () => {
+    const env = createEnvironment();
+    env.tools.mock('getOrder', {});
+    env.model.respondWithToolCall('getOrder', { orderId: 7 });
+    await expect(runAgent(wrapped([]), { input: 'x' }, env)).rejects.toThrow('Invalid arguments for tool getOrder');
+  });
+
+  test('live mode runs the real tools only when the test intercepts them', async () => {
+    const log: string[] = [];
+    let step = 0;
+    const live = new MockLanguageModelV3({
+      modelId: 'live-model',
+      doGenerate: async () => ({
+        content:
+          step++ === 0
+            ? [{ type: 'tool-call', toolCallId: 'a', toolName: 'getOrder', input: '{"orderId":"ORD-2"}' }]
+            : [{ type: 'text', text: 'Shipped, really.' }],
+        finishReason: { unified: step === 1 ? 'tool-calls' : 'stop', raw: undefined },
+        warnings: [],
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        },
+      }),
+    });
+    const env = createEnvironment();
+    await expect(runAgent(wrapped(log, live), { input: 'x', mode: 'live' }, env)).rejects.toThrow('blocked');
+    expect(log).toEqual([]);
+    step = 0;
+    interceptOwnTools(env.tools, supportTools(log));
+    const record = await runAgent(wrapped(log, live), { input: 'x', mode: 'live' }, env);
+    expect(record.output).toBe('Shipped, really.');
+    expect(log).toEqual(['real getOrder ORD-2']);
+    expect(record.provenance.requestedModel).toBe('live-model');
+  });
+});

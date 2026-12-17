@@ -1,0 +1,126 @@
+---
+description: Put the agent you already ship under test, without rewriting it.
+---
+
+# Test your existing agent
+
+Circuit sees and controls the calls that go through it. To test the agent you ship, rather than a copy, your agent needs one small change: take its model and tools as parameters instead of creating them inside. Then the test hands it Circuit's model and tools, and production code hands it the real ones.
+
+This page shows that change for the three common shapes of agent.
+
+## The one change
+
+Before, the agent creates its own model client and tool registry:
+
+```ts [src/agent.ts]
+import { openai } from '@ai-sdk/openai';
+
+export const agent = new ToolLoopAgent({
+  model: openai('gpt-5'),
+  tools: supportTools,
+  instructions,
+});
+```
+
+After, a factory takes them. Production code calls it with the real model and tools, so nothing else changes:
+
+```ts [src/agent.ts]
+export function createAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
+  return new ToolLoopAgent({ model, tools, instructions });
+}
+
+export const agent = createAgent({ model: openai('gpt-5'), tools: supportTools });
+```
+
+## Vercel AI SDK agents
+
+`wrapAiAgent` from `circuit-cli/ai` gives your factory a Circuit model and wraps your tools. Each tool keeps its description and input schema, so the model sees exactly what it sees in production, but its `execute` is replaced by a Circuit call. In mock mode results come from `tools.mock`, and your real `execute` never runs.
+
+```ts [tests/support.circuit.test.ts]
+import { expect, test } from 'circuit-cli';
+import { wrapAiAgent } from 'circuit-cli/ai';
+import { createAgent, supportTools } from '../src/agent.js';
+
+const support = wrapAiAgent<string, string>({
+  name: 'support',
+  run: async (input, { model, tools, signal }) => {
+    const agent = createAgent({ model, tools: tools(supportTools) });
+    return (await agent.generate({ prompt: input, abortSignal: signal })).text;
+  },
+});
+
+test('looks the order up before answering', async ({ run, tools, model }) => {
+  tools.mock('getOrder', { status: 'shipped' });
+  model.respondWithToolCall('getOrder', { orderId: 'ORD-1' }).respondWithText('It shipped.');
+
+  const record = await run(support, { input: 'Where is ORD-1?' });
+
+  expect(record).toHaveCalledToolWith('getOrder', { orderId: 'ORD-1' });
+});
+```
+
+The adapter declares full tool and model coverage, so absence checks such as `not.toHaveCalledTool('issueRefund')` are decisive. A tool call that fails, is blocked or has invalid arguments fails the run.
+
+The [`examples/ai-sdk-agent`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples/ai-sdk-agent) folder has this setup end to end.
+
+### Live runs with your real tools
+
+Pass your provider model as `live` to allow live mode. In live mode Circuit runs only tools that the test intercepts, so running the real tools stays a deliberate choice. `interceptOwnTools` registers each tool's own `execute`, leaving out any you name:
+
+```ts
+import { interceptOwnTools, wrapAiAgent } from 'circuit-cli/ai';
+
+const support = wrapAiAgent({ name: 'support', live: openai('gpt-5'), run: /* as above */ });
+
+test('live smoke', { mode: 'live', trials: 3 }, async ({ run, tools }) => {
+  interceptOwnTools(tools, supportTools, { except: ['issueRefund'] });
+  tools.forbid('issueRefund');
+  const record = await run(support, { input: 'Where is ORD-1?' });
+  expect(record).toHaveCompletedTool('getOrder');
+});
+```
+
+### Lower level: `AiSession`
+
+`wrapAiAgent` is built on `AiSession`, which you can use inside your own adapter: `new AiSession(context, { live })` has a `model`, a `tools(toolSet)` method and `rethrow()`, which throws the first tool failure after your agent returns.
+
+## A hand-written agent loop
+
+If your agent calls a model SDK and dispatches tools itself, inject two functions: one that calls the model and one that calls a tool. In production they wrap your SDK client and tool registry. In the test, an adapter passes `context.callModel` and `context.callTool`:
+
+```ts [src/agent.ts]
+export interface AgentDeps {
+  callModel(messages: Message[]): Promise<ModelResponse>;
+  callTool(name: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
+export async function answer(question: string, deps: AgentDeps) {
+  const reply = await deps.callModel([{ role: 'user', content: question }]);
+  if (reply.type === 'tool_call') return JSON.stringify(await deps.callTool(reply.name, reply.input));
+  return reply.type === 'text' ? reply.text : '';
+}
+```
+
+```ts [tests/answer.circuit.test.ts]
+const agent = defineAdapter<string, string>({
+  name: 'answer',
+  capabilities: { tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true },
+  execute: (question, context) =>
+    answer(question, {
+      callModel: (messages) => context.callModel({ messages }),
+      callTool: (name, input) => context.callTool(name, input),
+    }),
+});
+```
+
+`callModel` returns Circuit's normalized `ModelResponse`: `{ type: 'text', text }`, `{ type: 'tool_call', name, input }` or `{ type: 'tool_calls', calls }`. If your loop works with your SDK's own response type, translate in the production `callModel`. For live runs, connect your real client with [`model.connect`](/guide/live-mode#model-providers).
+
+## A single prompt
+
+For code that sends one prompt and parses the reply, with no tools, use [`defineModelCall`](/guide/live-mode#single-call-units). It needs no change to your code beyond exporting the prompt builder and parser.
+
+## Checklist
+
+- Every model and tool call goes through what you inject. A direct `fetch` or SDK call elsewhere is invisible to Circuit.
+- Declare `complete` coverage only when that's true. [Adapter conformance](/guide/adapter-conformance) checks the declaration.
+- Keep `tools.forbid` on anything destructive, in mock and live mode alike.
