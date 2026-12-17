@@ -6,7 +6,7 @@ description: Put the agent you already ship under test, without rewriting it.
 
 Circuit sees and controls the calls that go through it. To test the agent you ship, rather than a copy, your agent needs one small change: take its model and tools as parameters instead of creating them inside. Then the test hands it Circuit's model and tools, and production code hands it the real ones.
 
-This page shows that change for the three common shapes of agent.
+This page shows that change for the common shapes of agent.
 
 ## The one change
 
@@ -84,9 +84,36 @@ test('live smoke', { mode: 'live', trials: 3 }, async ({ run, tools }) => {
 
 `wrapAiAgent` is built on `AiSession`, which you can use inside your own adapter: `new AiSession(context, { live })` has a `model`, a `tools(toolSet)` method and `rethrow()`, which throws the first tool failure after your agent returns.
 
+## OpenAI and Anthropic SDK agents
+
+If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
+
+```ts [src/agent.ts]
+export async function answer(question: string, client: OpenAI, tools: typeof supportTools) {
+  // your existing loop: client.chat.completions.create(...), then tools.getOrder(...)
+}
+```
+
+```ts [tests/answer.circuit.test.ts]
+import OpenAI from 'openai';
+import { defineAdapter } from 'circuit-cli';
+import { controlledTools, wrapOpenAI } from 'circuit-cli/openai';
+
+const client = new OpenAI();
+const agent = defineAdapter<string, string>({
+  name: 'answer',
+  capabilities: { tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true, live: true },
+  execute: (question, context) => answer(question, wrapOpenAI(client, context), controlledTools(context, supportTools)),
+});
+```
+
+In mock mode the wrapped client returns your scripted replies, shaped as OpenAI chat completions or Anthropic messages, and never calls the API. In live mode it calls the real method and records the token counts; pass `{ pricing }` to estimate cost. In live mode, tools run only when the test intercepts them, for example `tools.intercept('getOrder', supportTools.getOrder)`.
+
+`circuit-cli/anthropic` exports `wrapAnthropic` the same way. Both are non-streaming: a request with `stream: true` fails. Neither SDK is a dependency of Circuit; the wrappers work with any client that has the same method.
+
 ## A hand-written agent loop
 
-If your agent calls a model SDK and dispatches tools itself, inject two functions: one that calls the model and one that calls a tool. In production they wrap your SDK client and tool registry. In the test, an adapter passes `context.callModel` and `context.callTool`:
+If your agent calls some other model API and dispatches tools itself, inject two functions: one that calls the model and one that calls a tool. In production they wrap your SDK client and tool registry. In the test, an adapter passes `context.callModel` and `context.callTool`:
 
 ```ts [src/agent.ts]
 export interface AgentDeps {

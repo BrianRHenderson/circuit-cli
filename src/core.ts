@@ -35,6 +35,7 @@ import {
 import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
 export * from './records.js';
 export * from './controllers.js';
+export { controlledTools } from './sdk/tools.js';
 
 export interface Adapter<I, O> {
   name: string;

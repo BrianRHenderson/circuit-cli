@@ -4,7 +4,7 @@ description: Every export of circuit-cli and its entry points.
 
 # API
 
-Circuit is one package with six entry points. The main entry re-exports everything from `core`, `evidence` and `config`, so in test files you can import anything from `circuit-cli` except the `ai` adapter and the `testing` helpers.
+Circuit is one package with eight entry points. The main entry re-exports everything from `core`, `evidence` and `config`, so in test files you can import anything from `circuit-cli` except the `ai`, `openai` and `anthropic` adapters and the `testing` helpers.
 
 ## `circuit-cli`
 
@@ -128,6 +128,10 @@ defineAdapter<I, O>(adapter: {
 
 See [Adapters](/guide/running-agents#adapters).
 
+### `controlledTools(context, tools)`
+
+Returns functions with the same names and input types as `tools`, each routed through `context.callTool`. For agents that dispatch their own tools. See [Test your existing agent](/guide/wrapping-agents).
+
 ### `functionAdapter(fn)`
 
 Wraps a plain function as an adapter with no tool or model coverage. `run` does this for you when given a function.
@@ -206,7 +210,31 @@ An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` a
 
 ### `aiAgent(options?)`
 
-Returns an adapter around a Vercel AI SDK `ToolLoopAgent`. See [Vercel AI SDK](/guide/ai-sdk#options) for options. Requires the optional peers `ai@6`, `@ai-sdk/provider@3` and `zod@4`.
+Returns an adapter around a Vercel AI SDK `ToolLoopAgent` built from tool schemas. See [Vercel AI SDK](/guide/ai-sdk#options) for options. Requires the optional peers `ai@6`, `@ai-sdk/provider@3` and `zod@4`.
+
+### `wrapAiAgent(options)`
+
+Returns an adapter around your own AI SDK agent. `run(input, { model, tools, signal, history, mode })` builds and runs it with the injected model and tools. `live` sets the provider model for live mode. See [Test your existing agent](/guide/wrapping-agents#vercel-ai-sdk-agents).
+
+### `AiSession`
+
+`new AiSession(context, { live?, pricing? })` has a Circuit-backed `model`, `tools(toolSet)`, which routes your tools' `execute` through `context.callTool`, and `rethrow()`. `wrapAiAgent` is built on it.
+
+### `interceptOwnTools(tools, toolSet, { except? })`
+
+Registers each tool's own `execute` with `tools.intercept`, for live tests.
+
+## `circuit-cli/openai`
+
+### `wrapOpenAI(client, context, { pricing? })`
+
+Returns the client with `chat.completions.create` routed through Circuit: scripted chat completions in mock mode, the real API in live mode. Non-streaming only. Also exports `controlledTools`.
+
+## `circuit-cli/anthropic`
+
+### `wrapAnthropic(client, context, { pricing? })`
+
+Returns the client with `messages.create` routed through Circuit: scripted messages in mock mode, the real API in live mode. Non-streaming only. Also exports `controlledTools`.
 
 ## `circuit-cli/testing`
 
