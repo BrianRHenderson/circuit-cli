@@ -109,7 +109,7 @@ If the agent calls a tool you didn't mock, Circuit records a `tool.blocked` even
 npx circuit init
 ```
 
-This creates `circuit.config.ts`. A common first change is to restrict discovery to Circuit tests:
+This creates `circuit.config.ts` and, if you have a `.gitignore`, adds `.circuit/` to it. Circuit saves evidence from failed tests there. A common first change is to restrict discovery to Circuit tests:
 
 ```ts [circuit.config.ts]
 import { defineConfig } from 'circuit-cli/config';
