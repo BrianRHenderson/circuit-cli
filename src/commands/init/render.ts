@@ -1,8 +1,8 @@
 // Turns `circuit init`'s plan and results into the lines it prints. Pure: no reads, no writes.
 import { basename, relative, sep } from 'node:path';
-import { circuitInclude } from './config.js';
-import type { InitPlan, ScriptEditPlan } from './init-plan.js';
-import { manifest } from './package.js';
+import { circuitInclude } from '../../config.js';
+import type { InitPlan, ScriptEditPlan } from './plan.js';
+import { manifest } from '../../package.js';
 import { majorOf, type EditResult } from './package-json.js';
 import { excludeFlag } from './vitest-scripts.js';
 

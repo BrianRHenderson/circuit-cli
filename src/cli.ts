@@ -8,7 +8,7 @@ import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { loadProjectConfig } from './config-file.js';
-import { canAsk, init } from './init.js';
+import { canAsk, init } from './commands/init/init.js';
 import {
   iterateExecutions,
   loadExecutions,
@@ -73,7 +73,8 @@ Creates circuit.config.ts, adds the evidence folder to .gitignore, and keeps *.c
 files out of the project's own Vitest run. Run at a workspace root, it checks every package.
 
 When a package.json script runs plain vitest, init shows the change and asks before adding
---exclude "**/*.circuit.test.*" to it. Without a terminal it only prints the change.
+--exclude "**/*.circuit.test.*" to it. Without an interactive terminal, or when CI is set,
+it only prints the change.
 
 Options:
   --yes   Add the exclude without asking`;

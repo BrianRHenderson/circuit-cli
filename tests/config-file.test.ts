@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findConfigFile, loadProjectConfig } from '../src/config-file.js';
-import { ignoreEvidence, init } from '../src/init.js';
+import { ignoreEvidence, init } from '../src/commands/init/init.js';
 import manifest from '../package.json' with { type: 'json' };
 
 const dirs: string[] = [];

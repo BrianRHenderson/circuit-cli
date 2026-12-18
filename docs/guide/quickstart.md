@@ -140,7 +140,7 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 }
 ```
 
-`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Any other script, such as one that also runs a linter, is left as it is, and `init` prints the line to use. At a workspace root, it checks every package's scripts and asks once.
+`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Without an interactive terminal, or in CI, it only prints the change. Any other script, such as one that also runs a linter, is left as it is, and `init` prints the line to use. At a workspace root, it checks every package's scripts and asks once.
 
 ## Next steps
 

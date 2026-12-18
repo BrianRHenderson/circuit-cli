@@ -3,11 +3,11 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } 
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { canAsk, init, starterConfig, type InitOptions } from '../src/init.js';
-import { editsIn, planInit, setsInclude } from '../src/init-plan.js';
-import { editScripts, renameOver } from '../src/package-json.js';
-import { classifyScript } from '../src/vitest-scripts.js';
-import { findWorkspace, parsePnpmPackages } from '../src/workspace.js';
+import { canAsk, init, starterConfig, type InitOptions } from '../src/commands/init/init.js';
+import { editsIn, planInit, setsInclude } from '../src/commands/init/plan.js';
+import { editScripts, renameOver } from '../src/commands/init/package-json.js';
+import { classifyScript } from '../src/commands/init/vitest-scripts.js';
+import { findWorkspace, parsePnpmPackages } from '../src/commands/init/workspace.js';
 import { defineConfig } from '../src/config.js';
 
 const dirs: string[] = [];

@@ -1,13 +1,13 @@
 // `circuit init`: writes a starter config, keeps saved evidence out of git and keeps Circuit's
-// test files out of the project's own Vitest run. The plan comes from init-plan.ts and the
-// printed lines from init-render.ts; this file makes the writes and asks the question.
+// test files out of the project's own Vitest run. The plan comes from plan.ts and the
+// printed lines from render.ts; this file makes the writes and asks the question.
 import { existsSync } from 'node:fs';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { circuitInclude, resolveConfig } from './config.js';
-import { editsIn, planInit, type ScriptEditPlan } from './init-plan.js';
-import { configLines, ignoreLines, question, resultLines, scopeLines, scriptLines, workspaceLines } from './init-render.js';
-import { manifest } from './package.js';
+import { circuitInclude, resolveConfig } from '../../config.js';
+import { editsIn, planInit, type ScriptEditPlan } from './plan.js';
+import { configLines, ignoreLines, question, resultLines, scopeLines, scriptLines, workspaceLines } from './render.js';
+import { manifest } from '../../package.js';
 import { editScripts, type EditResult } from './package-json.js';
 
 export const starterConfig =
