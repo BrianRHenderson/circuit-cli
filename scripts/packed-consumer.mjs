@@ -60,7 +60,7 @@ try {
   );
   await writeFile(
     join(dir, 'vitest.config.ts'),
-    `import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: ['consumer.check.ts'] } });\n`,
+    `import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: ['consumer.circuit.test.ts'] } });\n`,
   );
   await writeFile(
     join(dir, 'tsconfig.json'),
@@ -73,11 +73,11 @@ try {
         skipLibCheck: true,
         noEmit: true,
       },
-      include: ['consumer.check.ts'],
+      include: ['consumer.circuit.test.ts'],
     }),
   );
   await writeFile(
-    join(dir, 'consumer.check.ts'),
+    join(dir, 'consumer.circuit.test.ts'),
     `import { test, expect, defineAdapter, InfrastructureError } from '${packageName}';
 import { checkAdapterConformance } from '${packageName}/testing';
 const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
@@ -131,22 +131,22 @@ test('trial override', async ({run}) => {
   const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
   const invoke = (args, code = 0) => run(cli, args, dir, code);
   assert.match(invoke(['init']), /Created/);
-  assert.match(invoke(['init'], 2), /EEXIST/);
-  assert.match(invoke(['list', 'consumer.check.ts', '-t', 'passes']), /installed package passes/);
+  assert.match(invoke(['init']), /already exists/);
+  assert.match(invoke(['list', 'consumer.circuit.test.ts', '-t', 'passes']), /installed package passes/);
   // The config init writes must also load in a CommonJS package (no "type": "module").
   const manifestPath = join(dir, 'package.json');
   const consumerManifest = await readFile(manifestPath, 'utf8');
   await writeFile(manifestPath, JSON.stringify({ ...JSON.parse(consumerManifest), type: undefined }));
-  assert.match(invoke(['list', 'consumer.check.ts', '-t', 'passes']), /installed package passes/);
+  assert.match(invoke(['list', 'consumer.circuit.test.ts', '-t', 'passes']), /installed package passes/);
   await writeFile(manifestPath, consumerManifest);
   assert.match(invoke(['test', '--help', '--vitest']), /--project/);
   const configPath = join(dir, 'circuit.config.ts');
   const originalConfig = await readFile(configPath, 'utf8');
   await writeFile(configPath, "export default { redaction: { secrets: ['name', 'file'] } };");
-  const listArgs = ['list', 'consumer.check.ts', '-t', 'token=dummy'];
+  const listArgs = ['list', 'consumer.circuit.test.ts', '-t', 'token=dummy'];
   const listed = JSON.parse(invoke([...listArgs, '--reporter', 'json']));
-  assert.match(listed[0].file, /consumer\.check\.ts$/);
-  assert.match(invoke(listArgs), /consumer\.check\.ts > .*token=\[REDACTED\]/);
+  assert.match(listed[0].file, /consumer\.circuit\.test\.ts$/);
+  assert.match(invoke(listArgs), /consumer\.circuit\.test\.ts > .*token=\[REDACTED\]/);
   await writeFile(configPath, originalConfig);
   assert.equal(listed.length, 1);
   assert.doesNotMatch(JSON.stringify(listed), /dummy/);
@@ -179,7 +179,7 @@ test('trial override', async ({run}) => {
   assert.equal(comparison.comparison[0].state, 'matched');
   await writeFile(
     join(dir, 'vitest.config.ts'),
-    "export default {test:{projects:[{test:{name:'existing',include:['consumer.check.ts']}}]}}",
+    "export default {test:{projects:[{test:{name:'existing',include:['consumer.circuit.test.ts']}}]}}",
   );
   assert.match(invoke(['test', '--project', 'existing', '-t', 'trial override']), /PASS trial override/);
   await new Promise((resolveWatch, rejectWatch) => {

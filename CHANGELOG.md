@@ -13,6 +13,7 @@
 - The starter `circuit.config.ts` sets `include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}']`, so `circuit test` no longer picks up the project's unit tests, and has a commented-out `fileConcurrency: 1` hint.
 - `circuit init` now checks scripts whenever the project uses Vitest, not only when its major differs from Circuit's.
 - Running `circuit init` again leaves an existing `circuit.config.ts` as it is and still checks the scripts, instead of failing with EEXIST.
+- "No tests discovered." now says which files Circuit runs: the ones `include` in `circuit.config.ts` matches.
 
 ## [0.4.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.4.0) - 2026-12-17
 

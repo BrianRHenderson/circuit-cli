@@ -66,7 +66,10 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
         ...(report ? { report } : {}),
       };
     });
-  if (!cases.length) errors.push('No tests discovered.');
+  if (!cases.length)
+    errors.push(
+      "No tests discovered. Circuit runs the files that include in circuit.config.ts matches; the starter config's include matches *.circuit.test.* files.",
+    );
   return redactRecord(
     {
       version: 1,
