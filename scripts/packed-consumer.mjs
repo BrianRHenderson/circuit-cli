@@ -133,6 +133,13 @@ test('trial override', async ({run}) => {
   assert.match(invoke(['init']), /Created/);
   assert.match(invoke(['init'], 2), /EEXIST/);
   assert.match(invoke(['list', 'consumer.check.ts', '-t', 'passes']), /installed package passes/);
+  // The config init writes must also load in a CommonJS package (no "type": "module").
+  const manifestPath = join(dir, 'package.json');
+  const consumerManifest = await readFile(manifestPath, 'utf8');
+  await writeFile(manifestPath, JSON.stringify({ ...JSON.parse(consumerManifest), type: undefined }));
+  assert.match(invoke(['list', 'consumer.check.ts', '-t', 'passes']), /installed package passes/);
+  await writeFile(manifestPath, consumerManifest);
+  assert.match(invoke(['test', '--help', '--vitest']), /--project/);
   const configPath = join(dir, 'circuit.config.ts');
   const originalConfig = await readFile(configPath, 'utf8');
   await writeFile(configPath, "export default { redaction: { secrets: ['name', 'file'] } };");

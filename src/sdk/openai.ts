@@ -1,0 +1,109 @@
+// OpenAI Chat Completions: client.chat.completions.create, through Circuit.
+import { randomUUID } from 'node:crypto';
+import type { ExecutionContext, ModelResponse } from '../core.js';
+import { toolCalls } from '../internal.js';
+import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
+
+/** The parts of an OpenAI chat completion Circuit reads and writes. */
+export interface OpenAIChatCompletion {
+  id: string;
+  object: 'chat.completion';
+  created: number;
+  model: string;
+  choices: {
+    index: number;
+    finish_reason: string;
+    message: {
+      role: 'assistant';
+      content: string | null;
+      refusal?: string | null;
+      tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
+    };
+  }[];
+  usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+}
+interface OpenAIParams {
+  model: string;
+  messages: unknown[];
+  tools?: { type?: string; function?: { name: string } }[];
+  stream?: boolean | null;
+  [key: string]: unknown;
+}
+/** Any client with `chat.completions.create`, such as `new OpenAI()` from the `openai` package. */
+export interface OpenAILike {
+  chat: { completions: { create(params: any, options?: any): any } };
+}
+export interface WrapOpenAIOptions {
+  pricing?: Pricing;
+}
+
+const path = ['chat', 'completions', 'create'] as const;
+
+function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
+  const choice = reply.choices[0];
+  if (!choice) throw Error('OpenAI returned no choices.');
+  if (!['stop', 'tool_calls'].includes(choice.finish_reason))
+    throw Error('Model interrupted: ' + choice.finish_reason);
+  const calls = (choice.message.tool_calls ?? []).map((c) => ({
+    name: c.function.name,
+    input: JSON.parse(c.function.arguments || '{}') as Record<string, unknown>,
+  }));
+  const result: ModelResponse = calls.length
+    ? { type: 'tool_calls', calls }
+    : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
+  const usage = reply.usage ? estimate(reply.usage.prompt_tokens, reply.usage.completion_tokens, pricing) : {};
+  if (reply.model) usage.model = reply.model;
+  return { result, usage };
+}
+function synthesize(response: ModelResponse, model: string): OpenAIChatCompletion {
+  const calls = toolCalls(response);
+  return {
+    id: 'chatcmpl-circuit-' + randomUUID(),
+    object: 'chat.completion',
+    created: Math.floor(Date.now() / 1000),
+    model,
+    // Scripted replies report no tokens; zero keeps code that reads usage working in mock mode.
+    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    choices: [
+      {
+        index: 0,
+        finish_reason: calls.length ? 'tool_calls' : 'stop',
+        message: {
+          role: 'assistant',
+          content: response.type === 'text' ? response.text : null,
+          refusal: null,
+          ...(calls.length
+            ? {
+                tool_calls: calls.map((c) => ({
+                  id: 'call_' + randomUUID().replace(/-/g, ''),
+                  type: 'function' as const,
+                  function: { name: c.name, arguments: JSON.stringify(c.input) },
+                })),
+              }
+            : {}),
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * The same client, with `chat.completions.create` going through Circuit: scripted replies in
+ * mock mode, the real API in live mode. Replies keep OpenAI's shape. Streaming is unsupported.
+ */
+export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContext, options: WrapOpenAIOptions = {}): T {
+  return replaceMethod(client, path, async (params: OpenAIParams, requestOptions?: { signal?: AbortSignal }) => {
+    if (params.stream) throw Error('Streaming is unsupported by wrapOpenAI.');
+    return routeModelCall<OpenAIChatCompletion>(ctx, {
+      input: {
+        model: params.model,
+        messages: params.messages,
+        tools: (params.tools ?? []).flatMap((t) => (t.function ? [t.function.name] : [])),
+      },
+      send: (signal) =>
+        callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<OpenAIChatCompletion>,
+      normalize: (reply) => normalize(reply, options.pricing),
+      synthesize: (response) => synthesize(response, params.model),
+    });
+  });
+}

@@ -100,13 +100,20 @@ unit(
         },
       ],
     };
-    const text = terminal(run);
+    const text = terminal(run, { verbose: true });
     expect(text).toContain(
       'Recorded success (5/12): 95% Wilson interval [19.3%, 68.0%]',
     );
     expect(text).toContain(
       'Conclusive success (5/10): 95% Wilson interval [23.7%, 76.3%]',
     );
+    const compact = terminal(run);
+    expect(compact).toContain('5/12 passed (41.7%), 5 failed, 1 inconclusive, 1 trial never ran');
+    expect(compact).toContain('95% CI 23.7% to 76.3% (5 of 10 conclusive trials)');
+    expect(compact).toContain(
+      '95% CI 19.3% to 68.0% counting inconclusive, errored and missing trials as failures',
+    );
+    expect(compact).not.toContain('Wilson');
     const json = JSON.parse(JSON.stringify(run));
     expect(json.cases[0].report.recordedSuccessInterval).toEqual(
       report.recordedSuccessInterval,
@@ -128,7 +135,7 @@ unit(
       fixtureHash: null,
       configHash: 'fixture',
     };
-    expect(terminal(run)).toContain(
+    expect(terminal(run, { verbose: true })).toContain(
       'Conclusive success: unavailable (no trials in denominator)',
     );
     expect(

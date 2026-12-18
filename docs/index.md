@@ -50,6 +50,14 @@ test('never refunds an ineligible order', async ({ run, tools }) => {
 
 The default path runs **fully offline**. No API key, no network, no flaky provider.
 
+## Learn Circuit in order
+
+You don't need every page. Read these in order and stop when you have what you need.
+
+1. **First hour:** [Quickstart](/guide/quickstart), [Test your existing agent](/guide/wrapping-agents), [Mocking tools](/guide/mocking-tools), [Scripting models](/guide/scripting-models) and [Assertions](/guide/assertions).
+2. **Make it reliable:** [Trials and pass rates](/guide/trials), [Fixtures](/guide/fixtures), [Live mode](/guide/live-mode) and [CI and baselines](/guide/ci).
+3. **When you need it:** [AI judges](/guide/judges) and [appeals](/guide/appeals), [Judge tests](/guide/judge-tests), [Datasets](/guide/datasets), [Budgets](/guide/budgets), [Replay](/guide/replay), [Redaction](/guide/redaction) and [Conversations](/guide/conversations).
+
 ## Features
 
 <div class="feature-grid">
@@ -111,7 +119,8 @@ Circuit is one npm package with several entry points.
 | --- | --- |
 | `circuit-cli` | Test files. Exports `test`, `expect`, matchers and helpers. Registers matchers on import. |
 | `circuit-cli/core` | Running agents outside Vitest: `runAgent`, `createEnvironment`, `defineAdapter`. |
-| `circuit-cli/ai` | The optional [Vercel AI SDK adapter](/guide/ai-sdk). |
+| `circuit-cli/ai` | The optional [Vercel AI SDK adapters](/guide/ai-sdk). |
+| `circuit-cli/openai`, `circuit-cli/anthropic` | Wrapping an [OpenAI or Anthropic SDK client](/guide/wrapping-agents#openai-and-anthropic-sdk-agents). |
 | `circuit-cli/config` | `defineConfig` for `circuit.config.ts`. |
 | `circuit-cli/evidence` | Saving, loading, redacting, replaying and evaluating records. |
 | `circuit-cli/testing` | [Conformance checks](/guide/adapter-conformance) for adapter authors. |
@@ -119,5 +128,6 @@ Circuit is one npm package with several entry points.
 ## Next steps
 
 - **[Quickstart](/guide/quickstart)**: write and run your first test in two minutes.
+- **[Test your existing agent](/guide/wrapping-agents)**: put the agent you ship under test.
 - **[Core concepts](/guide/concepts)**: records, adapters, coverage and verdicts.
 - **[Assertions](/guide/assertions)**: everything you can check.

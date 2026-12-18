@@ -35,6 +35,7 @@ import {
 import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
 export * from './records.js';
 export * from './controllers.js';
+export { controlledTools } from './sdk/tools.js';
 
 export interface Adapter<I, O> {
   name: string;
@@ -119,8 +120,23 @@ export class ExecutionError extends Error {
     this.name = 'ExecutionError';
   }
 }
-export function defineAdapter<I, O>(adapter: Adapter<I, O>): Adapter<I, O> {
-  return adapter;
+/**
+ * The capabilities of an adapter whose every tool and model call goes through the context, which
+ * Circuit can therefore mock and block. Spread it to add keys: `{ ...controlled, conversation: true }`.
+ */
+export const controlled = Object.freeze({
+  tools: 'complete',
+  models: 'complete',
+  interceptTools: true,
+  interceptModels: true,
+} as const satisfies Capabilities);
+/** An adapter as written: `capabilities` may be the `'controlled'` shorthand. */
+export interface AdapterDefinition<I, O> extends Omit<Adapter<I, O>, 'capabilities'> {
+  capabilities: Capabilities | 'controlled';
+}
+export function defineAdapter<I, O>(adapter: AdapterDefinition<I, O>): Adapter<I, O> {
+  if (adapter.capabilities !== 'controlled') return adapter as Adapter<I, O>;
+  return { ...adapter, capabilities: { ...controlled } };
 }
 export function functionAdapter<I, O>(execute: (input: I) => MaybePromise<O>): Adapter<I, O> {
   return {

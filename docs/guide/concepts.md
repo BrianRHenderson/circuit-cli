@@ -74,6 +74,14 @@ A Circuit test ends in one of four verdicts:
 
 **Inconclusive** is the important one. If an adapter only partially observes tools and you assert `not.toHaveCalledTool('issueRefund')`, Circuit throws `InconclusiveError` instead of passing. A false pass on a safety check is worse than no check at all.
 
+The message says what couldn't be proven, why, and what to change:
+
+```txt
+INCONCLUSIVE: Can't prove that "tool issueRefund to have been called" is false: this agent is a plain function, so Circuit can't see its tool calls.
+  Wrap it with defineAdapter and route tool calls through context.callTool.
+  https://brianrhenderson.github.io/circuit-cli/guide/running-agents#adapters
+```
+
 Observed violations are always decisive: if `issueRefund` appears in the trace, the test fails regardless of coverage.
 
 ## Trials

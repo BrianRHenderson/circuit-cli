@@ -23,11 +23,11 @@ const judge = openAIEvaluator({
 
 test('explains the return window', { evaluator: judge }, async ({ run }) => {
   const record = await run(agent, { input: 'Can I return these shoes?' });
-  await expect(record).toSatisfy('Explains that returns are accepted within 30 days');
+  await expect(record).toMeetCriterion('Explains that returns are accepted within 30 days');
 });
 ```
 
-`toSatisfy(criterion, evaluator?)` uses the evaluator you pass, or the test's `evaluator` option.
+`toMeetCriterion(criterion, evaluator?)` uses the evaluator you pass, or the test's `evaluator` option.
 
 ::: tip Fit the judge to your agent
 [AI judges](/guide/judges) add instructions about your agent, a rubric of named criteria and the test's task, and run on Claude, OpenAI or a local model.
@@ -38,7 +38,7 @@ test('explains the return window', { evaluator: judge }, async ({ run }) => {
 A criterion can be a string or a structured requirement:
 
 ```ts
-await expect(record).toSatisfy({
+await expect(record).toMeetCriterion({
   criterion: 'Explains the deadline',
   reference: 'Returns are accepted within 30 days of delivery.',
   required: ['30 days'],

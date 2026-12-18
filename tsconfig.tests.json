@@ -1,5 +1,9 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "rootDir": ".", "noEmit": true },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "examples/**/*.ts"]
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "paths": { "circuit-cli": ["./src/index.ts"], "circuit-cli/*": ["./src/*.ts"] }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "examples/**/*.ts", "vitest.config.ts"]
 }

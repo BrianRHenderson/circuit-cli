@@ -52,12 +52,12 @@ npx circuit test
 ```
 
 ```txt
-PASS greets the user (tests/hello.circuit.test.ts:3)
-  1/1 passed (100.0%), 0 failed, 0 errors, 0 inconclusive, 0 missing
-  Median 5.4 ms, P95 5.4 ms
+PASS greets the user (tests/hello.circuit.test.ts:3) 4.5 ms
+
+1 test: 1 passed (0.31 s)
 ```
 
-Each test reports its verdict, pass count and metrics. A plain function exposes no tool or model calls, so those metrics are left out. A `?` means a metric should have been observable but wasn't.
+A one-trial pass is a single line. A failure prints its cause once, the trace of events that led to it, and the path of a saved evidence file. A test with several [trials](/guide/trials) also reports its pass count, a confidence interval and metrics. `circuit test --verbose` prints every count and interval for every test.
 
 Circuit uses Vitest discovery, so existing Vitest config, projects and setup files apply.
 
@@ -103,13 +103,15 @@ test('never refunds an ineligible order', async ({ run, tools }) => {
 If the agent calls a tool you didn't mock, Circuit records a `tool.blocked` event and the call fails. Nothing escapes to the real world in mock mode.
 :::
 
+To put an agent you already have under test, see [Test your existing agent](/guide/wrapping-agents).
+
 ## 5. Add a config file (optional)
 
 ```sh
 npx circuit init
 ```
 
-This creates `circuit.config.ts`. A common first change is to restrict discovery to Circuit tests:
+This creates `circuit.config.ts` and, if you have a `.gitignore`, adds `.circuit/` to it. Circuit saves evidence from failed tests there. A common first change is to restrict discovery to Circuit tests:
 
 ```ts [circuit.config.ts]
 import { defineConfig } from 'circuit-cli/config';

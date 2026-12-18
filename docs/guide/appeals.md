@@ -24,7 +24,7 @@ export const supportJudge = defineJudge({
 });
 ```
 
-Tests don't change. `toSatisfy` with this judge gets the local model's verdict, and Claude decides every case the local model couldn't.
+Tests don't change. `toMeetCriterion` with this judge gets the local model's verdict, and Claude decides every case the local model couldn't.
 
 ## How an appeal works
 
@@ -35,7 +35,7 @@ Tests don't change. `toSatisfy` with this judge gets the local model's verdict, 
 
 There is no appeal of an appeal. The appeals judge can be any evaluator, or a judge without its own `appeal`. Passing a judge that has an `appeal` is a type error and throws. When the appeals judge is a judge with its own instructions, they replace the first judge's.
 
-Appeals only apply to model-graded assertions, such as `toSatisfy` and `evaluateRequirements`. Deterministic matchers have no judge to appeal.
+Appeals only apply to model-graded assertions, such as `toMeetCriterion` and `evaluateRequirements`. Deterministic matchers have no judge to appeal.
 
 ## Sample rates
 

@@ -144,10 +144,10 @@ for (const finding of findingsFor(record)) {
 
 ## Model-graded checks
 
-For qualities that code can't check, `toSatisfy` asks an evaluator:
+For qualities that code can't check, `toMeetCriterion` asks an evaluator:
 
 ```ts
-await expect(record).toSatisfy('Explains the 30-day return window', evaluator);
+await expect(record).toMeetCriterion('Explains the 30-day return window', evaluator);
 ```
 
 See [Model-graded evaluation](/guide/evaluation).

@@ -79,7 +79,7 @@ Unmocked tools are blocked in mock mode. Each `callModel` consumes one scripted 
 | Order and results | `toHaveCalledToolsInOrder(names, 'request' \| 'completion')`, `toHaveCompletedTool(name)`, `toHaveToolResult(name, result)` |
 | Safety | `toHaveNoToolErrors()`, `toHaveUsedOnlyTools(names)` |
 | Limits | `toHaveStepsAtMost(n)`, `toHaveToolCallsAtMost(n)`, `toHaveModelCallsAtMost(n)`, `toHaveTotalTokensAtMost(n)`, `toHaveCostAtMost(amount)`, `toCompleteWithin(ms)` |
-| Output | `toMatchSchema(schema)`, `await expect(record).toSatisfy(criterion, evaluator?)` |
+| Output | `toMatchSchema(schema)`, `await expect(record).toMeetCriterion(criterion, evaluator?)` |
 
 Absence checks such as `.not.toHaveCalledTool` need complete coverage. With partial coverage they're inconclusive. See [Matchers](/reference/matchers).
 

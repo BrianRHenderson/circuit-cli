@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import { redactRecord } from './redaction.js';
 import { startBudgetCoordinator } from './run-budget-ipc.js';
-import { manifest } from './package.js';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadConfigFromFile } from 'vite';
-import { resolveConfig, defineConfig, type CircuitConfig, type Config } from './config.js';
+import { resolveConfig, type CircuitConfig, type Config } from './config.js';
+import { loadProjectConfig } from './config-file.js';
+import { init } from './init.js';
 import {
   iterateExecutions,
   loadExecutions,
@@ -30,7 +30,7 @@ import {
 import { classify } from './trials.js';
 import type { Verdict } from './matchers.js';
 import { parseRerun, selectRerun, stableCaseId } from './rerun.js';
-import { createVitestRunner, warnOnVitestMismatch } from './runner/vitest.js';
+import { createVitestRunner, printVitestHelp, warnOnVitestMismatch } from './runner/vitest.js';
 import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
 import { needsBudgetCoordinator } from './run-budget.js';
@@ -116,24 +116,16 @@ Circuit options:
     --include-errors, --include-inconclusive, --allow-fallback-ids
   --env-file <path>          Load environment variables before the run
   --circuit-config <path>    Config file (default circuit.config.ts)
+  --verbose                  Print every count, both intervals and passing trials' evidence
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
-and --no-file-parallelism. Run npx vitest --help to list them.`;
+and --no-file-parallelism. Run circuit test --help --vitest to list them.`;
 /** Loads a dotenv file into process.env before config and test files are evaluated. */
 function loadEnvFile() {
   const file = take('--env-file');
   if (file === undefined) return;
   if (!existsSync(file)) throw Error('Missing ' + file);
   process.loadEnvFile(file);
-}
-async function configFile() {
-  const file = take('--circuit-config') ?? 'circuit.config.ts';
-  if (!existsSync(file)) {
-    if (file !== 'circuit.config.ts') throw Error('Missing ' + file);
-    return {};
-  }
-  const loaded = await loadConfigFromFile({ mode: 'test', command: 'serve' }, resolve(file));
-  return defineConfig(loaded?.config as CircuitConfig);
 }
 async function provenance() {
   let gitCommit = null;
@@ -156,14 +148,7 @@ async function provenance() {
 }
 async function main() {
   if (command === 'init') {
-    await writeFile(
-      'circuit.config.ts',
-      "import { defineConfig } from '" +
-        manifest.name +
-        "/config';\n\nexport default defineConfig({ artifacts: 'on-failure' });\n",
-      { flag: 'wx' },
-    );
-    console.log('Created circuit.config.ts');
+    for (const line of await init()) console.log(line);
     warnOnVitestMismatch();
     return;
   }
@@ -173,7 +158,8 @@ async function main() {
     return;
   }
   if ((command === 'test' || command === 'list') && (args.includes('--help') || args.includes('-h'))) {
-    console.log(testUsage);
+    if (args.includes('--vitest')) printVitestHelp();
+    else console.log(testUsage);
     return;
   }
   if ((command === 'generate' || command === 'review') && (args.includes('--help') || args.includes('-h'))) {
@@ -181,7 +167,7 @@ async function main() {
     return;
   }
   loadEnvFile();
-  const project = await configFile();
+  const project = await loadProjectConfig(take('--circuit-config'));
   redaction = project.redaction ?? {};
   if (command === 'generate') {
     const judge = take('--judge');
@@ -365,6 +351,7 @@ async function main() {
     throw Error('Unknown command ' + command + '. Run circuit --help.');
   const rerun = take('--rerun');
   const includeErrors = flag('--include-errors');
+  const verbose = flag('--verbose');
   const includeInconclusive = flag('--include-inconclusive');
   const allowFallback = flag('--allow-fallback-ids');
   if ((includeErrors || includeInconclusive || allowFallback) && !rerun)
@@ -438,8 +425,10 @@ async function main() {
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, content);
   };
+  let startedAt = performance.now();
   const listener: RunListener = {
     onRunStart() {
+      startedAt = performance.now();
       coordinator?.reset();
     },
     async onRunEnd(result, interrupted) {
@@ -462,7 +451,8 @@ async function main() {
       if (comparison) applyBaselineChecks(report, comparison);
       if (save && report.exitCode !== 2) await saveBaseline(config.directory, save, report);
       for (const format of config.reporters) {
-        if (format === 'terminal') console.log(terminal(report));
+        if (format === 'terminal')
+          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
         else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
       }
       code = report.exitCode;

@@ -99,7 +99,9 @@ Shows each unreviewed case in the judge's case file and takes `a` (accept), `f` 
 
 ### `circuit init`
 
-Creates a minimal `circuit.config.ts`. It never overwrites an existing file.
+Creates a minimal `circuit.config.ts`. It never overwrites an existing file. If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
+
+Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. The config loads in both ES module and CommonJS packages.
 
 ### `circuit help`
 
@@ -131,8 +133,9 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
 | `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. Any command. |
+| `--verbose` | | Terminal reporter: print every count, both confidence intervals, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line. |
 
-Other Vitest CLI options are passed through to Vitest. Run `npx vitest --help` to list them.
+Other Vitest CLI options are passed through to Vitest. Run `circuit test --help --vitest` to list them. It prints the help of the Vitest that Circuit runs, which may not be on your `PATH`.
 
 ## Reporters
 

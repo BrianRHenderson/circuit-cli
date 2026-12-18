@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import {
   createVitest,
   parseCLI,
@@ -197,4 +200,12 @@ export function warnOnVitestMismatch() {
           '. Keep *.circuit.test.ts out of your own Vitest run with --exclude. See https://brianrhenderson.github.io/circuit-cli/guide/quickstart#next-to-an-existing-vitest-suite',
       );
   } catch {}
+}
+
+/** Prints the help of the Vitest that Circuit runs, which may not be on the user's PATH. */
+export function printVitestHelp() {
+  const pkg = createRequire(import.meta.url).resolve('vitest/package.json');
+  const bin = JSON.parse(readFileSync(pkg, 'utf8')).bin;
+  const entry = join(dirname(pkg), typeof bin === 'string' ? bin : bin.vitest);
+  process.stdout.write(execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8', windowsHide: true }));
 }

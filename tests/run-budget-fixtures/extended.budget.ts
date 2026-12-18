@@ -2,7 +2,7 @@ import { expect, test } from '../../src/index.js';
 const extended = test.extend<{ value: string }>({ value: 'ok' });
 extended('extended evaluator is budgeted', async ({ run, value }) => {
   const record = await run(() => value, { input: null });
-  await expect(record).toSatisfy('quality', {
+  await expect(record).toMeetCriterion('quality', {
     budgetAware: true,
     async evaluate(r, criterion, context) {
       await context!.modelCall(async () => ({ value: 'x' }));

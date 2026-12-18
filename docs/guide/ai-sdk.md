@@ -4,7 +4,12 @@ description: Test Vercel AI SDK ToolLoopAgent-based agents offline and live.
 
 # Vercel AI SDK
 
-`circuit-cli/ai` runs a real Vercel AI SDK [`ToolLoopAgent`](https://ai-sdk.dev/docs/agents/building-agents), wired to Circuit's tools and model. You get full tool and model coverage with no adapter code.
+`circuit-cli/ai` runs Vercel AI SDK agents with Circuit's tools and model, so you get full tool and model coverage with no adapter code. There are two ways in:
+
+- **`wrapAiAgent`** runs the agent you ship, with its own tools and instructions. It needs your agent to take its model and tools as parameters. See [Test your existing agent](/guide/wrapping-agents#vercel-ai-sdk-agents).
+- **`aiAgent`** builds a [`ToolLoopAgent`](https://ai-sdk.dev/docs/agents/building-agents) from instructions and tool schemas alone. It suits prototypes and tests of tool-use behavior when there's no agent code yet.
+
+The rest of this page covers `aiAgent`. Failure behavior and limitations apply to both.
 
 ## Install
 

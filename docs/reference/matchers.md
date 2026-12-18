@@ -90,15 +90,19 @@ Failure messages include invalid JSON paths.
 
 ## Evaluation
 
-### `toSatisfy(criterion, evaluator?)`
+### `toMeetCriterion(criterion, evaluator?)`
 
 Asks an evaluator whether the record satisfies `criterion`, a string or [requirement object](/guide/evaluation#requirements). Uses the test's `evaluator` option when none is passed. Must be awaited.
 
 ```ts
-await expect(record).toSatisfy('Explains the return window', judge);
+await expect(record).toMeetCriterion('Explains the return window', judge);
 ```
 
 Throws if evaluation is disabled or no evaluator is available.
+
+::: info Renamed in 0.4.0
+This matcher was `toSatisfy` until 0.4.0, which clashed with Vitest's own `toSatisfy(predicate)`. `expect(record).toSatisfy(criterion)` still works in 0.4.x with a deprecation warning, and will be removed in a later release. `toSatisfy` with a function is Vitest's predicate check again.
+:::
 
 ## Helpers
 

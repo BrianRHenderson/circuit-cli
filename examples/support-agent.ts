@@ -1,4 +1,7 @@
-import { defineAdapter, type Environment } from '../src/core.js';
+// A support agent with no model: it routes requests with regular expressions, so the fixtures,
+// datasets and refund rules can be shown without scripting model replies. For a Vercel AI SDK
+// agent with a model, see ai-sdk-agent/.
+import { defineAdapter, type Environment } from 'circuit-cli/core';
 
 export type Order = {
   id: string;

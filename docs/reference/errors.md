@@ -69,8 +69,8 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Step or model call budget exhausted.` | A `steps` or `modelCalls` limit was hit | Raise the limit or fix the loop |
 | `Cost budget exhausted or usage unknown.` | Cost limit hit, or usage not reported | Report usage from your provider |
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false` | Intended in locked-down environments |
-| `Evaluation is disabled.` | `toSatisfy` with `evaluation: false` | Intended in locked-down environments |
-| `An explicit evaluator is required.` | `toSatisfy` with no evaluator | Pass one, or set the test's `evaluator` option |
+| `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
+| `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `baselineChecks requires --compare.` | Checks are configured but no baseline named | Add `--compare <name>` |
 | `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
 | `Model call budget exhausted` | A [run budget](/guide/budgets#run-budgets) `modelCalls` limit was reached | Raise the limit or reduce calls |

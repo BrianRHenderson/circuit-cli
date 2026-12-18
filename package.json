@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
@@ -28,9 +28,18 @@
       "types": "./dist/ai.d.ts",
       "import": "./dist/ai.js"
     },
+    "./openai": {
+      "types": "./dist/openai.d.ts",
+      "import": "./dist/openai.js"
+    },
+    "./anthropic": {
+      "types": "./dist/anthropic.d.ts",
+      "import": "./dist/anthropic.js"
+    },
     "./config": {
       "types": "./dist/config.d.ts",
-      "import": "./dist/config.js"
+      "import": "./dist/config.js",
+      "default": "./dist/config.js"
     },
     "./evidence": {
       "types": "./dist/evidence.d.ts",
@@ -65,8 +74,10 @@
   "devDependencies": {
     "@ai-sdk/openai": "^3.0.149",
     "@ai-sdk/provider": "^3.0.19",
+    "@anthropic-ai/sdk": "^1.22.0",
     "@types/node": "^22.10.2",
     "ai": "^6.0.347",
+    "openai": "^7.77.0",
     "prettier": "^3.10.2",
     "typescript": "^5.7.2"
   },

@@ -54,7 +54,7 @@ export const supportAgent = defineAdapter<string, string>({
 ```
 
 ::: tip Wrapping an existing agent
-You usually don't rewrite your agent. Pass `context.callTool` and `context.callModel` into it where it would normally call its tool registry and LLM client. The [AI SDK adapter](/guide/ai-sdk) does exactly this for Vercel AI SDK agents.
+You don't rewrite your agent. Have it take its model and tools as parameters, then pass Circuit's in the test. [Test your existing agent](/guide/wrapping-agents) shows the change for AI SDK agents, hand-written loops and single prompts.
 :::
 
 ### Adapter fields
@@ -81,6 +81,24 @@ You usually don't rewrite your agent. Pass `context.callTool` and `context.callM
 | `live` | `boolean` | May run in [live mode](/guide/live-mode) |
 
 Circuit relies on these declarations being accurate. Use [adapter conformance checks](/guide/adapter-conformance) to verify them.
+
+### The `'controlled'` shorthand
+
+When every tool and model call goes through the context, write `capabilities: 'controlled'`. It means `{ tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true }`. To add keys, spread the exported constant:
+
+```ts
+import { controlled, defineAdapter } from 'circuit-cli';
+
+const agent = defineAdapter({
+  name: 'support',
+  capabilities: { ...controlled, conversation: true, cancellation: true },
+  async execute(question, { callModel, callTool }) {
+    // …
+  },
+});
+```
+
+`complete` is a claim Circuit trusts, so the shorthand is only right when nothing bypasses the context.
 
 ## The execution context
 

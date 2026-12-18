@@ -242,7 +242,7 @@ test('the terminal report leaves out metrics the adapter cannot observe', async 
       },
     ],
   };
-  const text = terminal(run);
+  const text = terminal(run, { verbose: true });
   expect(text).toMatch(/Median [\d.]+ ms, P95 [\d.]+ ms$/m);
   expect(text).not.toMatch(/tools \?|steps \?|cost \?|evaluator cost/);
   expect(text).toContain("CLI trials 10 replaced the test's 1");
@@ -270,7 +270,7 @@ describe('CLI', { timeout: 30000 }, () => {
     const result = cli(root, 'test', '--help');
     expect(result.stdout).toContain('--trials <n>');
     expect(result.stdout).toContain('--file-concurrency <n>');
-    expect(result.stdout).toContain('npx vitest --help');
+    expect(result.stdout).toContain('circuit test --help --vitest');
   });
   test('init warns about a different Vitest major', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));

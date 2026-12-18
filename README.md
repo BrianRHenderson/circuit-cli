@@ -62,11 +62,21 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
 
 ## What's included
 
+New to Circuit? The docs have a [learning path](https://brianrhenderson.github.io/circuit-cli/#learn-circuit-in-order). Start with the core rows.
+
+**Core**
+
 | Feature | Guide |
 | --- | --- |
+| Testing the agent you already ship, built on the AI SDK or the OpenAI or Anthropic SDK | [Test your existing agent](https://brianrhenderson.github.io/circuit-cli/guide/wrapping-agents) |
 | Adapters, capabilities and coverage | [Running agents](https://brianrhenderson.github.io/circuit-cli/guide/running-agents), [Core concepts](https://brianrhenderson.github.io/circuit-cli/guide/concepts) |
 | Tool mocks and scripted model responses | [Mocking tools](https://brianrhenderson.github.io/circuit-cli/guide/mocking-tools), [Scripting models](https://brianrhenderson.github.io/circuit-cli/guide/scripting-models) |
 | Matchers for tools, order, limits and schemas; custom matchers | [Assertions](https://brianrhenderson.github.io/circuit-cli/guide/assertions), [Custom matchers](https://brianrhenderson.github.io/circuit-cli/guide/custom-matchers) |
+
+**More**
+
+| Feature | Guide |
+| --- | --- |
 | Repeated trials, pass-rate thresholds and Wilson intervals | [Trials and pass rates](https://brianrhenderson.github.io/circuit-cli/guide/trials) |
 | Per-trial fixtures and cleanup | [Fixtures and cleanup](https://brianrhenderson.github.io/circuit-cli/guide/fixtures) |
 | Multi-turn conversations, branching and simulated users | [Conversations](https://brianrhenderson.github.io/circuit-cli/guide/conversations) |
