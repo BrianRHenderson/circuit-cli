@@ -13,6 +13,8 @@ export interface TerminalOptions {
   durationMs?: number;
   /** Folder that locations are shown relative to. Default `process.cwd()`. */
   cwd?: string;
+  /** Lines printed after the cases, before the summary, such as the live overlap note. */
+  notes?: readonly string[];
 }
 type Report = NonNullable<CaseReport['report']>;
 type Interval = Report['recordedSuccessInterval'];
@@ -212,6 +214,7 @@ export function terminal(run: RunReport, options: TerminalOptions = {}) {
   if (run.runBudget) lines.push('Run budget ' + JSON.stringify(run.runBudget));
   for (const c of run.cases) lines.push(...caseLines(c, options));
   lines.push(...baselineLines(run));
+  for (const note of options.notes ?? []) lines.push('', note);
   const summary = runSummary(run, options.durationMs);
   if (summary) lines.push('', summary);
   return lines.join('\n');

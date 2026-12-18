@@ -66,7 +66,7 @@ describe('circuit init', () => {
     expect(await init(dir)).toEqual(['Created circuit.config.ts', 'Added .circuit/ to .gitignore']);
     expect(await ignoreEvidence(dir)).toBe('present');
     expect(await readFile(join(dir, '.gitignore'), 'utf8')).toBe('node_modules\n.circuit/\n');
-    await expect(init(dir)).rejects.toThrow(/EEXIST/);
+    expect(await init(dir)).toEqual(['circuit.config.ts already exists, so it was left as it is.']);
   });
 
   test('leaves a missing .gitignore alone and prints a tip', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
   createEnvironment,
@@ -272,23 +272,41 @@ describe('CLI', { timeout: 30000 }, () => {
     expect(result.stdout).toContain('--file-concurrency <n>');
     expect(result.stdout).toContain('circuit test --help --vitest');
   });
-  test('init warns about a different Vitest major', async () => {
+  test('init explains a different Vitest major and edits nothing without a terminal', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));
     try {
-      await writeFile(join(dir, 'package.json'), JSON.stringify({ devDependencies: { vitest: '^3.2.7' } }));
+      const pkg = JSON.stringify({ scripts: { test: 'vitest run' }, devDependencies: { vitest: '^3.2.7' } });
+      await writeFile(join(dir, 'package.json'), pkg);
       const result = cli(dir, 'init');
       expect(result.stdout).toContain('Created circuit.config.ts');
-      expect(result.stderr).toContain('vitest ^3.2.7');
+      expect(result.stdout).toContain('Vitest 3 would fail to load them');
+      expect(result.stdout).toContain('after:  vitest run --exclude "**/*.circuit.test.*"');
+      expect(result.stdout).toContain('Run circuit init --yes to apply');
+      expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe(pkg);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
-  test('init skips the warning for ranges without a version number', async () => {
+  test('init --yes adds the exclude, and a second run finds it', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));
     try {
-      await writeFile(join(dir, 'package.json'), JSON.stringify({ devDependencies: { vitest: 'workspace:*' } }));
-      const result = cli(dir, 'init');
-      expect(result.stderr).not.toContain('vitest workspace');
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } }));
+      expect(cli(dir, 'init', '--yes').stdout).toContain('Updated 1 script.');
+      expect(JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).scripts.test).toBe('vitest --exclude "**/*.circuit.test.*"');
+      const again = cli(dir, 'init');
+      expect(again.stdout).toContain('circuit.config.ts already exists');
+      expect(again.stdout).toContain('scripts.test already excludes them.');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  test('init only prints the change when the Vitest version is unknown', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest' }, devDependencies: { vitest: 'workspace:*' } }));
+      const result = cli(dir, 'init', '--yes');
+      expect(result.stdout).toContain('because the Vitest version is unknown');
+      expect(result.stdout).not.toContain('Updated');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

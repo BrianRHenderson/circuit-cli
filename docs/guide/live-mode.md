@@ -91,6 +91,8 @@ export default defineConfig({ fileConcurrency: 1 });
 
 or with `circuit test --file-concurrency 1`.
 
+When `fileConcurrency` isn't set and live tests in different files run at the same time, the terminal report ends with a note saying so. Setting `fileConcurrency` to any value, `1` or more, hides it.
+
 ## Loading `.env`
 
 Live tests usually need provider settings such as a model name or API key. Load them from a dotenv file with `--env-file`:

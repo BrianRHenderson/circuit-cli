@@ -111,15 +111,19 @@ To put an agent you already have under test, see [Test your existing agent](/gui
 npx circuit init
 ```
 
-This creates `circuit.config.ts` and, if you have a `.gitignore`, adds `.circuit/` to it. Circuit saves evidence from failed tests there. A common first change is to restrict discovery to Circuit tests:
+This creates `circuit.config.ts` and, if you have a `.gitignore`, adds `.circuit/` to it. Circuit saves evidence from failed tests there. The starter config runs only files named `*.circuit.test.ts` (or `.js`, `.mts` and so on):
 
 ```ts [circuit.config.ts]
 import { defineConfig } from 'circuit-cli/config';
 
 export default defineConfig({
-  include: ['tests/**/*.circuit.test.ts'],
+  include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}'],
+  artifacts: 'on-failure',
+  // fileConcurrency: 1, // one local model: run test files one at a time
 });
 ```
+
+Name your Circuit test files to match, or change `include`.
 
 ## Next to an existing Vitest suite
 
@@ -136,7 +140,7 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 }
 ```
 
-`circuit init` prints a reminder when it finds a different Vitest major in `package.json`.
+`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Any other script, such as one that also runs a linter, is left as it is, and `init` prints the line to use. At a workspace root, it checks every package's scripts and asks once.
 
 ## Next steps
 

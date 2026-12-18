@@ -30,10 +30,11 @@ import {
 import { classify } from './trials.js';
 import type { Verdict } from './matchers.js';
 import { parseRerun, selectRerun, stableCaseId } from './rerun.js';
-import { createVitestRunner, printVitestHelp, warnOnVitestMismatch } from './runner/vitest.js';
+import { createVitestRunner, printVitestHelp } from './runner/vitest.js';
 import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
 import { needsBudgetCoordinator } from './run-budget.js';
+import { limitsFileParallelism, liveOverlapNote } from './live-overlap.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -66,6 +67,16 @@ Commands:
   review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
 
 Run circuit help <command> for a command's options.`;
+const initUsage = `Usage: circuit init [--yes]
+
+Creates circuit.config.ts, adds the evidence folder to .gitignore, and keeps *.circuit.test.*
+files out of the project's own Vitest run. Run at a workspace root, it checks every package.
+
+When a package.json script runs plain vitest, init shows the change and asks before adding
+--exclude "**/*.circuit.test.*" to it. Without a terminal it only prints the change.
+
+Options:
+  --yes   Add the exclude without asking`;
 const generateUsage = `Usage: circuit generate --judge <name> [options]
 
 Writes good and bad variants of real outputs as unreviewed cases in the judge's case file.
@@ -120,6 +131,16 @@ Circuit options:
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
 and --no-file-parallelism. Run circuit test --help --vitest to list them.`;
+/** Asks a yes/no question on the terminal. Enter means yes. */
+async function ask(question: string) {
+  const { createInterface } = await import('node:readline/promises');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return /^(y|yes)?$/i.test((await rl.question(question)).trim());
+  } finally {
+    rl.close();
+  }
+}
 /** Loads a dotenv file into process.env before config and test files are evaluated. */
 function loadEnvFile() {
   const file = take('--env-file');
@@ -148,12 +169,14 @@ async function provenance() {
 }
 async function main() {
   if (command === 'init') {
-    for (const line of await init()) console.log(line);
-    warnOnVitestMismatch();
+    if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
+    const yes = flag('--yes');
+    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
+    await init(process.cwd(), { yes, log: (line) => console.log(line), ...(process.stdin.isTTY ? { ask } : {}) });
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { test: testUsage, generate: generateUsage, review: reviewUsage };
+    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage };
     console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
@@ -426,6 +449,8 @@ async function main() {
     await writeFile(target, content);
   };
   let startedAt = performance.now();
+  // Any explicit file limit means the user has chosen, so the note only shows when nothing is set.
+  let overlapNoteShown = config.fileConcurrency !== undefined || limitsFileParallelism(args);
   const listener: RunListener = {
     onRunStart() {
       startedAt = performance.now();
@@ -450,9 +475,12 @@ async function main() {
         : undefined;
       if (comparison) applyBaselineChecks(report, comparison);
       if (save && report.exitCode !== 2) await saveBaseline(config.directory, save, report);
+      const note = overlapNoteShown ? undefined : liveOverlapNote(report, !!(save || compare));
+      // Watch mode reruns: say it once per process.
+      if (note) overlapNoteShown = true;
       for (const format of config.reporters) {
         if (format === 'terminal')
-          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
+          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt, notes: note ? [note] : [] }));
         else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
       }
       code = report.exitCode;
