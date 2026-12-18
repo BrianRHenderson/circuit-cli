@@ -192,6 +192,9 @@ describe('findWorkspace', () => {
     await write(dir, 'other/app/package.json', { name: 'app' });
     expect(await findWorkspace(join(dir, 'other/app'))).toBeUndefined();
   });
+  test('reads a block list at the same indent as its key', () => {
+    expect(parsePnpmPackages("packages:\n- 'apps/*'\n- libs/*\nonlyBuiltDependencies:\n - esbuild\n")).toEqual(['apps/*', 'libs/*']);
+  });
   test('reads a one-line flow list, and a settings-only file as no packages', () => {
     expect(parsePnpmPackages("packages: ['apps/*', libs/*]\n")).toEqual(['apps/*', 'libs/*']);
     expect(parsePnpmPackages('catalog:\n  vitest: ^4\n')).toEqual([]);

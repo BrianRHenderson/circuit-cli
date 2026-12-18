@@ -33,8 +33,9 @@ export function parsePnpmPackages(yaml: string): string[] | undefined {
   const packages: string[] = [];
   for (const line of lines.slice(start + 1)) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
-    if (!/^\s/.test(line)) break; // the next top-level key
-    const item = line.match(/^\s+-\s+(?:"([^"]*)"|'([^']*)'|([^\s#'"&*][^#]*?))\s*(#.*)?$/);
+    // The next top-level key. YAML lets a list sit at its key's own indent, so `- x` continues the list.
+    if (!/^\s|^-\s/.test(line)) break;
+    const item = line.match(/^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^\s#'"&*][^#]*?))\s*(#.*)?$/);
     if (!item) return undefined;
     packages.push((item[1] ?? item[2] ?? item[3])!);
   }
