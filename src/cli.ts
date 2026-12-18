@@ -174,7 +174,7 @@ async function main() {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
     const yes = flag('--yes');
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
-    const interactive = canAsk({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY });
+    const interactive = canAsk({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY }, process.env.CI);
     await init(process.cwd(), { yes, ...(interactive ? { ask } : {}) });
     return;
   }
