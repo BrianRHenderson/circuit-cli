@@ -46,13 +46,14 @@ export function limitsFileParallelism(args: readonly string[]) {
 }
 
 /** The note for the terminal report, or undefined when no live files overlapped. */
-export function liveOverlapNote(run: RunReport, baseline: boolean): string | undefined {
+export function liveOverlapNote(run: RunReport, { saved, compared }: { saved?: boolean; compared?: boolean } = {}): string | undefined {
   const files = overlappingLiveFiles(run).length;
   if (!files) return undefined;
   return (
     'Note: live tests in ' + files + ' files ran at the same time. If they share one local model or a ' +
-    'rate-limited provider, their latency includes time spent queueing. Set fileConcurrency: 1 to run ' +
+    'rate-limited provider, their latency may include time spent queueing. Set fileConcurrency: 1 to run ' +
     'files one at a time, or set any value to hide this note.' +
-    (baseline ? '\nLatency in this baseline includes that overlap.' : '')
+    (compared ? '\nThe current run may differ in concurrency from the reference baseline.' : '') +
+    (saved ? '\nThe newly saved baseline includes this overlap.' : '')
   );
 }

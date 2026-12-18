@@ -448,6 +448,9 @@ describe('createEvaluator', () => {
   it('never sends the provider key from the environment to a custom baseURL', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'env-openai');
     vi.stubEnv('ANTHROPIC_API_KEY', 'env-anthropic');
+    const direct = fakeFetch(openAIReply);
+    await evaluate(record, 'Answers', createEvaluator({ provider: 'openai', model: 'gpt', fetch: direct.fetch }));
+    expect(direct.requests[0]!.headers.Authorization).toBe('Bearer env-openai');
     const gateway = fakeFetch(openAIReply);
     await evaluate(
       record,

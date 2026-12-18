@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from 'vitest';
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { open, readdir, rename, realpath, chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +9,11 @@ import { editScripts, renameOver } from '../src/commands/init/package-json.js';
 import { classifyScript, runsVitest } from '../src/commands/init/vitest-scripts.js';
 import { findWorkspace, parsePnpmPackages } from '../src/commands/init/workspace.js';
 import { defineConfig } from '../src/config.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, open: vi.fn(fs.open), rename: vi.fn(fs.rename), realpath: vi.fn(fs.realpath) };
+});
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -55,11 +60,35 @@ describe('classifyScript', () => {
   ])('edits %s', (script, next) => {
     expect(classifyScript(script, 3)).toEqual({ kind: 'edit', next });
   });
-  test.each(['vitest run --exclude "**/*.circuit.test.*"', "vitest --exclude='**/*.circuit.test.ts'"])(
+  test.each(['vitest run&echo done', 'vitest run&', 'vitest run\necho done', 'vitest run\r\necho done',
+    'vitest run # coverage', 'vitest run "unfinished', 'vitest run "--" file', 'vitest run -- --exclude "**/*.circuit.test.*"'])(
+    'leaves unsafe script %s alone even with --yes', async (script) => {
+      expect(classifyScript(script, 4).kind).toBe('print');
+      const dir = await folder();
+      const pkg = JSON.stringify({ scripts: { test: script }, devDependencies: { vitest: '^4' } });
+      await write(dir, 'package.json', pkg);
+      expect((await initLines(dir, { yes: true })).join('\n')).toContain('was left as it is');
+      expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe(pkg);
+    },
+  );
+  test.each(['legacy/foo.circuit.test.ts', 'legacy/*.circuit.test.*', '**/*.circuit.test.ts'])(
+    'preserves a narrower exclusion %s', (glob) => {
+      const script = 'vitest run --exclude="' + glob + '"';
+      expect(classifyScript(script, 4)).toEqual({ kind: 'edit', next: script + flag });
+      expect(classifyScript(script + flag, 4).kind).toBe('present');
+    },
+  );
+  test.each([
+    'vitest run' + flag, "vitest --exclude='**/*.circuit.test.*'", 'vitest --exclude **/*.circuit.test.*',
+    'cross-env CI=1 vitest run' + flag, 'CI=1 vitest run' + flag, 'tsc && vitest run' + flag,
+    'vitest run' + flag + ' -- --reporter dot',
+  ])(
     'leaves %s alone',
     (script) => expect(classifyScript(script, 4)).toEqual({ kind: 'present' }),
   );
   test.each([
+    ['other-tool' + flag + ' && vitest run', 'it runs more than one command'],
+    ['vitest run && vitest run' + flag, 'it runs more than one command'],
     ['vitest run && eslint .', 'it runs more than one command'],
     ['vitest run; echo done', 'it runs more than one command'],
     ['vitest run | tee out.txt', 'it runs more than one command'],
@@ -73,11 +102,14 @@ describe('classifyScript', () => {
     expect(classifyScript(script, 4)).toMatchObject({ kind: 'print', reason });
   });
   test('suggests the flag before -- when vitest comes first', () => {
+    const suggestion = classifyScript('vitest run -- --reporter dot', 4);
+    expect(suggestion.kind === 'print' && suggestion.next && classifyScript(suggestion.next, 4).kind).toBe('present');
     expect(classifyScript('vitest run -- src/a.test.ts', 4)).toEqual({
       kind: 'print',
       reason: 'it passes arguments after --',
       next: 'vitest run' + flag + ' -- src/a.test.ts',
     });
+    expect(classifyScript('vitest -t "two  words" -- file', 4)).toMatchObject({ next: 'vitest -t "two  words"' + flag + ' -- file' });
     expect(classifyScript('dotenv -- vitest', 4)).not.toHaveProperty('next');
   });
   test('prints the change for an old or unknown Vitest', () => {
@@ -109,7 +141,7 @@ describe('editScripts', () => {
     const text = '{"scripts":{"test":"vitest --watch"},"other":{"test":"vitest"}}';
     await write(dir, 'package.json', text);
     const changed = await editScripts(dir, [edit(dir)]);
-    expect(changed).toEqual({ applied: [], skipped: [{ edit: edit(dir), reason: 'it changed since init read it' }] });
+    expect(changed).toEqual({ applied: [], skipped: [{ edit: edit(dir), reason: 'it changed since init read it', recovery: 'retry' }] });
     await write(dir, 'package.json', '{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
     expect((await editScripts(dir, [edit(dir)])).skipped[0]!.reason).toBe('it appears more than once in the file');
     expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe('{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
@@ -124,6 +156,40 @@ describe('editScripts', () => {
     expect(await readFile(join(dir, 'shared/package.json'), 'utf8')).toContain(JSON.stringify('vitest' + flag));
     expect((await stat(join(dir, 'shared/package.json'))).mode & 0o777).toBe(0o640);
   });
+  test.each(['collision', 'write', 'rename', 'dependency', 'script', 'retarget', 'busy'] as const)(
+    'protects the manifest and cleans up owned files on %s', async (failure) => {
+      const dir = await folder();
+      const file = join(dir, 'package.json');
+      const original = '{"scripts":{"test":"vitest"}}';
+      const newer = failure === 'script' ? '{"scripts":{"test":"vitest run"}}' : '{"dependencies":{"a":"1"}}';
+      await writeFile(file, original);
+      const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      let sentinel = '';
+      vi.mocked(open).mockImplementationOnce(async (path, flags, mode) => {
+        if (failure === 'collision') {
+          sentinel = String(path);
+          await writeFile(path, 'keep');
+        }
+        const handle = await fs.open(path, flags, mode);
+        if (failure === 'write') vi.spyOn(handle, 'writeFile').mockRejectedValueOnce(Error('full'));
+        if (failure === 'dependency' || failure === 'script') await writeFile(file, newer);
+        if (failure === 'retarget') vi.mocked(realpath).mockResolvedValueOnce(join(dir, 'other.json'));
+        return handle;
+      });
+      if (failure === 'rename') vi.mocked(rename).mockRejectedValueOnce(Error('denied'));
+      if (failure === 'busy') vi.mocked(rename).mockImplementationOnce(async () => {
+        await writeFile(file, newer);
+        throw Object.assign(Error('busy'), { code: 'EBUSY' });
+      });
+      const result = await editScripts(dir, [edit(dir)]);
+      expect(result.applied).toEqual([]);
+      expect(result.skipped[0]?.reason).toBeTruthy();
+      expect(result.skipped[0]?.recovery).toBe(['collision', 'write', 'rename'].includes(failure) ? 'check-file' : 'retry');
+      expect(await readFile(file, 'utf8')).toBe(['dependency', 'script', 'busy'].includes(failure) ? newer : original);
+      if (sentinel) expect(await readFile(sentinel, 'utf8')).toBe('keep');
+      expect(await readdir(dir)).toHaveLength(sentinel ? 2 : 1);
+    },
+  );
   test('returns a failure instead of throwing, and leaves no temporary file', async () => {
     const dir = await folder();
     await mkdir(join(dir, 'package.json'));
@@ -134,6 +200,13 @@ describe('editScripts', () => {
 });
 
 describe('renameOver', () => {
+  test('retries a transient busy error when the manifest is unchanged', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { scripts: { test: 'vitest' } });
+    vi.mocked(rename).mockRejectedValueOnce(Object.assign(Error('busy'), { code: 'EBUSY' }));
+    expect((await editScripts(dir, [edit(dir)])).applied).toHaveLength(1);
+    expect(await readdir(dir)).toEqual(['package.json']);
+  });
   test('renames, and fails at once on errors other than a busy file', async () => {
     const dir = await folder();
     await write(dir, 'a', 'new');
@@ -280,6 +353,12 @@ describe('init', () => {
     ]);
     expect(existsSync(join(dir, 'circuit.config.ts'))).toBe(false);
   });
+  test.each(['"test":"vitest","test":"vitest"', '"test":"vit\\u0065st"'])('shows a manual replacement for %s', async (script) => {
+    const dir = await folder();
+    await write(dir, 'package.json', '{"scripts":{' + script + '},"devDependencies":{"vitest":"^4"}}');
+    const lines = await initLines(dir, { yes: true });
+    expect(lines.join('\n')).toContain('Review scripts.test and change it manually to: vitest' + flag);
+  });
   test('a script changed while init waits is reported, not overwritten', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } });
@@ -289,7 +368,7 @@ describe('init', () => {
         return true;
       },
     });
-    expect(lines).toContain('package.json scripts.test was not changed, because it changed since init read it. Change it to: vitest' + flag);
+    expect(lines).toContain('package.json scripts.test was not changed, because it changed since init read it. Run circuit init again.');
     expect(JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).scripts.test).toBe('vitest --watch');
   });
   test('a failure in one workspace package leaves the others updated', async () => {
@@ -305,7 +384,9 @@ describe('init', () => {
       },
     });
     expect(lines).toContain('Updated 1 script.');
-    expect(lines.some((line) => line.startsWith('packages/b/package.json scripts.test was not changed, because'))).toBe(true);
+    const skipped = lines.find((line) => line.startsWith('packages/b/package.json scripts.test was not changed, because'));
+    expect(skipped).toContain('Check the file and its permissions or add' + flag);
+    expect(skipped).not.toContain('vitest' + flag);
     expect(JSON.parse(await readFile(join(dir, 'packages/a/package.json'), 'utf8')).scripts.test).toBe('vitest' + flag);
   });
   test('planInit writes nothing', async () => {

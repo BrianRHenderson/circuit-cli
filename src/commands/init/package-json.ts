@@ -1,6 +1,7 @@
 // Reads package.json files and rewrites single script values in place, for `circuit init`.
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { access, constants, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, constants, readFile, realpath, rename, rm, stat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorMessage } from '../../records.js';
 
@@ -31,7 +32,7 @@ export interface ScriptEdit {
 
 export interface EditResult<E extends ScriptEdit> {
   applied: E[];
-  skipped: { edit: E; reason: string }[];
+  skipped: { edit: E; reason: string; recovery: 'retry' | 'manual' | 'check-file' }[];
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -46,9 +47,11 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 export async function editScripts<E extends ScriptEdit>(dir: string, edits: readonly E[]): Promise<EditResult<E>> {
   const result: EditResult<E> = { applied: [], skipped: [] };
   let tmp: string | undefined;
+  const changed = Error('package.json changed during the update');
   try {
     // Write through a symlinked package.json to its target, so the link itself stays.
-    const file = await realpath(join(dir, 'package.json'));
+    const manifest = join(dir, 'package.json');
+    const file = await realpath(manifest);
     await access(file, constants.W_OK);
     const raw = await readFile(file, 'utf8');
     const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
@@ -57,13 +60,16 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     const current = scriptsIn(text);
     for (const edit of edits) {
       if (current[edit.script] !== edit.before) {
-        result.skipped.push({ edit, reason: 'it changed since init read it' });
+        result.skipped.push({ edit, reason: 'it changed since init read it', recovery: 'retry' });
         continue;
       }
       const pattern = new RegExp('(' + escapeRegExp(JSON.stringify(edit.script)) + '\\s*:\\s*)' + escapeRegExp(JSON.stringify(edit.before)), 'g');
       const found = text.match(pattern)?.length ?? 0;
       if (found !== 1) {
-        result.skipped.push({ edit, reason: found ? 'it appears more than once in the file' : "it's written in a form init can't edit safely" });
+        result.skipped.push({
+          edit, recovery: 'manual',
+          reason: found ? 'it appears more than once in the file' : "it's written in a form init can't edit safely",
+        });
         continue;
       }
       text = text.replace(pattern, (_, key: string) => key + JSON.stringify(edit.after));
@@ -73,14 +79,26 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     // Never write a file that doesn't read back with exactly the intended scripts.
     const written = scriptsIn(text);
     for (const edit of result.applied) if (written[edit.script] !== edit.after) throw Error('the rewritten file did not read back');
-    // `wx` never writes through a file or link already at that name; the mode keeps the original's.
-    tmp = file + '.circuit-' + process.pid + '.tmp';
-    await writeFile(tmp, bom + text, { flag: 'wx', mode: (await stat(file)).mode & 0o7777 });
-    await renameOver(tmp, file);
+    const mode = (await stat(file)).mode & 0o7777;
+    const candidate = file + '.circuit-' + randomUUID() + '.tmp';
+    const handle = await open(candidate, 'wx', mode);
+    tmp = candidate;
+    try {
+      await handle.writeFile(bom + text);
+      if (process.platform !== 'win32') await handle.chmod(mode);
+    } finally {
+      await handle.close();
+    }
+    await renameOver(tmp, file, async () => {
+      // Best effort: a concurrent writer can still win between this check and rename.
+      if ((await realpath(manifest)) !== file || (await readFile(file, 'utf8')) !== raw)
+        throw changed;
+    });
   } catch (error) {
     if (tmp) await rm(tmp, { force: true }).catch(() => {});
     const reason = 'writing package.json failed: ' + errorMessage(error);
-    for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason });
+    const recovery = error === changed ? 'retry' : 'check-file';
+    for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason, recovery });
     result.applied = [];
   }
   return result;
@@ -90,9 +108,10 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
  * Renames `from` over `to`. On Windows an editor, indexer or antivirus that has the file open makes
  * the rename fail with EPERM, EBUSY or EACCES for a moment, so it's retried for up to about a second.
  */
-export async function renameOver(from: string, to: string) {
+export async function renameOver(from: string, to: string, check?: () => Promise<void>) {
   const attempts = 6;
   for (let attempt = 1; ; attempt++) {
+    await check?.();
     try {
       return await rename(from, to);
     } catch (error) {

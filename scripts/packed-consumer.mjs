@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,13 @@ try {
   );
   assert.doesNotMatch(installOutput, /warn install-scripts.*esbuild@/i);
   const { packages } = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'));
+  for (const [path, entry] of Object.entries(packages)) {
+    const name = path.split('node_modules/').at(-1);
+    if ([packageName, 'vitest', 'vite', 'rolldown', 'es-module-lexer'].includes(name))
+      console.log(path, entry.version);
+    if (name.startsWith('@rolldown/binding-') && existsSync(join(dir, path)))
+      console.log('Installed binding candidate (loading unverified)', name, entry.version);
+  }
   assert.deepEqual(
     Object.keys(packages).filter((path) => path.endsWith('/esbuild')),
     [],
@@ -213,6 +221,35 @@ test('trial override', async ({run}) => {
   });
   const pkg = JSON.parse(await readFile(join(dir, 'node_modules', packageName, 'package.json'), 'utf8'));
   if (pkg.name !== packageName) throw new Error('Unexpected installed package name.');
+  // Use the consumer's installed Vitest, with no config filtering discovery for us.
+  const suiteDir = await mkdtemp(join(dir, 'mixed-'));
+  const manifest = join(suiteDir, 'package.json');
+  await writeFile(manifest, JSON.stringify({
+    private: true, type: 'module', scripts: { test: 'vitest run' },
+    devDependencies: { vitest: packages['node_modules/vitest'].version },
+  }));
+  // Stop Vitest from inheriting the parent fixture's projects config.
+  await writeFile(join(suiteDir, 'vitest.config.ts'), 'export default {};');
+  const ordinary = 'ordinary.test.ts';
+  const agents = ['agent.circuit.test.ts', 'agent.circuit.test.js'];
+  for (const file of [ordinary, ...agents]) {
+    const from = file === ordinary ? 'vitest' : packageName;
+    await writeFile(join(suiteDir, file), `import { test } from '${from}'; test('${file}', () => {});`);
+  }
+  await writeFile(join(suiteDir, agents[0] + '.snap'), 'not executable');
+  const vitest = join(dir, 'node_modules', 'vitest', 'vitest.mjs');
+  const discovered = run(vitest, ['list', '--filesOnly'], suiteDir);
+  for (const file of [ordinary, ...agents]) assert.ok(discovered.includes(file), discovered);
+  run(cli, ['init', '--yes'], suiteDir);
+  const once = await readFile(manifest);
+  run(cli, ['init', '--yes'], suiteDir);
+  assert.deepEqual(await readFile(manifest), once);
+  run(npm, ['test', '--', '--reporter=json', '--outputFile=unit.json'], suiteDir);
+  const unit = JSON.parse(await readFile(join(suiteDir, 'unit.json'), 'utf8'));
+  assert.deepEqual(unit.testResults.flatMap((r) => r.assertionResults.map((a) => a.title)), [ordinary]);
+  const circuit = JSON.parse(run(cli, ['test', '--reporter', 'json'], suiteDir));
+  assert.deepEqual(circuit.cases.map((c) => c.name).sort(), agents.sort());
+  console.log('Mixed Vitest and Circuit discovery passed.');
   console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');
 } finally {
   await rm(dir, {
