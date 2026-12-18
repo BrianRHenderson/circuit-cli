@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.5.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.5.0) - 2026-12-17
+
+Setup fixes from the 0.4.0 Bull's Eye rebuild: `circuit init` keeps Circuit tests and the project's own Vitest suite apart, in single packages and workspaces, and live runs point out file-level queueing. ([#23](https://github.com/BrianRHenderson/circuit-cli/pull/23))
 
 ### Added
 
