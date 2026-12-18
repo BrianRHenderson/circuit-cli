@@ -1,6 +1,6 @@
 // Reads package.json files and rewrites single script values in place, for `circuit init`.
 import { existsSync } from 'node:fs';
-import { access, constants, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, constants, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** A package.json's contents, without a byte-order mark. */
@@ -48,10 +48,11 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  * returned as skipped edits, never thrown.
  */
 export async function editScripts<E extends ScriptEdit>(dir: string, edits: readonly E[]): Promise<EditResult<E>> {
-  const file = join(dir, 'package.json');
   const result: EditResult<E> = { applied: [], skipped: [] };
-  const tmp = file + '.circuit-' + process.pid + '.tmp';
+  let tmp: string | undefined;
   try {
+    // Write through a symlinked package.json to its target, so the link itself stays.
+    const file = await realpath(join(dir, 'package.json'));
     await access(file, constants.W_OK);
     const raw = await readFile(file, 'utf8');
     const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
@@ -74,13 +75,31 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     if (!result.applied.length) return result;
     // Never write a file that doesn't read back with exactly the intended scripts.
     for (const edit of result.applied) if (scripts()[edit.script] !== edit.after) throw Error('the rewritten file did not read back');
-    await writeFile(tmp, bom + text);
-    await rename(tmp, file);
+    // `wx` never writes through a file or link already at that name; the mode keeps the original's.
+    tmp = file + '.circuit-' + process.pid + '.tmp';
+    await writeFile(tmp, bom + text, { flag: 'wx', mode: (await stat(file)).mode & 0o7777 });
+    await renameOver(tmp, file);
   } catch (error) {
-    await rm(tmp, { force: true }).catch(() => {});
+    if (tmp) await rm(tmp, { force: true }).catch(() => {});
     const reason = 'writing package.json failed: ' + ((error as Error)?.message ?? String(error));
     for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason });
     result.applied = [];
   }
   return result;
+}
+
+/**
+ * Renames `from` over `to`. On Windows an editor, indexer or antivirus that has the file open makes
+ * the rename fail with EPERM, EBUSY or EACCES for a moment, so it's retried for up to about a second.
+ */
+export async function renameOver(from: string, to: string, attempts = 6) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= attempts || !['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '')) throw error;
+      await new Promise((done) => setTimeout(done, 30 * 2 ** attempt));
+    }
+  }
 }

@@ -32,9 +32,15 @@ export function classifyScript(script: string, major: number | undefined): Scrip
   const next = script.trimEnd() + ' ' + excludeFlag;
   if (/&&|\|\||[|;<>`]|\$\(|(^|\s)&(\s|$)/.test(script))
     return { kind: 'print', reason: 'it runs more than one command' };
-  // After `--`, the flag would reach vitest as a file filter and do nothing.
-  if (/(^|\s)--(\s|$)/.test(script)) return { kind: 'print', reason: 'it passes arguments after --' };
   const words = script.trim().split(/\s+/);
+  // After `--`, the flag would reach vitest as a file filter and do nothing. When vitest comes
+  // before the `--`, the printed line puts the flag ahead of it.
+  const dash = words.indexOf('--');
+  if (dash >= 0) {
+    const at = words.indexOf('vitest');
+    const before = at >= 0 && at < dash ? [...words.slice(0, dash), excludeFlag, ...words.slice(dash)].join(' ') : undefined;
+    return { kind: 'print', reason: 'it passes arguments after --', ...(before ? { next: before } : {}) };
+  }
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) return { kind: 'print', reason: 'it sets environment variables first', next };
   const runner = runners.find((r) => r.every((word, i) => words[i] === word));
   if (words[runner?.length ?? 0] !== 'vitest') return { kind: 'print', reason: 'it starts vitest through another tool', next };

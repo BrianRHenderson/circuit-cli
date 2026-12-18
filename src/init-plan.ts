@@ -44,7 +44,7 @@ export async function planInit(cwd: string): Promise<InitPlan> {
   const root = resolve(cwd);
   const existing = findConfigFile(root);
   const existingConfig = existing
-    ? { file: existing, include: /\binclude\s*:/.test(await readFile(existing, 'utf8').catch(() => '')) }
+    ? { file: existing, include: setsInclude(await readFile(existing, 'utf8').catch(() => '')) }
     : undefined;
   const { scope, dirs } = await scopeOf(root);
   const rootVitest = declaredVitest(await readPackageJson(root));
@@ -83,4 +83,12 @@ async function scopeOf(root: string): Promise<{ scope: InitScope; dirs: string[]
   // A pnpm-workspace.yaml that only holds settings declares no other packages.
   if (!packages.length) return { scope: { kind: 'project' }, dirs: [root] };
   return { scope: { kind: 'workspace', packages: packages.length }, dirs: [root, ...packages] };
+}
+
+/**
+ * Whether a config file's text sets `include`. A text check, so init never runs project code;
+ * a commented-out `// include:` line doesn't count.
+ */
+export function setsInclude(config: string) {
+  return /\binclude\s*:/.test(config.replace(/^\s*\/\/.*$/gm, ''));
 }

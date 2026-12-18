@@ -8,7 +8,7 @@ import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { loadProjectConfig } from './config-file.js';
-import { init } from './init.js';
+import { canAsk, init } from './init.js';
 import {
   iterateExecutions,
   loadExecutions,
@@ -174,8 +174,7 @@ async function main() {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
     const yes = flag('--yes');
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
-    // A pseudo-terminal in CI or `docker run -t` must not wait on a question nobody will answer.
-    const interactive = process.stdin.isTTY && process.stdout.isTTY && !process.env.CI;
+    const interactive = canAsk({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY });
     await init(process.cwd(), { yes, ...(interactive ? { ask } : {}) });
     return;
   }

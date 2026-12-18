@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { init, starterConfig, type InitOptions } from '../src/init.js';
-import { editsIn, planInit } from '../src/init-plan.js';
-import { editScripts } from '../src/package-json.js';
+import { canAsk, init, starterConfig, type InitOptions } from '../src/init.js';
+import { editsIn, planInit, setsInclude } from '../src/init-plan.js';
+import { editScripts, renameOver } from '../src/package-json.js';
 import { classifyScript } from '../src/vitest-scripts.js';
 import { findWorkspace, parsePnpmPackages } from '../src/workspace.js';
 import { defineConfig } from '../src/config.js';
@@ -72,6 +72,14 @@ describe('classifyScript', () => {
   ])('only prints for %s', (script, reason) => {
     expect(classifyScript(script, 4)).toMatchObject({ kind: 'print', reason });
   });
+  test('suggests the flag before -- when vitest comes first', () => {
+    expect(classifyScript('vitest run -- src/a.test.ts', 4)).toEqual({
+      kind: 'print',
+      reason: 'it passes arguments after --',
+      next: 'vitest run' + flag + ' -- src/a.test.ts',
+    });
+    expect(classifyScript('dotenv -- vitest', 4)).not.toHaveProperty('next');
+  });
   test('prints the change for an old or unknown Vitest', () => {
     expect(classifyScript('vitest', 1)).toEqual({ kind: 'print', reason: 'Vitest 1 is older than 2', next: 'vitest' + flag });
     expect(classifyScript('vitest', undefined)).toMatchObject({ kind: 'print', reason: 'the Vitest version is unknown' });
@@ -106,6 +114,16 @@ describe('editScripts', () => {
     expect((await editScripts(dir, [edit(dir)])).skipped[0]!.reason).toBe('it appears more than once in the file');
     expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe('{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
   });
+  test.skipIf(process.platform === 'win32')('keeps a symlinked package.json a link, and keeps the file mode', async () => {
+    const dir = await folder();
+    await write(dir, 'shared/package.json', '{"scripts":{"test":"vitest"}}');
+    await chmod(join(dir, 'shared/package.json'), 0o640);
+    await symlink(join(dir, 'shared/package.json'), join(dir, 'package.json'));
+    expect((await editScripts(dir, [edit(dir)])).applied).toHaveLength(1);
+    expect((await lstat(join(dir, 'package.json'))).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(dir, 'shared/package.json'), 'utf8')).toContain(JSON.stringify('vitest' + flag));
+    expect((await stat(join(dir, 'shared/package.json'))).mode & 0o777).toBe(0o640);
+  });
   test('returns a failure instead of throwing, and leaves no temporary file', async () => {
     const dir = await folder();
     await mkdir(join(dir, 'package.json'));
@@ -113,6 +131,40 @@ describe('editScripts', () => {
     expect(result.applied).toEqual([]);
     expect(result.skipped[0]!.reason).toMatch(/^writing package\.json failed: /);
   });
+});
+
+describe('renameOver', () => {
+  test('renames, and fails at once on errors other than a busy file', async () => {
+    const dir = await folder();
+    await write(dir, 'a', 'new');
+    await expect(renameOver(join(dir, 'missing'), join(dir, 'b'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await renameOver(join(dir, 'a'), join(dir, 'b'));
+    expect(await readFile(join(dir, 'b'), 'utf8')).toBe('new');
+  });
+});
+
+describe('canAsk', () => {
+  test.each([
+    [{ stdin: true, stdout: true }, undefined, true],
+    [{ stdin: true, stdout: true }, '', true],
+    [{ stdin: true, stdout: true }, 'false', true],
+    [{ stdin: true, stdout: true }, '0', true],
+    [{ stdin: true, stdout: true }, 'true', false],
+    [{ stdin: true, stdout: true }, '1', false],
+    [{ stdin: true, stdout: false }, undefined, false],
+    [{ stdin: false, stdout: true }, undefined, false],
+  ])('%o with CI=%s asks: %s', (terminal, ci, expected) => {
+    expect(canAsk(terminal, ci)).toBe(expected);
+  });
+});
+
+describe('setsInclude', () => {
+  test.each([
+    ["export default defineConfig({ include: ['x'] })", true],
+    ["export default defineConfig({\n  include : ['x'],\n})", true],
+    ["export default defineConfig({\n  // include: ['x'],\n})", false],
+    ["export default defineConfig({ exclude: ['x'] })", false],
+  ])('%s: %s', (text, expected) => expect(setsInclude(text)).toBe(expected));
 });
 
 describe('findWorkspace', () => {

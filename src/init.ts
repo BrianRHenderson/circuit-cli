@@ -60,6 +60,16 @@ export async function applyScriptEdits(edits: readonly ScriptEditPlan[]): Promis
   return result;
 }
 
+/**
+ * Whether init may ask its question: only on a real terminal, and not in CI, where a
+ * pseudo-terminal (`docker run -t`, some runners) would wait for an answer nobody gives.
+ * `CI=false` or `CI=0` counts as not CI.
+ */
+export function canAsk(terminal: { stdin?: boolean; stdout?: boolean }, ci = process.env.CI) {
+  const inCI = ci !== undefined && ci !== '' && !/^(false|0)$/i.test(ci);
+  return Boolean(terminal.stdin && terminal.stdout) && !inCI;
+}
+
 /** Runs `circuit init` in `cwd`. */
 export async function init(cwd = process.cwd(), options: InitOptions = {}): Promise<void> {
   const log = options.log ?? ((line: string) => console.log(line));
