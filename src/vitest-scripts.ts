@@ -1,8 +1,8 @@
-// Keeps Circuit's test files out of a project's own Vitest run, for `circuit init`.
+// Decides how to keep Circuit's test files out of a project's own Vitest scripts, for `circuit init`.
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { readPackageJson } from './workspace.js';
+import { majorOf, readPackageJson } from './package-json.js';
 
 /** The flag init adds. Double quotes, so the script also works in Windows cmd. */
 export const excludeFlag = '--exclude "**/*.circuit.test.*"';
@@ -23,8 +23,8 @@ export function runsVitest(script: string) {
 
 /**
  * Decides what to do with a script. Only a single plain vitest command is edited; anything that
- * runs other commands, sets variables first or goes through another tool is left to the user.
- * `major` is the project's Vitest major, which must be 2 or later for an edit.
+ * runs other commands, sets variables first, goes through another tool or passes arguments after
+ * `--` is left to the user. `major` is the project's Vitest major, which must be 2 or later.
  */
 export function classifyScript(script: string, major: number | undefined): ScriptAction {
   if (!runsVitest(script)) return { kind: 'none' };
@@ -32,6 +32,8 @@ export function classifyScript(script: string, major: number | undefined): Scrip
   const next = script.trimEnd() + ' ' + excludeFlag;
   if (/&&|\|\||[|;<>`]|\$\(|(^|\s)&(\s|$)/.test(script))
     return { kind: 'print', reason: 'it runs more than one command' };
+  // After `--`, the flag would reach vitest as a file filter and do nothing.
+  if (/(^|\s)--(\s|$)/.test(script)) return { kind: 'print', reason: 'it passes arguments after --' };
   const words = script.trim().split(/\s+/);
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) return { kind: 'print', reason: 'it sets environment variables first', next };
   const runner = runners.find((r) => r.every((word, i) => words[i] === word));
@@ -41,21 +43,24 @@ export function classifyScript(script: string, major: number | undefined): Scrip
   return { kind: 'edit', next };
 }
 
-/** The major of the Vitest installed for `dir`, else of its declared range. */
-export async function vitestMajor(dir: string, declared?: string): Promise<number | undefined> {
+/** Installed Vitest majors already read, by the path of their package.json. */
+export type MajorCache = Map<string, number | undefined>;
+
+/** The major of the Vitest installed for `dir`, else of `declared`. */
+export async function vitestMajor(dir: string, declared?: string, cache: MajorCache = new Map()): Promise<number | undefined> {
   for (let d = dir; ; d = dirname(d)) {
     const file = join(d, 'node_modules', 'vitest', 'package.json');
+    if (cache.has(file)) return cache.get(file) ?? majorOf(declared);
     if (existsSync(file)) {
+      let major: number | undefined;
       try {
-        const major = Number(String(JSON.parse(await readFile(file, 'utf8')).version).split('.')[0]);
-        if (Number.isInteger(major)) return major;
+        major = majorOf(String(JSON.parse(await readFile(file, 'utf8')).version));
       } catch {}
-      break;
+      cache.set(file, major);
+      return major ?? majorOf(declared);
     }
-    if (dirname(d) === d) break;
+    if (dirname(d) === d) return majorOf(declared);
   }
-  const match = declared?.match(/\d+/);
-  return match ? Number(match[0]) : undefined;
 }
 
 /** The Vitest range a package.json declares, if any. */
@@ -75,52 +80,31 @@ export interface ScriptPlan {
   action: Exclude<ScriptAction, { kind: 'none' }>;
 }
 
-/** What init found in one package: its scripts that run vitest, and whether it has Vitest at all. */
+/** What init found in one package: its scripts that run vitest, and the Vitest major it uses. */
 export interface PackageScan {
   dir: string;
-  /** The package declares Vitest or one of its scripts runs it. */
-  usesVitest: boolean;
   major?: number;
   plans: ScriptPlan[];
 }
 
 /**
- * Finds the scripts in `dir`'s package.json that run vitest, and what to do with each. `fallback`
- * is the workspace root's Vitest range, for packages that use the root's Vitest.
+ * Finds the scripts in `dir`'s package.json that run vitest and decides what to do with each.
+ * `fallback` is the workspace root's Vitest range, for packages that use the root's Vitest.
+ * Returns undefined when the package neither declares Vitest nor runs it.
  */
-export async function scanPackage(dir: string, fallback?: string): Promise<PackageScan> {
+export async function scanPackage(dir: string, fallback?: string, cache?: MajorCache): Promise<PackageScan | undefined> {
   const pkg = await readPackageJson(dir);
   const own = declaredVitest(pkg);
-  const declared = own ?? fallback;
   const scripts = Object.entries((pkg?.scripts ?? {}) as Record<string, unknown>).filter(
     (entry): entry is [string, string] => typeof entry[1] === 'string' && runsVitest(entry[1]),
   );
-  if (!own && !scripts.length) return { dir, usesVitest: false, plans: [] };
-  const major = await vitestMajor(dir, declared);
+  if (!own && !scripts.length) return undefined;
+  const major = await vitestMajor(dir, own ?? fallback, cache);
   const plans = scripts.map(([script, before]) => ({
     dir,
     script,
     before,
     action: classifyScript(before, major) as ScriptPlan['action'],
   }));
-  return { dir, usesVitest: true, ...(major === undefined ? {} : { major }), plans };
-}
-
-/**
- * Writes the edits into each package.json, keeping its indent, line endings and final newline.
- * JSON has no comments and `JSON.parse` keeps key order, so only the scripts change.
- */
-export async function applyEdits(plans: readonly ScriptPlan[]) {
-  const byDir = new Map<string, ScriptPlan[]>();
-  for (const plan of plans) if (plan.action.kind === 'edit') byDir.set(plan.dir, [...(byDir.get(plan.dir) ?? []), plan]);
-  for (const [dir, edits] of byDir) {
-    const file = join(dir, 'package.json');
-    const text = await readFile(file, 'utf8');
-    const pkg = JSON.parse(text) as { scripts: Record<string, string> };
-    for (const edit of edits) if (edit.action.kind === 'edit') pkg.scripts[edit.script] = edit.action.next;
-    const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? 2;
-    const eol = text.includes('\r\n') ? '\r\n' : '\n';
-    const body = JSON.stringify(pkg, null, indent).replace(/\n/g, eol);
-    await writeFile(file, body + (/\r?\n$/.test(text) ? eol : ''));
-  }
+  return { dir, ...(major === undefined ? {} : { major }), plans };
 }

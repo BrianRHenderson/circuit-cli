@@ -1,0 +1,86 @@
+// Reads package.json files and rewrites single script values in place, for `circuit init`.
+import { existsSync } from 'node:fs';
+import { access, constants, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+/** A package.json's contents, without a byte-order mark. */
+async function readText(file: string) {
+  return (await readFile(file, 'utf8')).replace(/^\uFEFF/, '');
+}
+
+/** Reads a package.json, or undefined when there is none or it can't be read as a JSON object. */
+export async function readPackageJson(dir: string): Promise<Record<string, unknown> | undefined> {
+  const file = join(dir, 'package.json');
+  if (!existsSync(file)) return undefined;
+  try {
+    const value: unknown = JSON.parse(await readText(file));
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The major of a version or range such as `^3.2.7`, or undefined when it holds no number. */
+export function majorOf(version?: string): number | undefined {
+  const match = version?.match(/\d+/);
+  return match ? Number(match[0]) : undefined;
+}
+
+/** One script to change from `before` to `after`. */
+export interface ScriptEdit {
+  script: string;
+  before: string;
+  after: string;
+}
+
+export interface EditResult<E extends ScriptEdit> {
+  applied: E[];
+  skipped: { edit: E; reason: string }[];
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Changes scripts in `dir`'s package.json by replacing each script's own JSON string, so the rest
+ * of the file keeps its exact text. An edit is skipped when the script no longer equals `before`
+ * or isn't written in the plain form init can find. The file is written to a temporary file and
+ * renamed over the original, so an interrupted write can't leave it half written. Failures are
+ * returned as skipped edits, never thrown.
+ */
+export async function editScripts<E extends ScriptEdit>(dir: string, edits: readonly E[]): Promise<EditResult<E>> {
+  const file = join(dir, 'package.json');
+  const result: EditResult<E> = { applied: [], skipped: [] };
+  const tmp = file + '.circuit-' + process.pid + '.tmp';
+  try {
+    await access(file, constants.W_OK);
+    const raw = await readFile(file, 'utf8');
+    const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+    let text = raw.slice(bom.length);
+    const scripts = () => ((JSON.parse(text) as { scripts?: Record<string, unknown> }).scripts ?? {});
+    for (const edit of edits) {
+      if (scripts()[edit.script] !== edit.before) {
+        result.skipped.push({ edit, reason: 'it changed since init read it' });
+        continue;
+      }
+      const pattern = new RegExp('(' + escapeRegExp(JSON.stringify(edit.script)) + '\\s*:\\s*)' + escapeRegExp(JSON.stringify(edit.before)), 'g');
+      const found = text.match(pattern)?.length ?? 0;
+      if (found !== 1) {
+        result.skipped.push({ edit, reason: found ? 'it appears more than once in the file' : "it's written in a form init can't edit safely" });
+        continue;
+      }
+      text = text.replace(pattern, (_, key: string) => key + JSON.stringify(edit.after));
+      result.applied.push(edit);
+    }
+    if (!result.applied.length) return result;
+    // Never write a file that doesn't read back with exactly the intended scripts.
+    for (const edit of result.applied) if (scripts()[edit.script] !== edit.after) throw Error('the rewritten file did not read back');
+    await writeFile(tmp, bom + text);
+    await rename(tmp, file);
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => {});
+    const reason = 'writing package.json failed: ' + ((error as Error)?.message ?? String(error));
+    for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason });
+    result.applied = [];
+  }
+  return result;
+}

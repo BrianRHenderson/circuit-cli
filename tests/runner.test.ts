@@ -38,7 +38,7 @@ test('builds a run report from runner cases', () => {
 });
 
 test('reports collection errors and empty runs as errors', () => {
-  expect(collectReport({ cases: [], errors: ['boom'] }).errors).toEqual(['boom', expect.stringMatching(/^No tests discovered\. .*\*\.circuit\.test\.\* files\.$/)]);
+  expect(collectReport({ cases: [], errors: ['boom'] }).errors).toEqual(['boom', expect.stringMatching(/^No tests discovered\. .*\*\*\/\*\.circuit\.test\.\{ts,mts,cts,js,mjs,cjs\}\.$/)]);
 });
 
 test('selects rerun cases by stable ID', () => {

@@ -131,12 +131,14 @@ Circuit options:
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
 and --no-file-parallelism. Run circuit test --help --vitest to list them.`;
-/** Asks a yes/no question on the terminal. Enter means yes. */
+/** Asks a yes/no question on the terminal. Enter means yes; closing the input (Ctrl-D) means no. */
 async function ask(question: string) {
   const { createInterface } = await import('node:readline/promises');
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return /^(y|yes)?$/i.test((await rl.question(question)).trim());
+    const closed = new Promise<boolean>((done) => rl.once('close', () => done(false)));
+    const answered = rl.question(question).then((answer) => /^(y|yes)?$/i.test(answer.trim()));
+    return await Promise.race([answered, closed]);
   } finally {
     rl.close();
   }
@@ -172,7 +174,9 @@ async function main() {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
     const yes = flag('--yes');
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
-    await init(process.cwd(), { yes, log: (line) => console.log(line), ...(process.stdin.isTTY ? { ask } : {}) });
+    // A pseudo-terminal in CI or `docker run -t` must not wait on a question nobody will answer.
+    const interactive = process.stdin.isTTY && process.stdout.isTTY && !process.env.CI;
+    await init(process.cwd(), { yes, ...(interactive ? { ask } : {}) });
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {

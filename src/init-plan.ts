@@ -1,0 +1,86 @@
+// Works out what `circuit init` would do in a folder, without changing anything.
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { glob } from 'tinyglobby';
+import { findConfigFile } from './config-file.js';
+import { manifest } from './package.js';
+import { readPackageJson } from './package-json.js';
+import { declaredVitest, scanPackage, type MajorCache, type PackageScan, type ScriptPlan } from './vitest-scripts.js';
+import { findWorkspace } from './workspace.js';
+
+/** Which packages init covers. */
+export type InitScope =
+  | { kind: 'project' }
+  | { kind: 'workspace'; packages: number }
+  | { kind: 'member'; root: string }
+  | { kind: 'unreadable' };
+
+export interface InitPlan {
+  root: string;
+  /** The config already there, and whether it sets `include`. Undefined when init creates one. */
+  existingConfig?: { file: string; include: boolean };
+  scope: InitScope;
+  /** The packages that use Vitest, with what to do with each script that runs it. */
+  scans: PackageScan[];
+  /** `vitest.config.*` files inside workspace packages, which a run from the root won't use. */
+  packageConfigs: string[];
+  /** At a workspace root: circuit-cli isn't installed there, so `circuit` can't run from it. */
+  missingRootInstall: boolean;
+}
+
+/** An edit init can make: a script plan of the edit kind, with the value it writes. */
+export type ScriptEditPlan = ScriptPlan & { action: { kind: 'edit'; next: string }; after: string };
+
+/** The scripts init would change. */
+export function editsIn(plan: InitPlan): ScriptEditPlan[] {
+  return plan.scans
+    .flatMap((scan) => scan.plans)
+    .flatMap((p) => (p.action.kind === 'edit' ? [{ ...p, action: p.action, after: p.action.next }] : []));
+}
+
+/** Reads the folder and its workspace, and decides what init would do. Writes nothing. */
+export async function planInit(cwd: string): Promise<InitPlan> {
+  const root = resolve(cwd);
+  const existing = findConfigFile(root);
+  const existingConfig = existing
+    ? { file: existing, include: /\binclude\s*:/.test(await readFile(existing, 'utf8').catch(() => '')) }
+    : undefined;
+  const { scope, dirs } = await scopeOf(root);
+  const rootVitest = declaredVitest(await readPackageJson(root));
+  const cache: MajorCache = new Map();
+  const scans: PackageScan[] = [];
+  // One package at a time: a large monorepo shouldn't open hundreds of files at once.
+  for (const dir of dirs) {
+    const scan = await scanPackage(dir, rootVitest, cache);
+    if (scan) scans.push(scan);
+  }
+  const workspace = scope.kind === 'workspace';
+  const packageConfigs = workspace
+    ? (
+        await Promise.all(
+          dirs.slice(1).map((dir) => glob('vitest.config.{ts,mts,cts,js,mjs,cjs}', { cwd: dir, absolute: true })),
+        )
+      ).flat()
+    : [];
+  return {
+    root,
+    ...(existingConfig ? { existingConfig } : {}),
+    scope,
+    scans,
+    packageConfigs,
+    missingRootInstall: workspace && !existsSync(join(root, 'node_modules', manifest.name)),
+  };
+}
+
+/** Which package folders init checks: every package at a workspace root, else only `root`. */
+async function scopeOf(root: string): Promise<{ scope: InitScope; dirs: string[] }> {
+  const workspace = await findWorkspace(root);
+  if (!workspace) return { scope: { kind: 'project' }, dirs: [root] };
+  if (workspace.root !== root) return { scope: { kind: 'member', root: workspace.root }, dirs: [root] };
+  if (!workspace.packages) return { scope: { kind: 'unreadable' }, dirs: [root] };
+  const packages = workspace.packages.filter((dir) => dir !== root);
+  // A pnpm-workspace.yaml that only holds settings declares no other packages.
+  if (!packages.length) return { scope: { kind: 'project' }, dirs: [root] };
+  return { scope: { kind: 'workspace', packages: packages.length }, dirs: [root, ...packages] };
+}

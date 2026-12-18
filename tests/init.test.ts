@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { init, starterConfig } from '../src/init.js';
-import { applyEdits, classifyScript } from '../src/vitest-scripts.js';
+import { init, starterConfig, type InitOptions } from '../src/init.js';
+import { editsIn, planInit } from '../src/init-plan.js';
+import { editScripts } from '../src/package-json.js';
+import { classifyScript } from '../src/vitest-scripts.js';
 import { findWorkspace, parsePnpmPackages } from '../src/workspace.js';
 import { defineConfig } from '../src/config.js';
 
@@ -21,6 +24,13 @@ async function write(dir: string, file: string, content: unknown) {
   await writeFile(join(dir, file), typeof content === 'string' ? content : JSON.stringify(content, null, 2) + '\n');
 }
 const flag = ' --exclude "**/*.circuit.test.*"';
+/** Runs init and returns the lines it printed. */
+async function initLines(dir: string, options: InitOptions = {}) {
+  const lines: string[] = [];
+  await init(dir, { ...options, log: (line) => lines.push(line) });
+  return lines;
+}
+const edit = (dir: string, before = 'vitest') => ({ dir, script: 'test', before, after: before + flag });
 
 describe('starter config', () => {
   test('includes Circuit test files and hints at fileConcurrency', () => {
@@ -56,7 +66,9 @@ describe('classifyScript', () => {
     ['vitest run > out.txt', 'it runs more than one command'],
     ['CI=1 vitest run', 'it sets environment variables first'],
     ['cross-env CI=1 vitest', 'it starts vitest through another tool'],
-    ['dotenv -- vitest', 'it starts vitest through another tool'],
+    ['dotenv -e .env vitest', 'it starts vitest through another tool'],
+    ['dotenv -- vitest', 'it passes arguments after --'],
+    ['vitest run -- src/a.test.ts', 'it passes arguments after --'],
   ])('only prints for %s', (script, reason) => {
     expect(classifyScript(script, 4)).toMatchObject({ kind: 'print', reason });
   });
@@ -69,19 +81,37 @@ describe('classifyScript', () => {
   });
 });
 
-describe('applyEdits', () => {
+describe('editScripts', () => {
   test.each([
     ['two spaces', '{\n  "name": "a",\n  "scripts": {\n    "test": "vitest"\n  }\n}\n'],
     ['four spaces', '{\n    "name": "a",\n    "scripts": {\n        "test": "vitest"\n    }\n}\n'],
     ['tabs', '{\n\t"name": "a",\n\t"scripts": {\n\t\t"test": "vitest"\n\t}\n}\n'],
     ['CRLF', '{\r\n  "name": "a",\r\n  "scripts": {\r\n    "test": "vitest"\r\n  }\r\n}\r\n'],
     ['no final newline', '{\n  "name": "a",\n  "scripts": {\n    "test": "vitest"\n  }\n}'],
-  ])('keeps %s', async (_, text) => {
+    ['inline arrays', '{\n  "files": ["dist", "README.md"],\n  "scripts": { "test": "vitest", "build": "tsc" }\n}\n'],
+    ['a byte-order mark', '\uFEFF{\n  "scripts": {\n    "test": "vitest"\n  }\n}\n'],
+  ])('changes only the script with %s', async (_, text) => {
     const dir = await folder();
     await write(dir, 'package.json', text);
-    await applyEdits([{ dir, script: 'test', before: 'vitest', action: { kind: 'edit', next: 'vitest' + flag } }]);
-    const expected = text.replace('"vitest"', JSON.stringify('vitest' + flag));
-    expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe(expected);
+    expect((await editScripts(dir, [edit(dir)])).applied).toHaveLength(1);
+    expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe(text.replace('"vitest"', JSON.stringify('vitest' + flag)));
+  });
+  test('skips a script that changed since it was read, and one written twice', async () => {
+    const dir = await folder();
+    const text = '{"scripts":{"test":"vitest --watch"},"other":{"test":"vitest"}}';
+    await write(dir, 'package.json', text);
+    const changed = await editScripts(dir, [edit(dir)]);
+    expect(changed).toEqual({ applied: [], skipped: [{ edit: edit(dir), reason: 'it changed since init read it' }] });
+    await write(dir, 'package.json', '{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
+    expect((await editScripts(dir, [edit(dir)])).skipped[0]!.reason).toBe('it appears more than once in the file');
+    expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe('{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
+  });
+  test('returns a failure instead of throwing, and leaves no temporary file', async () => {
+    const dir = await folder();
+    await mkdir(join(dir, 'package.json'));
+    const result = await editScripts(dir, [edit(dir)]);
+    expect(result.applied).toEqual([]);
+    expect(result.skipped[0]!.reason).toMatch(/^writing package\.json failed: /);
   });
 });
 
@@ -92,7 +122,7 @@ describe('findWorkspace', () => {
       'packages/*',
       '!packages/old',
     ]);
-    expect(parsePnpmPackages('packages: [a, b]\n')).toBeUndefined();
+    expect(parsePnpmPackages('packages: [a, b]\n')).toEqual(['a', 'b']);
     const dir = await folder();
     await write(dir, 'pnpm-workspace.yaml', "packages:\n  - 'packages/*'\n  - '!packages/old'\n");
     for (const name of ['a', 'b', 'old']) await write(dir, 'packages/' + name + '/package.json', { name });
@@ -110,6 +140,18 @@ describe('findWorkspace', () => {
     await write(dir, 'other/app/package.json', { name: 'app' });
     expect(await findWorkspace(join(dir, 'other/app'))).toBeUndefined();
   });
+  test('reads a one-line flow list, and a settings-only file as no packages', () => {
+    expect(parsePnpmPackages("packages: ['apps/*', libs/*]\n")).toEqual(['apps/*', 'libs/*']);
+    expect(parsePnpmPackages('catalog:\n  vitest: ^4\n')).toEqual([]);
+    expect(parsePnpmPackages('packages: *anchor\n')).toBeUndefined();
+  });
+  test('an unreadable declaration above a standalone project does not claim it', async () => {
+    const dir = await folder();
+    await write(dir, 'pnpm-workspace.yaml', 'packages: {a: b}\n');
+    await write(dir, 'apps/web/package.json', { name: 'web' });
+    expect(await findWorkspace(join(dir, 'apps/web'))).toBeUndefined();
+    expect(await findWorkspace(dir)).toEqual({ root: dir });
+  });
   test('returns no package list for a declaration it cannot read', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { workspaces: 'packages/*' });
@@ -123,7 +165,7 @@ describe('init', () => {
     await write(dir, 'package.json', { scripts: { test: 'vitest run' }, devDependencies: { vitest: '^4.0.0' } });
     const before = await readFile(join(dir, 'package.json'), 'utf8');
     const questions: string[] = [];
-    const lines = await init(dir, { ask: async (q) => (questions.push(q), false) });
+    const lines = await initLines(dir, { ask: async (q) => (questions.push(q), false) });
     expect(questions).toEqual(['Add --exclude to 1 script? [Y/n] ']);
     expect(lines).toContain('    after:  vitest run' + flag);
     expect(lines.at(-1)).toBe('Left package.json unchanged.');
@@ -132,12 +174,12 @@ describe('init', () => {
   test('says when Vitest is installed but no script runs it', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { scripts: { test: 'node test.js' }, devDependencies: { vitest: '^4.0.0' } });
-    expect(await init(dir)).toContain('package.json has Vitest but no script runs it. Run vitest with' + flag + '.');
+    expect(await initLines(dir)).toContain('package.json has Vitest but no script runs it. Run vitest with' + flag + '.');
   });
   test('leaves a project without Vitest alone', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { scripts: { test: 'jest' } });
-    expect(await init(dir)).toEqual(['Created circuit.config.ts', 'Tip: add .circuit/ to .gitignore. Circuit saves evidence there.']);
+    expect(await initLines(dir)).toEqual(['Created circuit.config.ts', 'Tip: add .circuit/ to .gitignore. Circuit saves evidence there.']);
   });
   test('at a workspace root, checks every package with one question', async () => {
     const dir = await folder();
@@ -147,7 +189,7 @@ describe('init', () => {
     await write(dir, 'packages/b/vitest.config.ts', 'export default {};\n');
     await write(dir, 'packages/c/package.json', { scripts: { build: 'tsc' } });
     const questions: string[] = [];
-    const lines = await init(dir, { ask: async (q) => (questions.push(q), true) });
+    const lines = await initLines(dir, { ask: async (q) => (questions.push(q), true) });
     expect(lines).toContain('Workspace with 3 packages: Circuit runs from here and finds *.circuit.test.* files in every package.');
     expect(questions).toEqual(['Add --exclude to 2 scripts? [Y/n] ']);
     expect(lines).toContain(
@@ -166,11 +208,56 @@ describe('init', () => {
     await write(dir, 'package.json', { workspaces: ['packages/*'] });
     await write(dir, 'packages/a/package.json', { scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } });
     await write(dir, 'packages/b/package.json', { scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } });
-    const lines = await init(join(dir, 'packages/a'), { yes: true });
+    const lines = await initLines(join(dir, 'packages/a'), { yes: true });
     expect(lines).toContain(
       'This package is in the workspace at ../... Circuit is set up for this package only. Run circuit init at the workspace root to cover every package.',
     );
     expect(lines).toContain('Updated 1 script.');
     expect(JSON.parse(await readFile(join(dir, 'packages/b/package.json'), 'utf8')).scripts.test).toBe('vitest');
+  });
+  test('an existing config of another extension is kept, with a hint when it sets no include', async () => {
+    const dir = await folder();
+    await write(dir, 'circuit.config.mjs', 'export default { trials: 3 };\n');
+    expect(await initLines(dir)).toEqual([
+      'circuit.config.mjs already exists, so it was left as it is.',
+      "It sets no include, so circuit test runs every test file. Add include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}'].",
+      'Tip: add .circuit/ to .gitignore. Circuit saves evidence there.',
+    ]);
+    expect(existsSync(join(dir, 'circuit.config.ts'))).toBe(false);
+  });
+  test('a script changed while init waits is reported, not overwritten', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } });
+    const lines = await initLines(dir, {
+      ask: async () => {
+        await write(dir, 'package.json', { scripts: { test: 'vitest --watch' }, devDependencies: { vitest: '^4.0.0' } });
+        return true;
+      },
+    });
+    expect(lines).toContain('package.json scripts.test was not changed, because it changed since init read it. Change it to: vitest' + flag);
+    expect(JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).scripts.test).toBe('vitest --watch');
+  });
+  test('a failure in one workspace package leaves the others updated', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { workspaces: ['packages/*'], devDependencies: { vitest: '^4.0.0' } });
+    await write(dir, 'packages/a/package.json', { scripts: { test: 'vitest' } });
+    await write(dir, 'packages/b/package.json', { scripts: { test: 'vitest' } });
+    const lines = await initLines(dir, {
+      ask: async () => {
+        await rm(join(dir, 'packages/b/package.json'));
+        await mkdir(join(dir, 'packages/b/package.json'));
+        return true;
+      },
+    });
+    expect(lines).toContain('Updated 1 script.');
+    expect(lines.some((line) => line.startsWith('packages/b/package.json scripts.test was not changed, because'))).toBe(true);
+    expect(JSON.parse(await readFile(join(dir, 'packages/a/package.json'), 'utf8')).scripts.test).toBe('vitest' + flag);
+  });
+  test('planInit writes nothing', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } });
+    const plan = await planInit(dir);
+    expect(editsIn(plan).map((e) => e.after)).toEqual(['vitest' + flag]);
+    expect(existsSync(join(dir, 'circuit.config.ts'))).toBe(false);
   });
 });

@@ -99,9 +99,9 @@ Shows each unreviewed case in the judge's case file and takes `a` (accept), `f` 
 
 ### `circuit init [--yes]`
 
-Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. It never overwrites an existing file. If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
+Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, it leaves it as it is and says if it sets no `include`. If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
 
-When the project uses Vitest, `init` keeps Circuit's files out of the project's own Vitest run. For each package.json script that is a single plain vitest command, it shows the script before and after and asks before adding `--exclude "**/*.circuit.test.*"`. `--yes` applies the change without asking. Without a terminal, as in CI, it only prints the change. Scripts that run more than one command, set environment variables first or start vitest through another tool are never edited: `init` prints the line to use instead.
+When the project uses Vitest, `init` keeps Circuit's files out of the project's own Vitest run. For each package.json script that is a single plain vitest command, it shows the script before and after and asks before adding `--exclude "**/*.circuit.test.*"`. `--yes` applies the change without asking. Without an interactive terminal, or when `CI` is set, it only prints the change. Only the script's own value changes, and the rest of package.json keeps its exact text. Scripts that run more than one command, set environment variables first, start vitest through another tool or pass arguments after `--` are never edited: `init` prints the line to use instead.
 
 At a workspace root (npm, Yarn or Bun `workspaces`, or `pnpm-workspace.yaml`), `init` checks every package and asks once for all of them. Inside a workspace package, it covers that package only. See [Next to an existing Vitest suite](/guide/quickstart#next-to-an-existing-vitest-suite).
 
