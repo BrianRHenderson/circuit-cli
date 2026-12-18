@@ -5,14 +5,11 @@ import type { InitPlan, ScriptEditPlan } from './plan.js';
 import { manifest } from '../../package.js';
 import { majorOf, type EditResult } from './package-json.js';
 import { excludeFlag } from './vitest-scripts.js';
+import { plural } from '../../report-terminal.js';
 
 /** A path relative to `from`, with forward slashes. */
 export function display(path: string, from: string) {
   return (relative(from, path) || '.').split(sep).join('/');
-}
-
-function plural(n: number, word: string) {
-  return n + ' ' + word + (n === 1 ? '' : 's');
 }
 
 const packageFile = (plan: InitPlan, dir: string) => display(dir + sep + 'package.json', plan.root);
@@ -94,7 +91,7 @@ export function resultLines(plan: InitPlan, result: EditResult<ScriptEditPlan> |
   const lines = result.applied.length ? ['Updated ' + plural(result.applied.length, 'script') + '.'] : [];
   for (const { edit, reason } of result.skipped)
     lines.push(
-      packageFile(plan, edit.dir) + ' scripts.' + edit.script + ' was not changed, because ' + reason + '. Change it to: ' + edit.action.next,
+      packageFile(plan, edit.dir) + ' scripts.' + edit.script + ' was not changed, because ' + reason + '. Change it to: ' + edit.after,
     );
   return lines;
 }

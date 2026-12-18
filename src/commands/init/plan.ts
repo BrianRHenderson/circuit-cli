@@ -2,7 +2,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { glob } from 'tinyglobby';
 import { findConfigFile } from '../../config-file.js';
 import { manifest } from '../../package.js';
 import { readPackageJson } from './package-json.js';
@@ -39,6 +38,8 @@ export function editsIn(plan: InitPlan): ScriptEditPlan[] {
     .flatMap((p) => (p.action.kind === 'edit' ? [{ ...p, action: p.action, after: p.action.next }] : []));
 }
 
+const vitestConfigNames = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs'].map((ext) => 'vitest.config.' + ext);
+
 /** Reads the folder and its workspace, and decides what init would do. Writes nothing. */
 export async function planInit(cwd: string): Promise<InitPlan> {
   const root = resolve(cwd);
@@ -57,11 +58,7 @@ export async function planInit(cwd: string): Promise<InitPlan> {
   }
   const workspace = scope.kind === 'workspace';
   const packageConfigs = workspace
-    ? (
-        await Promise.all(
-          dirs.slice(1).map((dir) => glob('vitest.config.{ts,mts,cts,js,mjs,cjs}', { cwd: dir, absolute: true })),
-        )
-      ).flat()
+    ? dirs.slice(1).flatMap((dir) => vitestConfigNames.map((name) => join(dir, name)).filter((file) => existsSync(file)))
     : [];
   return {
     root,

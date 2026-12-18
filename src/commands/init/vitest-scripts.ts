@@ -11,8 +11,7 @@ export const excludeFlag = '--exclude "**/*.circuit.test.*"';
 export type ScriptAction =
   | { kind: 'edit'; next: string }
   | { kind: 'present' }
-  | { kind: 'print'; reason: string; next?: string }
-  | { kind: 'none' };
+  | { kind: 'print'; reason: string; next?: string };
 
 const runners = [['npx'], ['bunx'], ['yarn'], ['pnpm', 'exec'], ['pnpm'], ['bun', 'x']];
 
@@ -24,10 +23,9 @@ export function runsVitest(script: string) {
 /**
  * Decides what to do with a script. Only a single plain vitest command is edited; anything that
  * runs other commands, sets variables first, goes through another tool or passes arguments after
- * `--` is left to the user. `major` is the project's Vitest major, which must be 2 or later.
+ * `--` is left to the user. `script` must run vitest (see runsVitest). `major` is the project's Vitest major, which must be 2 or later.
  */
 export function classifyScript(script: string, major: number | undefined): ScriptAction {
-  if (!runsVitest(script)) return { kind: 'none' };
   if (/--exclude(=|\s+)["']?[^\s"']*circuit\.test/.test(script)) return { kind: 'present' };
   const next = script.trimEnd() + ' ' + excludeFlag;
   if (/&&|\|\||[|;<>`]|\$\(|(^|\s)&(\s|$)/.test(script))
@@ -83,7 +81,7 @@ export interface ScriptPlan {
   dir: string;
   script: string;
   before: string;
-  action: Exclude<ScriptAction, { kind: 'none' }>;
+  action: ScriptAction;
 }
 
 /** What init found in one package: its scripts that run vitest, and the Vitest major it uses. */
@@ -110,7 +108,7 @@ export async function scanPackage(dir: string, fallback?: string, cache?: MajorC
     dir,
     script,
     before,
-    action: classifyScript(before, major) as ScriptPlan['action'],
+    action: classifyScript(before, major),
   }));
   return { dir, ...(major === undefined ? {} : { major }), plans };
 }

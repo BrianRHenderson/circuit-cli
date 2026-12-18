@@ -2,18 +2,14 @@
 import { existsSync } from 'node:fs';
 import { access, constants, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-
-/** A package.json's contents, without a byte-order mark. */
-async function readText(file: string) {
-  return (await readFile(file, 'utf8')).replace(/^\uFEFF/, '');
-}
+import { errorMessage } from '../../records.js';
 
 /** Reads a package.json, or undefined when there is none or it can't be read as a JSON object. */
 export async function readPackageJson(dir: string): Promise<Record<string, unknown> | undefined> {
   const file = join(dir, 'package.json');
   if (!existsSync(file)) return undefined;
   try {
-    const value: unknown = JSON.parse(await readText(file));
+    const value: unknown = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
@@ -57,9 +53,10 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     const raw = await readFile(file, 'utf8');
     const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
     let text = raw.slice(bom.length);
-    const scripts = () => ((JSON.parse(text) as { scripts?: Record<string, unknown> }).scripts ?? {});
+    const scriptsIn = (json: string) => (JSON.parse(json) as { scripts?: Record<string, unknown> }).scripts ?? {};
+    const current = scriptsIn(text);
     for (const edit of edits) {
-      if (scripts()[edit.script] !== edit.before) {
+      if (current[edit.script] !== edit.before) {
         result.skipped.push({ edit, reason: 'it changed since init read it' });
         continue;
       }
@@ -74,14 +71,15 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     }
     if (!result.applied.length) return result;
     // Never write a file that doesn't read back with exactly the intended scripts.
-    for (const edit of result.applied) if (scripts()[edit.script] !== edit.after) throw Error('the rewritten file did not read back');
+    const written = scriptsIn(text);
+    for (const edit of result.applied) if (written[edit.script] !== edit.after) throw Error('the rewritten file did not read back');
     // `wx` never writes through a file or link already at that name; the mode keeps the original's.
     tmp = file + '.circuit-' + process.pid + '.tmp';
     await writeFile(tmp, bom + text, { flag: 'wx', mode: (await stat(file)).mode & 0o7777 });
     await renameOver(tmp, file);
   } catch (error) {
     if (tmp) await rm(tmp, { force: true }).catch(() => {});
-    const reason = 'writing package.json failed: ' + ((error as Error)?.message ?? String(error));
+    const reason = 'writing package.json failed: ' + errorMessage(error);
     for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason });
     result.applied = [];
   }
@@ -92,7 +90,8 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
  * Renames `from` over `to`. On Windows an editor, indexer or antivirus that has the file open makes
  * the rename fail with EPERM, EBUSY or EACCES for a moment, so it's retried for up to about a second.
  */
-export async function renameOver(from: string, to: string, attempts = 6) {
+export async function renameOver(from: string, to: string) {
+  const attempts = 6;
   for (let attempt = 1; ; attempt++) {
     try {
       return await rename(from, to);

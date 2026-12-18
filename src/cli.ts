@@ -8,7 +8,6 @@ import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { loadProjectConfig } from './config-file.js';
-import { canAsk, init } from './commands/init/init.js';
 import {
   iterateExecutions,
   loadExecutions,
@@ -132,18 +131,6 @@ Circuit options:
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
 and --no-file-parallelism. Run circuit test --help --vitest to list them.`;
-/** Asks a yes/no question on the terminal. Enter means yes; closing the input (Ctrl-D) means no. */
-async function ask(question: string) {
-  const { createInterface } = await import('node:readline/promises');
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const closed = new Promise<boolean>((done) => rl.once('close', () => done(false)));
-    const answered = rl.question(question).then((answer) => /^(y|yes)?$/i.test(answer.trim()));
-    return await Promise.race([answered, closed]);
-  } finally {
-    rl.close();
-  }
-}
 /** Loads a dotenv file into process.env before config and test files are evaluated. */
 function loadEnvFile() {
   const file = take('--env-file');
@@ -175,8 +162,9 @@ async function main() {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
     const yes = flag('--yes');
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
+    const { askOnTerminal, canAsk, init } = await import('./commands/init/init.js');
     const interactive = canAsk({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY }, process.env.CI);
-    await init(process.cwd(), { yes, ...(interactive ? { ask } : {}) });
+    await init(process.cwd(), { yes, ...(interactive ? { ask: askOnTerminal } : {}) });
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
@@ -453,8 +441,10 @@ async function main() {
     await writeFile(target, content);
   };
   let startedAt = performance.now();
-  // Any explicit file limit means the user has chosen, so the note only shows when nothing is set.
-  let overlapNoteShown = config.fileConcurrency !== undefined || limitsFileParallelism(args);
+  // Any explicit file limit means the user has chosen, so the note only shows when nothing is set,
+  // and only the terminal report prints it.
+  let overlapNoteShown =
+    !config.reporters.includes('terminal') || config.fileConcurrency !== undefined || limitsFileParallelism(args);
   const listener: RunListener = {
     onRunStart() {
       startedAt = performance.now();

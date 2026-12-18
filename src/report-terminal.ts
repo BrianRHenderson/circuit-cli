@@ -36,7 +36,7 @@ export function displayLocation(location: string, cwd = process.cwd(), path = { 
 function percent(value: number) {
   return (100 * value).toFixed(1) + '%';
 }
-function plural(count: number, word: string) {
+export function plural(count: number, word: string) {
   return count + ' ' + word + (count === 1 ? '' : 's');
 }
 function appealLine(a: ReturnType<typeof summarizeAppeals>) {

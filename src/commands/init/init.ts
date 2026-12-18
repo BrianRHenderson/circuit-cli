@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { circuitInclude, resolveConfig } from '../../config.js';
 import { editsIn, planInit, type ScriptEditPlan } from './plan.js';
 import { configLines, ignoreLines, question, resultLines, scopeLines, scriptLines, workspaceLines } from './render.js';
@@ -68,6 +69,18 @@ export async function applyScriptEdits(edits: readonly ScriptEditPlan[]): Promis
 export function canAsk(terminal: { stdin?: boolean; stdout?: boolean }, ci: string | undefined) {
   const inCI = ci !== undefined && ci !== '' && !/^(false|0)$/i.test(ci);
   return Boolean(terminal.stdin && terminal.stdout) && !inCI;
+}
+
+/** Asks a yes/no question on the terminal. Enter means yes; closing the input (Ctrl-D) means no. */
+export async function askOnTerminal(question: string) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const closed = new Promise<boolean>((done) => rl.once('close', () => done(false)));
+    const answered = rl.question(question).then((answer) => /^(y|yes)?$/i.test(answer.trim()));
+    return await Promise.race([answered, closed]);
+  } finally {
+    rl.close();
+  }
 }
 
 /** Runs `circuit init` in `cwd`. */

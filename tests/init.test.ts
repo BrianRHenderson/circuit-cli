@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { canAsk, init, starterConfig, type InitOptions } from '../src/commands/init/init.js';
 import { editsIn, planInit, setsInclude } from '../src/commands/init/plan.js';
 import { editScripts, renameOver } from '../src/commands/init/package-json.js';
-import { classifyScript } from '../src/commands/init/vitest-scripts.js';
+import { classifyScript, runsVitest } from '../src/commands/init/vitest-scripts.js';
 import { findWorkspace, parsePnpmPackages } from '../src/commands/init/workspace.js';
 import { defineConfig } from '../src/config.js';
 
@@ -85,7 +85,7 @@ describe('classifyScript', () => {
     expect(classifyScript('vitest', undefined)).toMatchObject({ kind: 'print', reason: 'the Vitest version is unknown' });
   });
   test.each(['npm run test:unit', 'turbo run test', 'jest', 'node scripts/vitest-report.js'])('ignores %s', (script) => {
-    expect(classifyScript(script, 4)).toEqual({ kind: 'none' });
+    expect(runsVitest(script)).toBe(false);
   });
 });
 
