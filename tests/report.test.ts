@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import {
+  collectReport,
   applyBaselineChecks,
   baselineData,
   junit,
@@ -33,6 +34,30 @@ test.each([
 ] as const)('classifies test state %s and errors %j', (state, names, fallback, expected) => {
   expect(classifyTestOutcome(state, [...names], fallback)).toBe(expected);
 });
+test('configured secrets stay redacted through reporting and baseline comparison', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'redacted-baseline-'));
+  try {
+    const name = 'public-marker private-value';
+    const report = collectReport({
+      errors: [],
+      cases: [{
+        id: 'case', project: '', file: 'example.test.ts', suites: [], name, fullName: name,
+        mode: 'run', state: 'failed', errors: [{ name: 'AssertionError', message: name }],
+      }],
+    }, { secrets: ['private-value'] });
+    const path = await saveBaseline(dir, 'reference', report);
+    const comparison = await compareBaseline(dir, 'reference', report);
+    expect(comparison[0]?.state).toBe('matched');
+    applyBaselineChecks(report, comparison);
+    for (const output of [terminal(report), JSON.stringify(report), junit(report), await readFile(path, 'utf8')]) {
+      expect(output).toContain('public-marker');
+      expect(output).not.toContain('private-value');
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('matches immutable cases by ID and distinguishes missing and changed fixtures', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baselines-'));
   try {

@@ -77,6 +77,8 @@ Each compares a value from `record.metrics`. If the metric is `null` (unknown), 
 
 ### `toMatchSchema(schema)`
 
+Circuit compiles JSON schemas with Ajv. Use a trusted schema from your project to validate model output.
+
 The value matches `schema`. Use it on `record.output` or any other value.
 
 | Schema form | Example |

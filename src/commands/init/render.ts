@@ -91,7 +91,7 @@ export function resultLines(plan: InitPlan, result: EditResult<ScriptEditPlan> |
   const lines = result.applied.length ? ['Updated ' + plural(result.applied.length, 'script') + '.'] : [];
   for (const { edit, reason } of result.skipped)
     lines.push(
-      packageFile(plan, edit.dir) + ' scripts.' + edit.script + ' was not changed, because ' + reason + '. Change it to: ' + edit.after,
+      packageFile(plan, edit.dir) + ' scripts.' + edit.script + ' was not changed, because ' + reason + '. Run circuit init again.',
     );
   return lines;
 }

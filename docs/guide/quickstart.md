@@ -6,6 +6,8 @@ description: Install Circuit, write a first agent test and run it.
 
 This page takes you from an empty project to a passing agent test. It takes about two minutes.
 
+Before running someone else's project or loading API keys, review [execution and credentials](/guide/budgets#execution-and-credentials).
+
 ## 1. Install
 
 ::: code-group
@@ -140,7 +142,7 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 }
 ```
 
-`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Without an interactive terminal, or in CI, it only prints the change. Any other script, such as one that also runs a linter, is left as it is, and `init` prints the line to use. At a workspace root, it checks every package's scripts and asks once.
+`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Without `--yes`, noninteractive sessions and CI only print suggested script changes. Narrower exclusions stay in place. If a script combines commands, uses shell comments or has ambiguous quoting, `init` leaves it for manual editing. At a workspace root, it checks every package's scripts and asks once.
 
 ## Next steps
 

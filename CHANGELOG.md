@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `circuit init` leaves ambiguous shell commands for manual editing and keeps narrower Vitest exclusions when offering the full Circuit pattern.
+- Manifest updates check for concurrent changes before each replacement attempt and clean up only temporary files created by the current operation.
+- Live overlap notes distinguish current measurements from an existing reference baseline and identify successful saves.
+- Documented inherited credentials, custom endpoint key selection and trusted validation schemas.
+
 ## [0.5.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.5.0) - 2026-12-17
 
 Setup fixes from the 0.4.0 Bull's Eye rebuild: `circuit init` keeps Circuit tests and the project's own Vitest suite apart, in single packages and workspaces, and live runs point out file-level queueing. ([#23](https://github.com/BrianRHenderson/circuit-cli/pull/23))

@@ -6,6 +6,8 @@ description: Drive tests from JSON or JSONL cases with stable identities.
 
 Load test cases from data files and run one test per case. Each case keeps a stable identity across edits, which [baselines](/guide/ci) rely on.
 
+When validating external rows, use a JSON schema you control. Circuit compiles the schema with Ajv. Keep it in trusted project code and treat incoming rows as data.
+
 ```jsonl [tests/refunds.jsonl]
 {"id": "ORD-1", "allowed": true}
 {"id": "ORD-3", "allowed": false}

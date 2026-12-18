@@ -153,8 +153,14 @@ test('terminates a hung agent', { timeout: 2_000 }, async ({ run }) => {
 - The second argument names the export to call. It defaults to `default`.
 - The child can't report tool or model calls, so tool and model coverage are `unavailable`.
 
+### Execution and credentials
+
+Run trusted projects only. Circuit loads project configuration, test files and any replay check you select with your account's permissions. `processAgent` starts a fixed Node worker that imports the selected module. The child inherits the environment, including keys loaded with `--env-file`. Keep secrets out of CI jobs that run untrusted contributions.
+
+Live calls can send prompts and inputs to the configured endpoint. Judges and generators can also send evidence and seed examples. Inspect saved artifacts and reports before sharing them. Configure redaction for sensitive content. Redaction of saved evidence does not filter outgoing requests.
+
 ::: danger Not a sandbox
-Neither workers nor child processes isolate network access or roll back external changes. Use mocks for anything with side effects.
+Cancellation can stop a worker. It cannot undo external changes or restrict network access. Use mocks for anything with side effects.
 :::
 
 ## Process isolation for test files

@@ -32,9 +32,9 @@ describe('overlappingLiveFiles', () => {
 describe('liveOverlapNote', () => {
   test('names the file count and adds a line for baselines', () => {
     const overlap = run(['a.ts', 'live', 0, 5], ['b.ts', 'live', 1, 4]);
-    expect(liveOverlapNote(overlap, false)).toMatch(/^Note: live tests in 2 files ran at the same time\..*Set fileConcurrency: 1/);
-    expect(liveOverlapNote(overlap, true)).toMatch(/\nLatency in this baseline includes that overlap\.$/);
-    expect(liveOverlapNote(run(['a.ts', 'live', 0, 5]), false)).toBeUndefined();
+    expect(liveOverlapNote(overlap)).toMatch(/^Note: live tests in 2 files ran at the same time\..*Set fileConcurrency: 1/);
+    expect(liveOverlapNote(overlap, { saved: true })).toContain('newly saved baseline');
+    expect(liveOverlapNote(run(['a.ts', 'live', 0, 5]))).toBeUndefined();
   });
 });
 

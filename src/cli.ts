@@ -468,8 +468,8 @@ async function main() {
         ? await compareBaseline(config.directory, compare, report, config.baselineChecks)
         : undefined;
       if (comparison) applyBaselineChecks(report, comparison);
-      if (save && report.exitCode !== 2) await saveBaseline(config.directory, save, report);
-      const note = overlapNoteShown ? undefined : liveOverlapNote(report, !!(save || compare));
+      const saved = save && report.exitCode !== 2 ? await saveBaseline(config.directory, save, report) : undefined;
+      const note = overlapNoteShown ? undefined : liveOverlapNote(report, { saved: !!saved, compared: !!compare });
       // Watch mode reruns: say it once per process.
       if (note) overlapNoteShown = true;
       for (const format of config.reporters) {

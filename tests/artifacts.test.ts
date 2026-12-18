@@ -41,11 +41,12 @@ beforeAll(() => {
       await run(async () => { throw Error('boom'); }, { input: 'thrown' });
     });
     test('always', { artifacts: 'always', directory: ${JSON.stringify(always)} }, async ({ run, artifacts }) => {
-      await run(async () => 'ok', { input: 3 });
+      await run(async () => 'public-marker private-value', { input: 3 });
       appendFileSync(${JSON.stringify(notes)}, 'always ' + artifacts.length + ' ' + readdirSync(${JSON.stringify(always)}).length + '\\n');
     });
   `,
   );
+  writeFileSync(join(dir, 'circuit.config.ts'), "export default { redaction: { secrets: ['private-value'] } };");
   const result = spawnSync(
     process.execPath,
     [cli, 'test', 'scenario.test.js', '--reporter', 'json'],
@@ -84,4 +85,9 @@ test('on-failure keeps only non-passing attempts, including failed retries and E
 test('always writes each record as soon as it is captured', () => {
   expect(readFileSync(notes, 'utf8')).toContain('always 1 1');
   expect(inputs(always)).toEqual([3]);
+  const evidence = readFileSync(join(always, readdirSync(always)[0]!), 'utf8');
+  for (const output of [evidence, JSON.stringify(report)]) {
+    expect(output).toContain('public-marker');
+    expect(output).not.toContain('private-value');
+  }
 });

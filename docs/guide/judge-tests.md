@@ -157,7 +157,7 @@ Set one in circuit.config.ts at your project root:
 or pass --generator <provider>:<model> for this run.
 ```
 
-Providers take the same names and aliases as [`createEvaluator`](/guide/judges#choosing-a-provider-by-name): `claude` for `anthropic`, `chatgpt` or `chat-gpt` for `openai`. The flag ignores case, and the model may contain colons, such as `ollama:qwen3.5:9b`. API keys come from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, which you can load with `--env-file`. A `baseURL` in the config points at a gateway or local server, which never gets your provider key. If that server wants a key, name the environment variable that holds it with `apiKeyEnv`:
+Providers take the same names and aliases as [`createEvaluator`](/guide/judges#choosing-a-provider-by-name): `claude` for `anthropic`, `chatgpt` or `chat-gpt` for `openai`. The flag ignores case, and the model may contain colons, such as `ollama:qwen3.5:9b`. API keys come from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, which you can load with `--env-file`. A custom `baseURL` disables automatic use of the provider's default environment key. If you set `apiKeyEnv`, Circuit sends the named variable's value to that endpoint, even if you name the provider's usual key. Choose a credential intended for that server.
 
 ```ts
 export default defineConfig({

@@ -17,6 +17,7 @@ const fixture = (me: string, other: string) => `
   const unit = defineModelCall({
     name: '${me}',
     call: async () => {
+      if (process.env.SERIAL_REFERENCE) return 'ok';
       writeFileSync(marker('${me}'), '');
       const deadline = Date.now() + 10000;
       while (!existsSync(marker('${other}')) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -42,7 +43,10 @@ function circuit(...args: string[]) {
   return spawnSync(process.execPath, [cli, 'test', ...args], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, FORCE_COLOR: '0', CIRCUIT_OVERLAP_DIR: dir },
+    env: {
+      ...process.env, FORCE_COLOR: '0', CIRCUIT_OVERLAP_DIR: dir,
+      SERIAL_REFERENCE: args[0] === '--file-concurrency' && args[1] === '1' ? 'yes' : '',
+    },
   });
 }
 
@@ -53,6 +57,32 @@ test('notes live files that ran at the same time', { timeout: 60000 }, () => {
   expect(result.stdout).toContain('Note: live tests in 2 files ran at the same time.');
 });
 
+test('distinguishes a serialized reference from a new overlapping baseline', { timeout: 60000 }, () => {
+  const reference = circuit('--file-concurrency', '1', '--save-baseline', 'reference');
+  expect(reference.status, reference.stderr).toBe(0);
+  const compare = ['--maxWorkers=2', '--compare', 'reference'];
+  const result = circuit(...compare);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('current run');
+  expect(result.stdout).not.toContain('this baseline');
+  const both = circuit(...compare, '--save-baseline', 'new');
+  expect(both.status, both.stderr).toBe(0);
+  expect(both.stdout).toContain('newly saved baseline');
+  expect(both.stdout).toContain('reference baseline');
+  const duplicate = circuit('--maxWorkers=2', '--save-baseline', 'new');
+  expect(duplicate.status).toBe(2);
+  expect(duplicate.stdout).not.toContain('newly saved baseline');
+  const bad = join(dir, 'bad.test.js');
+  writeFileSync(bad, "throw Error('collection failed')");
+  try {
+    const skipped = circuit('--maxWorkers=3', '--save-baseline', 'skipped');
+    expect(skipped.status).toBe(2);
+    expect(skipped.stdout).toContain('Note: live tests');
+    expect(skipped.stdout).not.toContain('newly saved baseline');
+  } finally {
+    rmSync(bad);
+  }
+});
 test('any explicit fileConcurrency hides the note', { timeout: 60000 }, () => {
   const result = circuit('--file-concurrency', '2');
   expect(result.status, result.stderr).toBe(0);

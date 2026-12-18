@@ -26,22 +26,29 @@ export function runsVitest(script: string) {
  * `--` is left to the user. `script` must run vitest (see runsVitest). `major` is the project's Vitest major, which must be 2 or later.
  */
 export function classifyScript(script: string, major: number | undefined): ScriptAction {
-  if (/--exclude(=|\s+)["']?[^\s"']*circuit\.test/.test(script)) return { kind: 'present' };
-  const next = script.trimEnd() + ' ' + excludeFlag;
-  if (/&&|\|\||[|;<>`]|\$\(|(^|\s)&(\s|$)/.test(script))
+  if (/[&|;<>`\r\n]|\$\(/.test(script))
     return { kind: 'print', reason: 'it runs more than one command' };
-  const words = script.trim().split(/\s+/);
-  // After `--`, the flag would reach vitest as a file filter and do nothing. When vitest comes
-  // before the `--`, the printed line puts the flag ahead of it.
-  const dash = words.indexOf('--');
+  // Accept simple quoted arguments only. Keep offsets so suggestions preserve whitespace.
+  if (/[#\\^$%()]/.test(script) || /["']/.test(script.replace(/"[^"]*"|'[^']*'/g, '')))
+    return { kind: 'print', reason: 'it contains ambiguous shell syntax' };
+  const tokens = [...script.matchAll(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)];
+  const words = tokens.map((m) => m[0]);
+  const unquote = (word: string) => word.replace(/^(["'])(.*)\1$/, '$2');
+  const dash = words.findIndex((word) => unquote(word) === '--');
   if (dash >= 0) {
     const at = words.indexOf('vitest');
-    const before = at >= 0 && at < dash ? [...words.slice(0, dash), excludeFlag, ...words.slice(dash)].join(' ') : undefined;
-    return { kind: 'print', reason: 'it passes arguments after --', ...(before ? { next: before } : {}) };
+    const offset = tokens[dash]!.index;
+    const next = at >= 0 && at < dash ? script.slice(0, offset) + excludeFlag + ' ' + script.slice(offset) : undefined;
+    return { kind: 'print', reason: 'it passes arguments after --', ...(next ? { next } : {}) };
   }
+  const next = script.trimEnd() + ' ' + excludeFlag;
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) return { kind: 'print', reason: 'it sets environment variables first', next };
   const runner = runners.find((r) => r.every((word, i) => words[i] === word));
   if (words[runner?.length ?? 0] !== 'vitest') return { kind: 'print', reason: 'it starts vitest through another tool', next };
+  for (const [i, word] of words.entries()) {
+    const glob = word === '--exclude' ? words[i + 1] : word.match(/^--exclude=(.+)$/)?.[1];
+    if (glob && unquote(glob) === '**/*.circuit.test.*') return { kind: 'present' };
+  }
   if (major === undefined || major < 2)
     return { kind: 'print', reason: major === undefined ? 'the Vitest version is unknown' : 'Vitest ' + major + ' is older than 2', next };
   return { kind: 'edit', next };

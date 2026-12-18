@@ -297,7 +297,7 @@ describe('CLI', { timeout: 60000 }, () => {
           join(root, 'src/cli.ts'),
           ...args,
         ],
-        { cwd },
+        { cwd, env: { ...process.env, GATEWAY_KEY: undefined, OPENAI_API_KEY: 'provider-dummy' } },
       );
       let stdout = '';
       let stderr = '';
@@ -337,11 +337,17 @@ export default defineJudge({
     expect(missing.stderr).toContain('No generator model configured. Circuit has no default.');
 
     const requests: { url?: string; authorization?: string; body: { model: string; response_format: { json_schema: { name: string } } } }[] = [];
+    let rejectRequest = false;
     const server = createServer((request, response) => {
       let body = '';
       request.on('data', (chunk) => (body += chunk));
       request.on('end', () => {
         requests.push({ url: request.url, authorization: request.headers.authorization, body: JSON.parse(body) });
+        if (rejectRequest) {
+          response.writeHead(401);
+          response.end(request.headers.authorization);
+          return;
+        }
         const variants = [
           { output: 'You have 14 days.', expected: 'fail', note: 'Changed the window' },
           { output: 'Returns are fine for 30 days.', expected: 'pass', note: 'Reworded' },
@@ -359,6 +365,7 @@ export default defineJudge({
       );
       const noKey = await cli(project, ['generate', '--judge', 'returns-desk']);
       expect(noKey.stderr).toContain("generator.apiKeyEnv names GATEWAY_KEY, but it isn't set.");
+      expect(requests).toHaveLength(0);
       await writeFile(join(project, '.env'), 'GATEWAY_KEY=gateway-secret\n');
       const dryRun = await cli(project, ['generate', '--judge', 'returns-desk', '--max-calls', '0']);
       expect(dryRun.status).toBe(0);
@@ -388,6 +395,11 @@ export default defineJudge({
       expect(elsewhere.stderr).toBe('');
       expect(elsewhere.stdout).toContain('1 model call (1 seed × 1 criterion)');
       expect(readJudgeCases(join(project, 'generated.jsonl'))).toHaveLength(2);
+      rejectRequest = true;
+      const rejected = await cli(project, ['generate', '--judge', 'returns-desk', '--env-file', '.env']);
+      expect(rejected.status).toBe(2);
+      expect(rejected.stderr).toContain('HTTP 401');
+      expect(rejected.stdout + rejected.stderr).not.toMatch(/gateway-secret|provider-dummy/);
       const noSeeds = await cli(project, ['generate', '--judge', 'returns-desk', '--from', 'missing.jsonl']);
       expect(noSeeds.stderr).toContain("No seeds: " + join(project, 'missing.jsonl') + " doesn't exist.");
     } finally {
@@ -423,7 +435,8 @@ describe('createStructuredModel', () => {
   it('sends the prompt schema to the named provider with the environment key', async () => {
     const bodies: any[] = [];
     const headers: Record<string, string>[] = [];
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      expect(url).toBe('https://api.anthropic.com/v1/messages');
       bodies.push(JSON.parse(String(init?.body)));
       headers.push(init?.headers as Record<string, string>);
       return Response.json({ model: 'claude-x', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"variants":[]}' }] });
@@ -431,7 +444,11 @@ describe('createStructuredModel', () => {
     const schema = { type: 'object', properties: {} };
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
     try {
-      const model = createStructuredModel({ provider: 'claude', model: 'claude-x', fetch });
+      const override = resolveGenerator(
+        { provider: 'openai', model: 'old', baseURL: 'https://gateway.test', apiKeyEnv: 'GATEWAY_KEY' },
+        'claude:claude-x',
+      );
+      const model = createStructuredModel({ ...override, fetch });
       const reply = await model({ system: 's', user: 'u', schema, schemaName: 'judge_cases' });
       expect(reply).toEqual({ model: 'claude-x', text: '{"variants":[]}' });
       expect(bodies[0].output_config.format.schema).toEqual(schema);
