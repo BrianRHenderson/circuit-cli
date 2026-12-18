@@ -65,7 +65,7 @@ export async function applyScriptEdits(edits: readonly ScriptEditPlan[]): Promis
  * pseudo-terminal (`docker run -t`, some runners) would wait for an answer nobody gives.
  * `CI=false` or `CI=0` counts as not CI.
  */
-export function canAsk(terminal: { stdin?: boolean; stdout?: boolean }, ci = process.env.CI) {
+export function canAsk(terminal: { stdin?: boolean; stdout?: boolean }, ci: string | undefined) {
   const inCI = ci !== undefined && ci !== '' && !/^(false|0)$/i.test(ci);
   return Boolean(terminal.stdin && terminal.stdout) && !inCI;
 }
