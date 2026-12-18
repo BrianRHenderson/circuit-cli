@@ -11,7 +11,6 @@ import {
   type TestModule,
   type Vitest,
 } from 'vitest/node';
-import { manifest } from '../package.js';
 import { readCircuitMeta } from './vitest-task.js';
 import type {
   RunHandle,
@@ -180,26 +179,6 @@ async function runSelected(
 
 export function createVitestRunner(options: RunnerOptions): TestRunner {
   return new VitestRunner(options);
-}
-
-/** Warns when the project's own Vitest is a different major than the one Circuit runs. */
-export function warnOnVitestMismatch() {
-  try {
-    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-    const theirs = pkg.devDependencies?.vitest ?? pkg.dependencies?.vitest;
-    const ours = manifest.dependencies?.vitest;
-    const major = (range?: string) => range?.match(/\d+/)?.[0];
-    const [a, b] = [major(theirs), major(ours)];
-    // Skip ranges with no version number, such as workspace:*, catalog: or latest.
-    if (a && b && a !== b)
-      console.warn(
-        'Note: this project uses vitest ' +
-          theirs +
-          ' and Circuit runs vitest ' +
-          ours +
-          '. Keep *.circuit.test.ts out of your own Vitest run with --exclude. See https://brianrhenderson.github.io/circuit-cli/guide/quickstart#next-to-an-existing-vitest-suite',
-      );
-  } catch {}
 }
 
 /** Prints the help of the Vitest that Circuit runs, which may not be on the user's PATH. */

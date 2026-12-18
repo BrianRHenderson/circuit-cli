@@ -2,6 +2,11 @@ import { z } from 'zod';
 import { budgetSchema } from './internal.js';
 import { providerSchema } from './providers/names.js';
 const positive = z.int().positive();
+/**
+ * The files the starter config runs. The extensions are listed so snapshots such as
+ * `x.circuit.test.ts.snap` don't match.
+ */
+export const circuitInclude = '**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}';
 const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({

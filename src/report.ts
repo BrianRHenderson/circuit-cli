@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
-import type { BaselineChecks } from './config.js';
+import { circuitInclude, type BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
@@ -66,7 +66,12 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
         ...(report ? { report } : {}),
       };
     });
-  if (!cases.length) errors.push('No tests discovered.');
+  if (!cases.length)
+    errors.push(
+      "No tests discovered. Circuit runs the files that include in circuit.config.ts matches, such as the starter config's " +
+        circuitInclude +
+        '.',
+    );
   return redactRecord(
     {
       version: 1,

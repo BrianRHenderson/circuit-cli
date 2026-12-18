@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.5.0) - 2026-12-17
+
+Setup fixes from the 0.4.0 Bull's Eye rebuild: `circuit init` keeps Circuit tests and the project's own Vitest suite apart, in single packages and workspaces, and live runs point out file-level queueing. ([#23](https://github.com/BrianRHenderson/circuit-cli/pull/23))
+
+### Added
+
+- `circuit init` keeps Circuit's test files out of the project's own Vitest run. When a package.json script runs plain vitest, init shows the change and asks before adding `--exclude "**/*.circuit.test.*"`. `circuit init --yes` applies it without asking. Without an interactive terminal, or when `CI` is set (other than `false` or `0`), init only prints it. Only the script's own value changes in package.json, a script that changed meanwhile is skipped, and the file is replaced in one step, keeping its mode and any symlink, with retries while Windows holds it open. Scripts that run more than one command, set variables first, start vitest through another tool or pass arguments after `--` are left alone, with the line to paste (for `--`, the flag goes before it).
+- `circuit init` handles workspaces. At an npm, Yarn, Bun or pnpm workspace root it checks every package and asks once. Inside a package it covers that package only. It also points out package-level `vitest.config` files that a root run won't use.
+- After a run, the terminal report notes when live tests in different files ran at the same time and `fileConcurrency` isn't set, since shared local models then measure queueing. Setting `fileConcurrency` to any value hides the note.
+
+### Changed
+
+- The starter `circuit.config.ts` sets `include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}']`, so `circuit test` no longer picks up the project's unit tests, and has a commented-out `fileConcurrency: 1` hint.
+- `circuit init` now checks scripts whenever the project uses Vitest, not only when its major differs from Circuit's.
+- Running `circuit init` again leaves an existing config (`.ts`, `.mts`, `.js` or `.mjs`) as it is and still checks the scripts, instead of failing with EEXIST or writing a `.ts` beside it. It says when that config sets no `include` (a commented-out one doesn't count).
+- "No tests discovered." now says which files Circuit runs: the ones `include` in `circuit.config.ts` matches.
+
 ## [0.4.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.4.0) - 2026-12-17
 
 Ease-of-use fixes from a new-user review: configs load in CommonJS projects, quieter output, clearer inconclusive messages, and ways to test the agent you already ship. ([#22](https://github.com/BrianRHenderson/circuit-cli/pull/22))

@@ -97,15 +97,19 @@ npx circuit generate --judge refund-tone --generator claude:<model id> --max-cal
 
 Shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. Answers can be piped on stdin. `circuit review --help` lists the keys. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
 
-### `circuit init`
+### `circuit init [--yes]`
 
-Creates a minimal `circuit.config.ts`. It never overwrites an existing file. If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
+Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, it leaves it as it is and says if it sets no `include` (a commented-out `include` doesn't count). If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
+
+When the project uses Vitest, `init` keeps Circuit's files out of the project's own Vitest run. For each package.json script that is a single plain vitest command, it shows the script before and after and asks before adding `--exclude "**/*.circuit.test.*"`. `--yes` applies the change without asking. Without an interactive terminal, or when `CI` is set to anything but `false` or `0`, it only prints the change. Only the script's own value changes, and the rest of package.json keeps its exact text, line endings, byte-order mark and file permissions. A script that changed while `init` waited for an answer is skipped, and the file is replaced in one step, so an interrupted write can't leave it half written. Scripts that run more than one command, set environment variables first, start vitest through another tool or pass arguments after `--` are never edited: `init` prints the line to use instead (for `--`, with the exclude placed before it).
+
+At a workspace root (npm, Yarn or Bun `workspaces`, or `pnpm-workspace.yaml`), `init` checks every package and asks once for all of them. Inside a workspace package, it covers that package only. It also points out package-level `vitest.config` files, which a run from the root doesn't use, and a root that doesn't have `circuit-cli` installed. See [Next to an existing Vitest suite](/guide/quickstart#next-to-an-existing-vitest-suite).
 
 Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. The config loads in both ES module and CommonJS packages.
 
 ### `circuit help`
 
-Prints a usage summary. `circuit help <command>`, or `--help` after `test`, `generate` or `review`, lists that command's options.
+Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test`, `generate` or `review`, lists that command's options.
 
 ## Options
 
