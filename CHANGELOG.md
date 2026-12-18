@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## [0.5.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.5.1) - 2026-12-18
 
+Hardening follow-up to 0.5.0's `circuit init` and live overlap note. ([#24](https://github.com/BrianRHenderson/circuit-cli/pull/24))
+
+### Changed
+
+- `circuit init` recognizes an existing `--exclude "**/*.circuit.test.*"` in scripts that set variables first, start vitest through another tool, chain commands or pass arguments after `--`, so a rerun no longer suggests adding it twice. Skipped edits say whether to run init again, paste the shown line by hand, or check the file and its permissions.
 - `circuit init` leaves ambiguous shell commands for manual editing and keeps narrower Vitest exclusions when offering the full Circuit pattern.
 - Manifest updates check for concurrent changes before each replacement attempt and clean up only temporary files created by the current operation.
 - Live overlap notes distinguish current measurements from an existing reference baseline and identify successful saves.
