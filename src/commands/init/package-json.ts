@@ -32,7 +32,7 @@ export interface ScriptEdit {
 
 export interface EditResult<E extends ScriptEdit> {
   applied: E[];
-  skipped: { edit: E; reason: string }[];
+  skipped: { edit: E; reason: string; recovery: 'retry' | 'manual' | 'check-file' }[];
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -47,6 +47,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 export async function editScripts<E extends ScriptEdit>(dir: string, edits: readonly E[]): Promise<EditResult<E>> {
   const result: EditResult<E> = { applied: [], skipped: [] };
   let tmp: string | undefined;
+  const changed = Error('package.json changed during the update');
   try {
     // Write through a symlinked package.json to its target, so the link itself stays.
     const manifest = join(dir, 'package.json');
@@ -59,13 +60,16 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     const current = scriptsIn(text);
     for (const edit of edits) {
       if (current[edit.script] !== edit.before) {
-        result.skipped.push({ edit, reason: 'it changed since init read it' });
+        result.skipped.push({ edit, reason: 'it changed since init read it', recovery: 'retry' });
         continue;
       }
       const pattern = new RegExp('(' + escapeRegExp(JSON.stringify(edit.script)) + '\\s*:\\s*)' + escapeRegExp(JSON.stringify(edit.before)), 'g');
       const found = text.match(pattern)?.length ?? 0;
       if (found !== 1) {
-        result.skipped.push({ edit, reason: found ? 'it appears more than once in the file' : "it's written in a form init can't edit safely" });
+        result.skipped.push({
+          edit, recovery: 'manual',
+          reason: found ? 'it appears more than once in the file' : "it's written in a form init can't edit safely",
+        });
         continue;
       }
       text = text.replace(pattern, (_, key: string) => key + JSON.stringify(edit.after));
@@ -88,12 +92,13 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     await renameOver(tmp, file, async () => {
       // Best effort: a concurrent writer can still win between this check and rename.
       if ((await realpath(manifest)) !== file || (await readFile(file, 'utf8')) !== raw)
-        throw Error('package.json changed during the update');
+        throw changed;
     });
   } catch (error) {
     if (tmp) await rm(tmp, { force: true }).catch(() => {});
     const reason = 'writing package.json failed: ' + errorMessage(error);
-    for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason });
+    const recovery = error === changed ? 'retry' : 'check-file';
+    for (const edit of edits) if (!result.skipped.some((s) => s.edit === edit)) result.skipped.push({ edit, reason, recovery });
     result.applied = [];
   }
   return result;

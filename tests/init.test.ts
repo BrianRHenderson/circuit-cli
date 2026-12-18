@@ -78,11 +78,17 @@ describe('classifyScript', () => {
       expect(classifyScript(script + flag, 4).kind).toBe('present');
     },
   );
-  test.each(['vitest run --exclude "**/*.circuit.test.*"', "vitest --exclude='**/*.circuit.test.*'"])(
+  test.each([
+    'vitest run' + flag, "vitest --exclude='**/*.circuit.test.*'", 'vitest --exclude **/*.circuit.test.*',
+    'cross-env CI=1 vitest run' + flag, 'CI=1 vitest run' + flag, 'tsc && vitest run' + flag,
+    'vitest run' + flag + ' -- --reporter dot',
+  ])(
     'leaves %s alone',
     (script) => expect(classifyScript(script, 4)).toEqual({ kind: 'present' }),
   );
   test.each([
+    ['other-tool' + flag + ' && vitest run', 'it runs more than one command'],
+    ['vitest run && vitest run' + flag, 'it runs more than one command'],
     ['vitest run && eslint .', 'it runs more than one command'],
     ['vitest run; echo done', 'it runs more than one command'],
     ['vitest run | tee out.txt', 'it runs more than one command'],
@@ -96,6 +102,8 @@ describe('classifyScript', () => {
     expect(classifyScript(script, 4)).toMatchObject({ kind: 'print', reason });
   });
   test('suggests the flag before -- when vitest comes first', () => {
+    const suggestion = classifyScript('vitest run -- --reporter dot', 4);
+    expect(suggestion.kind === 'print' && suggestion.next && classifyScript(suggestion.next, 4).kind).toBe('present');
     expect(classifyScript('vitest run -- src/a.test.ts', 4)).toEqual({
       kind: 'print',
       reason: 'it passes arguments after --',
@@ -133,7 +141,7 @@ describe('editScripts', () => {
     const text = '{"scripts":{"test":"vitest --watch"},"other":{"test":"vitest"}}';
     await write(dir, 'package.json', text);
     const changed = await editScripts(dir, [edit(dir)]);
-    expect(changed).toEqual({ applied: [], skipped: [{ edit: edit(dir), reason: 'it changed since init read it' }] });
+    expect(changed).toEqual({ applied: [], skipped: [{ edit: edit(dir), reason: 'it changed since init read it', recovery: 'retry' }] });
     await write(dir, 'package.json', '{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
     expect((await editScripts(dir, [edit(dir)])).skipped[0]!.reason).toBe('it appears more than once in the file');
     expect(await readFile(join(dir, 'package.json'), 'utf8')).toBe('{"scripts":{"test":"vitest"},"other":{"test":"vitest"}}');
@@ -176,6 +184,7 @@ describe('editScripts', () => {
       const result = await editScripts(dir, [edit(dir)]);
       expect(result.applied).toEqual([]);
       expect(result.skipped[0]?.reason).toBeTruthy();
+      expect(result.skipped[0]?.recovery).toBe(['collision', 'write', 'rename'].includes(failure) ? 'check-file' : 'retry');
       expect(await readFile(file, 'utf8')).toBe(['dependency', 'script', 'busy'].includes(failure) ? newer : original);
       if (sentinel) expect(await readFile(sentinel, 'utf8')).toBe('keep');
       expect(await readdir(dir)).toHaveLength(sentinel ? 2 : 1);
@@ -344,6 +353,12 @@ describe('init', () => {
     ]);
     expect(existsSync(join(dir, 'circuit.config.ts'))).toBe(false);
   });
+  test.each(['"test":"vitest","test":"vitest"', '"test":"vit\\u0065st"'])('shows a manual replacement for %s', async (script) => {
+    const dir = await folder();
+    await write(dir, 'package.json', '{"scripts":{' + script + '},"devDependencies":{"vitest":"^4"}}');
+    const lines = await initLines(dir, { yes: true });
+    expect(lines.join('\n')).toContain('Review scripts.test and change it manually to: vitest' + flag);
+  });
   test('a script changed while init waits is reported, not overwritten', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { scripts: { test: 'vitest' }, devDependencies: { vitest: '^4.0.0' } });
@@ -369,7 +384,9 @@ describe('init', () => {
       },
     });
     expect(lines).toContain('Updated 1 script.');
-    expect(lines.some((line) => line.startsWith('packages/b/package.json scripts.test was not changed, because'))).toBe(true);
+    const skipped = lines.find((line) => line.startsWith('packages/b/package.json scripts.test was not changed, because'));
+    expect(skipped).toContain('Check the file and its permissions or add' + flag);
+    expect(skipped).not.toContain('vitest' + flag);
     expect(JSON.parse(await readFile(join(dir, 'packages/a/package.json'), 'utf8')).scripts.test).toBe('vitest' + flag);
   });
   test('planInit writes nothing', async () => {

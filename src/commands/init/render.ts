@@ -89,10 +89,12 @@ export function resultLines(plan: InitPlan, result: EditResult<ScriptEditPlan> |
     return ['Not changed, since there was no interactive terminal to ask in. Run circuit init --yes to apply, or edit them by hand.'];
   if (result === false) return ['Left package.json unchanged.'];
   const lines = result.applied.length ? ['Updated ' + plural(result.applied.length, 'script') + '.'] : [];
-  for (const { edit, reason } of result.skipped)
-    lines.push(
-      packageFile(plan, edit.dir) + ' scripts.' + edit.script + ' was not changed, because ' + reason + '. Run circuit init again.',
-    );
+  for (const { edit, reason, recovery } of result.skipped) {
+    const advice = recovery === 'retry' ? 'Run circuit init again.'
+      : recovery === 'manual' ? 'Review scripts.' + edit.script + ' and change it manually to: ' + edit.after
+      : 'Check the file and its permissions or add ' + excludeFlag + ' to the Vitest command manually.';
+    lines.push(packageFile(plan, edit.dir) + ' scripts.' + edit.script + ' was not changed, because ' + reason + '. ' + advice);
+  }
   return lines;
 }
 
