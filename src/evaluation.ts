@@ -26,9 +26,19 @@ export interface EvaluationContext {
   /** Context from the test author. Model judges put it in their prompt; others may ignore it. */
   brief?: Readonly<JudgeBrief>;
 }
+/** Which model gives an evaluator's verdicts, known before it runs. */
+export interface EvaluatorIdentity {
+  provider: string;
+  model: string;
+}
 export interface Evaluator {
   /** Declare that all model calls use the supplied context, or that evaluation is local. */
   budgetAware?: boolean;
+  /**
+   * Which model gives the verdicts. Provider evaluators set it. As an appeals judge, it's part of the
+   * first judge's identity, so a baseline notices when the appeals judge changes.
+   */
+  readonly identity?: Readonly<EvaluatorIdentity>;
   evaluate(
     evidence: Execution,
     criterion: Criterion,

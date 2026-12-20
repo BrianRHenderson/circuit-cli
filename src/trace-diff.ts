@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { safeEvidence, type Redaction } from './evidence.js';
 import type { AgentEvent, Execution } from './records.js';
+import { comparableState, type StateIgnore } from './state-compare.js';
+
+export interface TraceDiffOptions extends Redaction {
+  /** State paths to leave out, such as timestamps. See `StateIgnore`. */
+  ignoreState?: StateIgnore;
+}
 
 export type TraceFinding = {
   path: string;
@@ -79,7 +85,7 @@ function observable(op: Operation) {
 }
 
 /** Compare validated, redacted executions without invoking an adapter. */
-export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?: Redaction): TraceDiff {
+export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?: TraceDiffOptions): TraceDiff {
   const left = safeEvidence(leftRaw, options),
     right = safeEvidence(rightRaw, options);
   const findings: TraceFinding[] = [];
@@ -220,6 +226,12 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
     )
       unknown('output', 'output unavailable');
     if (left.error || right.error) compare(left.error, right.error, 'error');
+  }
+  if (!first()) {
+    // State is what the agent left behind, so it's compared like the output. Each entry is a path of its own.
+    const a = comparableState(left, options?.ignoreState),
+      b = comparableState(right, options?.ignoreState);
+    if (a || b) compare(a ?? {}, b ?? {}, 'state');
   }
   return {
     verdict: first() ? 'fail' : findings.length ? 'inconclusive' : 'pass',

@@ -45,3 +45,37 @@ test('runCases runs only the chosen cases, from several files', async () => {
     await runner.close();
   }
 }, 60000);
+
+// Vitest doesn't pass CLI include and exclude on to projects, so the runner applies them to each one.
+test('runs Circuit tests in each Vitest project under that project’s own config', async () => {
+  const root = 'tests/fixtures/runner-projects';
+  const runner = createVitestRunner({ args: ['--root', root], include: ['**/*.circuit.case.ts'], exclude: [], isolation: 'worker' });
+  try {
+    const selection = await runner.collect('selected');
+    expect(selection.cases.map((c) => [c.project, c.name]).sort()).toEqual([
+      ['a', 'a uses its own config'],
+      ['b', 'b uses its own config'],
+    ]);
+    let result: RunnerResult | undefined;
+    await selection.runCases(selection.cases, {
+      onRunEnd(run) {
+        result = run;
+      },
+    });
+    expect(result!.cases.map((c) => c.state)).toEqual(['passed', 'passed']);
+    expect((await runner.collect('all')).cases).toHaveLength(2);
+    let full: RunnerResult | undefined;
+    const handle = await runner.run({
+      onRunEnd(run) {
+        full = run;
+      },
+    });
+    await handle.close();
+    expect(full!.cases.map((c) => [c.name, c.state]).sort()).toEqual([
+      ['a uses its own config', 'passed'],
+      ['b uses its own config', 'passed'],
+    ]);
+  } finally {
+    await runner.close();
+  }
+}, 60000);

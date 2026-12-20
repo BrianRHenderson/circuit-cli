@@ -7,6 +7,8 @@ const positive = z.int().positive();
  * `x.circuit.test.ts.snap` don't match.
  */
 export const circuitInclude = '**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}';
+/** The glob that keeps Circuit's files out of plain Vitest runs, as `circuit init` writes it. */
+export const circuitExclude = '**/*.circuit.test.*';
 const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({
@@ -69,6 +71,11 @@ const schema = z.strictObject({
   judges: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
   /** The model `circuit generate` uses. There is no default. */
   generator: generator.optional(),
+  /** How state is compared in `circuit diff` and baselines. */
+  state: z.strictObject({
+    /** State paths to leave out, such as `order.updatedAt` or `order.items.*.id`. */
+    ignore: z.array(z.string().regex(/^[^.]+(\.[^.]+)*$/, 'a dot path such as order.updatedAt')).optional(),
+  }),
   redaction: z.strictObject({
     keys: z.array(z.string()).optional(),
     secrets: z.array(z.string()).optional(),
@@ -98,6 +105,7 @@ const defaults: Config = {
   testBudget: {},
   runBudget: {},
   evaluation: true,
+  state: {},
   redaction: {},
 };
 export function resolveConfig(...layers: CircuitConfig[]): Config {

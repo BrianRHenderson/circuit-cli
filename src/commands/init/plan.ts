@@ -22,7 +22,7 @@ export interface InitPlan {
   scope: InitScope;
   /** The packages that use Vitest, with what to do with each script that runs it. */
   scans: PackageScan[];
-  /** `vitest.config.*` files inside workspace packages, which a run from the root won't use. */
+  /** `vitest.config.*` files inside workspace packages, which a run from the root won't use without a root `projects` config. */
   packageConfigs: string[];
   /** At a workspace root: circuit-cli isn't installed there, so `circuit` can't run from it. */
   missingRootInstall: boolean;
@@ -57,7 +57,8 @@ export async function planInit(cwd: string): Promise<InitPlan> {
     if (scan) scans.push(scan);
   }
   const workspace = scope.kind === 'workspace';
-  const packageConfigs = workspace
+  // A root `projects` config runs each package's Circuit tests under its own config.
+  const packageConfigs = workspace && !(await declaresProjects(root))
     ? dirs.slice(1).flatMap((dir) => vitestConfigNames.map((name) => join(dir, name)).filter((file) => existsSync(file)))
     : [];
   return {
@@ -68,6 +69,12 @@ export async function planInit(cwd: string): Promise<InitPlan> {
     packageConfigs,
     missingRootInstall: workspace && !existsSync(join(root, 'node_modules', manifest.name)),
   };
+}
+
+/** Whether the root Vitest config has a `projects` list. A text check: init never runs the config. */
+async function declaresProjects(root: string) {
+  const file = vitestConfigNames.map((name) => join(root, name)).find((path) => existsSync(path));
+  return !!file && /\bprojects\s*:/.test(await readFile(file, 'utf8').catch(() => ''));
 }
 
 /** Which package folders init checks: every package at a workspace root, else only `root`. */

@@ -221,8 +221,20 @@ export const unknownMetadata: Metadata = {
   seed: null,
 };
 const source = z.enum(['mock', 'live']);
+/**
+ * Records with state are version 3, so Circuit 0.6.0 and older reject them as an unsupported
+ * version instead of failing on an unknown field. Records without state stay at 2, which every
+ * version reads. 0.6.0 wrote state at version 2, so a version 2 record may still carry state.
+ */
+export const RECORD_VERSIONS = [2, 3] as const;
+export function recordVersion(state: readonly StateEntry[] | undefined) {
+  return state ? 3 : 2;
+}
+export function isRecordVersion(value: unknown): value is (typeof RECORD_VERSIONS)[number] {
+  return (RECORD_VERSIONS as readonly unknown[]).includes(value);
+}
 export const executionSchema = z.strictObject({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(RECORD_VERSIONS),
   id: text,
   testId: text,
   trialId: text,
@@ -328,7 +340,7 @@ export function metrics(events: readonly AgentEvent[], caps: Capabilities, durat
 }
 export function validateExecution(raw: unknown): Execution {
   const data = snapshot(raw);
-  if ((data as Execution)?.schemaVersion !== 2)
+  if (!isRecordVersion((data as Execution)?.schemaVersion))
     throw new Error('Unsupported or invalid execution artifact version.');
   const parsed = executionSchema.safeParse(data);
   if (!parsed.success)
@@ -425,6 +437,7 @@ export function validateExecution(raw: unknown): Execution {
   }
   for (const e of ops.values())
     check(!e.type.endsWith('.requested') && e.type !== 'tool.started', 'unfinished operation');
+  check(r.schemaVersion === 2 || !!r.state, 'a version 3 record needs state');
   const stateIds = new Set<string>(),
     names = new Set<string>(),
     finished = Date.parse(r.finishedAt);

@@ -112,7 +112,7 @@ Each test's metrics add `evaluator.appeals`: counts of upheld, overturned and sk
 
 A high overturn rate means the first judge needs better instructions or a better model.
 
-[Baselines](/guide/ci) fingerprint an appealed finding under its first judge, so sampled appeals don't look like a changed evaluator from run to run. Changing the appeals judge doesn't show as a changed evaluator either. See [KNOWN_ISSUES.md](https://github.com/BrianRHenderson/circuit-cli/blob/main/KNOWN_ISSUES.md).
+[Baselines](/guide/ci) fingerprint an appealed finding under its first judge, so sampled appeals don't look like a changed evaluator from run to run. The first judge's hash covers its appeals judge, though: the appeals judge's provider and model, its name and instructions when it's a judge, and the sample rates. So changing the appeals judge shows as a changed evaluator (`evaluator_changed`) even in a run that appealed nothing. Provider evaluators know their model up front. A custom evaluator used as an appeals judge should set `identity: { provider, model }`, or a change to it goes unnoticed.
 
 ## Choosing an appeals judge
 

@@ -2,10 +2,11 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { circuitExclude } from '../../config.js';
 import { majorOf, readPackageJson } from './package-json.js';
 
 /** The flag init adds. Double quotes, so the script also works in Windows cmd. */
-export const excludeFlag = '--exclude "**/*.circuit.test.*"';
+export const excludeFlag = `--exclude "${circuitExclude}"`;
 
 /** What init can do with one package.json script. */
 export type ScriptAction =
@@ -46,7 +47,7 @@ export function classifyScript(script: string, major: number | undefined): Scrip
   for (let i = at + 1; at >= 0 && i < (dash < 0 ? words.length : dash); i++) {
     const word = words[i]!;
     const glob = word === '--exclude' ? words[i + 1] : word.match(/^--exclude=(.+)$/)?.[1];
-    if (glob && unquote(glob) === '**/*.circuit.test.*') return { kind: 'present' };
+    if (glob && unquote(glob) === circuitExclude) return { kind: 'present' };
   }
   if (dash >= 0) {
     const offset = tokens[dash]!.index;

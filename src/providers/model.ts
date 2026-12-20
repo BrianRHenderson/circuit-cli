@@ -36,6 +36,7 @@ export function modelEvaluator(
 ): Evaluator {
   return {
     budgetAware: true,
+    identity: Object.freeze({ ...identity }),
     async evaluate(evidence, requirement, context): Promise<EvaluationFinding> {
       const prompt = judgePrompt(evidence, requirement, context?.brief);
       const call = async () => ({

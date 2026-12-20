@@ -324,12 +324,21 @@ describe('init', () => {
       'packages/b/package.json scripts.test was left as it is, because it runs more than one command. Add' + flag.slice(0) + ' to its vitest command.',
     );
     expect(lines).toContain(
-      "packages/b/vitest.config.ts won't apply to Circuit tests, since Circuit runs from the workspace root. Use a root Vitest projects config, or run circuit init inside that package.",
+      "packages/b/vitest.config.ts won't apply to Circuit tests run from the workspace root. List the packages in the root Vitest config's test.projects, or run circuit init inside that package.",
     );
     expect(lines.some((line) => line.includes('no script runs it'))).toBe(false);
     expect(lines).toContain("Add circuit-cli to the root package.json's devDependencies, so circuit can run from here.");
     const a = JSON.parse(await readFile(join(dir, 'packages/a/package.json'), 'utf8'));
     expect(a.scripts).toEqual({ test: 'vitest run' + flag, 'test:watch': 'vitest' + flag });
+  });
+  test('says nothing about package configs when the root Vitest config lists projects', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { workspaces: ['packages/*'], devDependencies: { vitest: '^4.0.0' } });
+    await write(dir, 'vitest.config.ts', "export default { test: { projects: ['packages/*'] } };\n");
+    await write(dir, 'packages/b/package.json', { scripts: { test: 'vitest run' } });
+    await write(dir, 'packages/b/vitest.config.ts', 'export default {};\n');
+    const lines = await initLines(dir, { ask: async () => true });
+    expect(lines.some((line) => line.includes("won't apply to Circuit tests"))).toBe(false);
   });
   test('inside a workspace package, covers that package only', async () => {
     const dir = await folder();

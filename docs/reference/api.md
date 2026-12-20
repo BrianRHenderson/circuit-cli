@@ -212,9 +212,9 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `parseCalibrationReport(json)` | Parse and validate a saved report |
 | `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `EvaluatorIdentity`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
 
-An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets).
+An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets). It may also set `identity: { provider, model }` (type `EvaluatorIdentity`), which provider evaluators and judges set for you. As an appeals judge, that identity is part of the first judge's hash, so [baselines](/guide/ci) notice when the appeals judge changes.
 
 ## `circuit-cli/ai`
 

@@ -116,7 +116,17 @@ await expect(record).toMeetCriterion(
 );
 ```
 
-The terminal and JSON reports don't show state, and [trace diffs](/guide/replay#comparing-two-traces) and baselines ignore it for now, so a baseline won't catch a state regression. Assert on it instead. See [KNOWN_ISSUES.md](https://github.com/BrianRHenderson/circuit-cli/blob/main/KNOWN_ISSUES.md).
+The terminal report prints each state entry under a failed attempt's trace (`state customer {...}`, shortened unless you pass `--verbose`), and the JSON report keeps it on each record. [Trace diffs](/guide/replay#comparing-two-traces) compare state like output, and [baselines](/guide/ci#changes-between-runs) warn when the state the agent left changed.
+
+Volatile fields, such as timestamps and generated IDs, would make every run look different. Leave them out of diffs and baselines with `state.ignore` in `circuit.config.ts`:
+
+```ts
+export default defineConfig({
+  state: { ignore: ['customer.updatedAt', 'orders.*.id', 'session'] },
+});
+```
+
+Each path starts with the state entry's name. `*` matches any one key or array index, and a bare name such as `session` leaves out the whole entry. Ignored paths still appear in the record, reports and judge prompts; they're only left out of comparisons.
 
 A judge still can't establish an action from state alone: a pass that claims an action needs a cited successful tool event. For a plain "is the value there" check, `toHaveState` is deterministic and free, so prefer it and keep the judge for what the agent told the customer.
 
