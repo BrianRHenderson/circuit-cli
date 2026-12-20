@@ -98,7 +98,7 @@ test('really changes the address', async ({ run, tools, onCleanup }) => {
 });
 ```
 
-Circuit calls `state` once the agent has finished, whether it completed or failed, and stores each key as an entry in `record.state` with its own ID, the time it was read and the value. Values must be plain JSON; a lookup that returns `undefined` is stored as `null`. If `state` throws, `run` rejects with an `ExecutionError` whose origin is `harness`, unless the agent had already failed, in which case the agent's error wins.
+Circuit calls `state` once the agent has finished, whether it completed or failed, and stores each key as an entry in `record.state` with its own ID, the time it was read and the value. Values must be plain JSON; a lookup that returns `undefined` is stored as `null`. It isn't called after a timeout or cancellation, because the agent may still be writing and the read could catch a half-done change. The read gets its own `timeout` (the run's) and an `AbortSignal` that fires when that runs out or the run's `signal` aborts; pass it to your database client if it takes one. If `state` throws or runs out of time, `run` rejects with an `ExecutionError` whose origin is `harness`, unless the agent had already failed, in which case the agent's error wins.
 
 State entries are part of the record, so they're [redacted](/guide/redaction), saved in artifacts and reports, kept on replay, and sent to [judges](/guide/judges#what-the-model-sees) with the trace. A judge can cite a state entry, and is told to trust it over a tool result or reply it contradicts:
 

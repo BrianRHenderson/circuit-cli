@@ -75,11 +75,12 @@ export interface RunOptions<I> {
   budget?: Budget;
   /**
    * Reads the state the agent was meant to change, such as a database row, after the agent
-   * finishes (whether it completed or failed). Each key becomes a named `state` entry on the
-   * record, beside the trace, so matchers and judges can check what really happened. Values must
-   * be plain JSON data.
+   * finishes, whether it completed or failed (not after a timeout or cancellation, when the agent
+   * may still be writing). Each key becomes a named `state` entry on the record, beside the trace,
+   * so matchers and judges can check what really happened. Values must be plain JSON data. The
+   * read gets its own `timeout` and the run's `signal`; `signal` aborts when either runs out.
    */
-  state?: () => MaybePromise<Readonly<Record<string, unknown>>>;
+  state?: (signal: AbortSignal) => MaybePromise<Readonly<Record<string, unknown>>>;
 }
 /**
  * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
@@ -535,10 +536,11 @@ export async function runAgent<I, O>(
   const finishedAt = now();
   let state: StateEntry[] | undefined;
   let stateFailure: SerializedError | undefined;
-  // Only a run that got as far as starting the agent has state worth reading.
-  if (executing && options.state)
+  // Only an agent that started and then settled has state worth reading. After a timeout or
+  // cancellation the adapter may still be writing, so a read then could catch a half-done change.
+  if (executing && status !== 'timed_out' && status !== 'cancelled' && options.state)
     try {
-      state = await readState(options.state, finishedAt);
+      state = await readState(options.state, finishedAt, options.timeout, external);
     } catch (error) {
       stateFailure = serializeError(error);
     }
@@ -590,11 +592,27 @@ export async function runAgent<I, O>(
     );
   return execution as CompletedExecution<I, O>;
 }
+/** Reads `state` under its own deadline (the run's `timeout`) and the caller's signal. */
 async function readState(
   read: NonNullable<RunOptions<unknown>['state']>,
   finishedAt: string,
+  timeout: number | undefined,
+  external: AbortSignal | undefined,
 ): Promise<StateEntry[] | undefined> {
-  const values = await read();
+  const deadline = new AbortController();
+  const timer =
+    timeout === undefined
+      ? undefined
+      : setTimeout(() => deadline.abort(Error('state timed out after ' + timeout + 'ms')), timeout);
+  const signal = external ? AbortSignal.any([external, deadline.signal]) : deadline.signal;
+  let values;
+  try {
+    signal.throwIfAborted();
+    values = await raceAbort(Promise.resolve().then(() => read(signal)), signal);
+  } finally {
+    clearTimeout(timer);
+    if (!deadline.signal.aborted) deadline.abort(Error('state read has ended.'));
+  }
   if (!values || typeof values !== 'object' || Array.isArray(values))
     throw Error('state must return an object of named values.');
   const observedAt = new Date(Math.max(Date.now(), Date.parse(finishedAt))).toISOString();

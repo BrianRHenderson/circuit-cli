@@ -6,7 +6,7 @@ Tests can check the record an agent was meant to change, not just the trace, so 
 
 ### Added
 
-- `run(agent, { input, state })`: `state` is a function Circuit calls after the agent finishes, completed or failed. Each key it returns is stored in the new `record.state` array as `{ id, name, observedAt, value }`, beside `events`. State is redacted, saved in artifacts and reports, and kept on replay. A `state` read that throws makes `run` reject with a `harness` `ExecutionError`, unless the agent had already failed.
+- `run(agent, { input, state })`: `state` is a function Circuit calls after the agent completes or fails, but not after a timeout or cancellation, when the agent may still be writing. The read gets its own `timeout` and an `AbortSignal`. Each key it returns is stored in the new `record.state` array as `{ id, name, observedAt, value }`, beside `events`. State is redacted, saved in artifacts and reports, and kept on replay. A `state` read that throws or times out makes `run` reject with a `harness` `ExecutionError`, unless the agent had already failed.
 - `toHaveState(name, expected)` partially matches a state entry, like `toHaveToolResult` does for tool results. It's inconclusive on redacted records and an error when no entry has that name.
 - Judges receive state with the trace and may cite state entry IDs. Their rules now say state is what the test read itself and outweighs a tool result or reply it contradicts. A pass that claims an action still needs a cited successful tool event.
 - `StateEntry` type and `stateEntrySchema`.

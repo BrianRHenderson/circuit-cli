@@ -131,3 +131,60 @@ test('judges see state, may cite it, and still need a tool event to establish an
     /INCONCLUSIVE/,
   );
 });
+
+test('skips state after a timeout or cancellation, when the agent may still be writing', async () => {
+  const db = new Map<string, string>();
+  let finishWrite!: () => void;
+  const written = new Promise<void>((resolve) => (finishWrite = resolve));
+  const slow = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    db.set('row', 'written');
+    finishWrite();
+    return 'done';
+  };
+  let reads = 0;
+  const state = () => {
+    reads++;
+    return { row: db.get('row') };
+  };
+  const timedOut = (await runAgent(slow, { input: null, timeout: 10, state }).catch((e) => e)) as ExecutionError;
+  expect(timedOut.execution.status).toBe('timed_out');
+  expect('state' in timedOut.execution).toBe(false);
+
+  const caller = new AbortController();
+  const pending = runAgent(slow, { input: null, signal: caller.signal, state }).catch((e) => e);
+  caller.abort();
+  const cancelled = (await pending) as ExecutionError;
+  expect(cancelled.execution.status).toBe('cancelled');
+  expect('state' in cancelled.execution).toBe(false);
+  await written;
+  expect(reads).toBe(0);
+});
+
+test('a state read that never settles is bounded by the timeout and the caller signal', async () => {
+  let seen: AbortSignal | undefined;
+  const stuck = (signal: AbortSignal) => {
+    seen = signal;
+    return new Promise<Record<string, unknown>>(() => {});
+  };
+  const timedOut = (await runAgent(() => 'ok', { input: null, timeout: 30, state: stuck }).catch(
+    (e) => e,
+  )) as ExecutionError;
+  expect(timedOut.origin).toBe('harness');
+  expect(timedOut.message).toBe('Reading state after the run failed: state timed out after 30ms');
+  expect(timedOut.execution.status).toBe('completed');
+  expect(seen?.aborted).toBe(true);
+
+  const caller = new AbortController();
+  const pending = runAgent(() => 'ok', {
+    input: null,
+    signal: caller.signal,
+    state: (signal) => {
+      setTimeout(() => caller.abort(Error('stop')), 5);
+      return stuck(signal);
+    },
+  }).catch((e) => e);
+  const cancelled = (await pending) as ExecutionError;
+  expect(cancelled.origin).toBe('harness');
+  expect(cancelled.message).toBe('Reading state after the run failed: stop');
+});
