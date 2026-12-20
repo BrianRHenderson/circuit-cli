@@ -1,6 +1,6 @@
 import { manifest } from './package.js';
 import { budgetRequest } from './run-budget-ipc.js';
-import { eventSchema } from './records.js';
+import { eventSchema, recordVersion } from './records.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -545,7 +545,7 @@ export async function runAgent<I, O>(
       stateFailure = errorMessage(error);
     }
   const execution = validateExecution({
-    schemaVersion: 2,
+    schemaVersion: recordVersion(state),
     id,
     testId,
     trial,

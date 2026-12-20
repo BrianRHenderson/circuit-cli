@@ -2,7 +2,7 @@ import { redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { Ajv } from 'ajv';
-import { citableIds, executionSchema, serializeError, snapshot, type Execution, type MaybePromise } from './core.js';
+import { citableIds, executionSchema, isRecordVersion, serializeError, snapshot, type Execution, type MaybePromise } from './core.js';
 import {
   evaluate,
   type Redaction,
@@ -55,7 +55,7 @@ export function findingsFor(subject: object): readonly Finding[] {
 }
 type Subject = Execution | { readonly turns: readonly Execution[] };
 function runs(value: Subject): readonly Execution[] {
-  if (value && 'schemaVersion' in value && value.schemaVersion === 2) return [value];
+  if (value && 'schemaVersion' in value && isRecordVersion(value.schemaVersion)) return [value];
   if (value && 'turns' in value && Array.isArray(value.turns)) return value.turns;
   throw Error('Expected a Circuit execution or conversation.');
 }

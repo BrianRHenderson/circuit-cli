@@ -10,7 +10,7 @@ Execution records use **schema version 2**. Records are validated against this s
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `schemaVersion` | `2` | |
+| `schemaVersion` | `2` or `3` | `3` when the record has `state`, `2` otherwise |
 | `id` | `string` | Unique execution ID |
 | `testId` | `string` | Stable test identity (`'standalone'` outside tests) |
 | `trialId` | `string` | Unique trial ID |
@@ -133,7 +133,7 @@ Values the test read after the agent finished, through `run`'s [`state` option](
 | `observedAt` | ISO 8601 string | When it was read, no earlier than `finishedAt` |
 | `value` | JSON | The value read. `undefined` is stored as `null`. |
 
-Records with `state` can't be loaded by Circuit 0.5 or older.
+Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2 and load in every version. Circuit 0.6.0 wrote state at version 2; newer versions still read those records.
 
 ## Types
 

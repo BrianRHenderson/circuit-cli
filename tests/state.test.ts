@@ -87,6 +87,18 @@ test('reads state after a failed run, and a failing read is a harness error', as
   expect((notPlain as ExecutionError).message).toMatch(/state "row": Unsupported evidence/);
 });
 
+test('records with state are version 3, so older Circuit versions reject them as unsupported', async () => {
+  const withState = await runAgent(() => 'ok', { input: null, state: () => ({ row: 1 }) });
+  const plain = await runAgent(() => 'ok', { input: null });
+  expect(withState.schemaVersion).toBe(3);
+  expect(plain.schemaVersion).toBe(2);
+  // 0.6.0 wrote state at version 2; those records still load.
+  expect(validateExecution({ ...withState, schemaVersion: 2 }).state).toEqual(withState.state);
+  expect(() => validateExecution({ ...plain, schemaVersion: 3 })).toThrow(/version 3 record needs state/);
+  expect(() => validateExecution({ ...withState, schemaVersion: 4 })).toThrow(/Unsupported/);
+  expect(() => expect(withState).toHaveState('row', 1)).not.toThrow();
+});
+
 test('validates state entries and keeps them through save, load and replay', async () => {
   const record = await runAgent(() => 'ok', { input: null, state: () => ({ row: { n: 1 } }) });
   const entry = record.state![0]!;
