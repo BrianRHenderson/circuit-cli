@@ -58,7 +58,7 @@ export function conversations(run: Run) {
               history,
               turnId: randomUUID(),
               timeout: options.timeout,
-              ...(options.state ? { state: options.state } : {}),
+              state: options.state,
             });
             append(record);
             return record;

@@ -254,6 +254,10 @@ export type Execution<I = unknown, O = unknown> = Readonly<
 >;
 /** What evidence an ID names: an event, or a state entry. Only events can establish an action. */
 export type Cited = { readonly event: AgentEvent } | { readonly state: StateEntry };
+/** The IDs a judge or matcher may cite in a record: its events' and its state's. */
+export function citableIds(record: Execution): string[] {
+  return [...record.events, ...(record.state ?? [])].map((x) => x.id);
+}
 /** Finds the evidence an ID names in a record. Citable IDs are its events' and its state's. */
 export function citedIn(record: Execution, id: string): Cited | undefined {
   const event = record.events.find((e) => e.id === id);
@@ -385,13 +389,14 @@ export function validateExecution(raw: unknown): Execution {
   for (const e of ops.values())
     check(!e.type.endsWith('.requested') && e.type !== 'tool.started', 'unfinished operation');
   const stateIds = new Set<string>(),
-    names = new Set<string>();
+    names = new Set<string>(),
+    finished = Date.parse(r.finishedAt);
   for (const entry of r.state ?? []) {
     check(
       !ids.has(entry.id) &&
         !stateIds.has(entry.id) &&
         !names.has(entry.name) &&
-        Date.parse(entry.observedAt) >= Date.parse(r.finishedAt),
+        Date.parse(entry.observedAt) >= finished,
       'state ID, name or time',
     );
     stateIds.add(entry.id);

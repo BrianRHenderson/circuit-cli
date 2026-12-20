@@ -38,7 +38,7 @@ async function bounded(read: StateReader, { timeout, signal: external }: ReadOpt
     return await raceAbort(Promise.resolve().then(() => read(signal)), signal);
   } finally {
     clearTimeout(timer);
-    if (!deadline.signal.aborted) deadline.abort(Error('state read has ended.'));
+    deadline.abort(Error('state read has ended.'));
   }
 }
 

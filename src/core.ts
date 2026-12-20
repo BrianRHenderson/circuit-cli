@@ -18,6 +18,7 @@ import {
   metadataSchema,
   messageSchema,
   metrics,
+  errorMessage,
   serializeError,
   snapshot,
   unknownMetadata,
@@ -30,7 +31,6 @@ import {
   type Message,
   type Metadata,
   type Observation,
-  type SerializedError,
   type StateEntry,
   type Usage,
 } from './records.js';
@@ -535,14 +535,14 @@ export async function runAgent<I, O>(
   const outputAvailable = status === 'completed' && output !== undefined;
   const finishedAt = now();
   let state: StateEntry[] | undefined;
-  let stateFailure: SerializedError | undefined;
+  let stateFailure: string | undefined;
   // Only an agent that started and then settled has state worth reading. After a timeout or
   // cancellation the adapter may still be writing, so a read then could catch a half-done change.
   if (executing && status !== 'timed_out' && status !== 'cancelled' && options.state)
     try {
       state = await readState(options.state, { finishedAt, timeout: options.timeout, signal: external });
     } catch (error) {
-      stateFailure = serializeError(error);
+      stateFailure = errorMessage(error);
     }
   const execution = validateExecution({
     schemaVersion: 2,
@@ -583,11 +583,11 @@ export async function runAgent<I, O>(
   });
   // The agent's own failure explains the run better than a state read that failed after it.
   if (stateFailure && !failure)
-    throw new ExecutionError('Reading state after the run failed: ' + stateFailure.message, execution, 'harness');
+    throw new ExecutionError('Reading state after the run failed: ' + stateFailure, execution, 'harness');
   if (failure)
     throw new ExecutionError(
       'Agent ' + status + ': ' + failure.message +
-        (stateFailure ? '; reading state also failed: ' + stateFailure.message : ''),
+        (stateFailure ? '; reading state also failed: ' + stateFailure : ''),
       execution,
       !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
     );
