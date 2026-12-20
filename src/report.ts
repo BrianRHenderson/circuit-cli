@@ -233,7 +233,8 @@ export function baselineData(run: RunReport) {
                 f.evaluation
                   ? [
                       // A judge's hash covers its instructions too, so editing them shows as a new evaluator.
-                      // Appeals are sampled, so an appealed finding counts under its first judge.
+                      // Appeals are sampled, so an appealed finding counts under its first judge. The judge
+                      // hash covers the appeals judge, so changing that still shows as a new evaluator.
                       fingerprint([
                         f.evaluation.appeal && 'original' in f.evaluation.appeal
                           ? f.evaluation.appeal.original.evaluator

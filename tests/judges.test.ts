@@ -271,6 +271,16 @@ describe('model judges', () => {
     });
   });
 
+  it('name their provider and model before any call, and a judge passes them on', () => {
+    const claude = anthropicEvaluator({ apiKey: 'key', model: 'claude-opus-5-5' });
+    expect(claude.identity).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' });
+    expect(openAIEvaluator({ apiKey: 'key', model: 'gpt' }).identity).toEqual({ provider: 'openai', model: 'gpt' });
+    expect(createEvaluator({ provider: 'claude', model: 'claude-opus-5-5', apiKey: 'key' }).identity).toEqual(
+      claude.identity,
+    );
+    expect(defineJudge({ name: 'identity-check', evaluator: claude }).identity).toBe(claude.identity);
+  });
+
   it('call Claude through the Messages API with structured output', async () => {
     const { fetch, requests } = fakeFetch(claudeReply());
     const finding = await evaluate(

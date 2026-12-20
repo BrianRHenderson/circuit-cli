@@ -403,6 +403,28 @@ describe('appeal reports', () => {
       baselineData(runWith(finding('fail'))).cases[0]!.evaluators,
     );
   });
+
+  it('changing only the appeals judge changes the first judge’s hash, even when nothing is appealed', async () => {
+    const withModel = (model: string) => Object.assign(scripted(model, 'pass').evaluator, { identity: { provider: 'local', model } });
+    const first = withModel('first');
+    const hashWith = async (appeal?: Parameters<typeof defineJudge>[0]['appeal']) =>
+      (await evaluate(record, 'States the window', defineJudge({ name: 'support', evaluator: first, ...(appeal ? { appeal } : {}) })))
+        .judge!.hash;
+    const plain = await hashWith();
+    const small = await hashWith({ judge: withModel('small') });
+    expect(small).not.toBe(plain);
+    expect(await hashWith({ judge: withModel('small') })).toBe(small);
+    expect(await hashWith({ judge: withModel('large') })).not.toBe(small);
+    expect(await hashWith({ judge: withModel('small'), sample: { fail: 0.5 } })).not.toBe(small);
+    const appealsJudge = (instructions: string) =>
+      defineJudge({ name: 'appeals', evaluator: withModel('small'), instructions });
+    expect(await hashWith({ judge: appealsJudge('Be strict.') })).not.toBe(await hashWith({ judge: appealsJudge('Be kind.') }));
+    // A judge without an appeal keeps the hash it had before appeals were part of it.
+    const { fingerprint } = await import('../src/records.js');
+    expect(plain).toBe(
+      fingerprint({ instructions: null, criterion: { criterion: 'States the window' }, provider: 'local', model: 'first' }),
+    );
+  });
 });
 
 const reports = new Map<string, () => TestReport>();
