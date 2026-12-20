@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
+
+Token usage is tracked per reply, execution and case; state now shows in reports, trace diffs and baselines; typed providers can be bound into an existing service; and workspace packages run under their own Vitest configs. ([#27](https://github.com/BrianRHenderson/circuit-cli/pull/27), [#28](https://github.com/BrianRHenderson/circuit-cli/pull/28))
 
 ### Added
 
