@@ -11,6 +11,7 @@ import {
   type TestModule,
   type Vitest,
 } from 'vitest/node';
+import { circuitExclude } from '../config.js';
 import { readCircuitMeta } from './vitest-task.js';
 import type {
   RunHandle,
@@ -82,6 +83,27 @@ export function vitestOptions({ args, include, exclude, fileConcurrency, isolati
   return { filter, options };
 }
 
+/**
+ * Vitest passes CLI `include` and `exclude` to the root config only, not to the projects of a
+ * root `projects` config. This gives every project Circuit's files before Vitest looks for test
+ * files, so each package's Circuit tests run under that package's own config. A project keeps its
+ * own excludes and gets Circuit's too, except one that would hide Circuit's own files: exactly
+ * `circuitExclude` or one of Circuit's include globs. That's how a package keeps Circuit files out
+ * of plain `vitest`, which can't pass `--exclude` on to projects either. Safe to apply more than once.
+ */
+function scopeProjects(vitest: Vitest, { include, exclude }: Pick<RunnerOptions, 'include' | 'exclude'>) {
+  for (const { config } of vitest.projects) {
+    if (include.length) config.include = [...include];
+    const own = config.exclude.filter((pattern) => pattern !== circuitExclude && !include.includes(pattern));
+    config.exclude = [...new Set([...own, ...exclude])];
+  }
+}
+
+/** Scopes projects each time a run starts, which in watch mode includes after a config change. */
+function projectScope(settings: Pick<RunnerOptions, 'include' | 'exclude'>): Reporter {
+  return { onInit: (vitest) => scopeProjects(vitest, settings) };
+}
+
 function reporterFor(listener: () => RunListener | undefined): Reporter {
   return {
     onTestRunStart() {
@@ -98,6 +120,8 @@ class VitestRunner implements TestRunner {
   readonly namePattern?: string | RegExp;
   private readonly filter: string[];
   private readonly options: VitestOptions;
+  private readonly settings: RunnerOptions;
+  private readonly scope: Reporter;
   /** Every context that is open and not yet closed by its handle. */
   private readonly contexts = new Set<Vitest>();
 
@@ -105,6 +129,8 @@ class VitestRunner implements TestRunner {
     const { filter, options } = vitestOptions(settings);
     this.filter = filter;
     this.options = options;
+    this.settings = settings;
+    this.scope = projectScope(settings);
     this.watch = !!options.watch;
     this.namePattern = options.testNamePattern;
   }
@@ -112,6 +138,8 @@ class VitestRunner implements TestRunner {
   private async open(options: VitestOptions) {
     const ctx = await createVitest('test', { ...options, watch: false, silent: true });
     this.contexts.add(ctx);
+    // collect() never calls a reporter's onInit, so scope the projects here.
+    scopeProjects(ctx, this.settings);
     return ctx;
   }
 
@@ -136,7 +164,7 @@ class VitestRunner implements TestRunner {
   async run(listener: RunListener): Promise<RunHandle> {
     const ctx = await startVitest('test', this.filter, {
       ...this.options,
-      reporters: [reporterFor(() => listener)],
+      reporters: [this.scope, reporterFor(() => listener)],
       silent: true,
     });
     // A single run closes its own context. In watch mode the handle closes it.

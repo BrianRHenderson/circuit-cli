@@ -7,6 +7,8 @@ const positive = z.int().positive();
  * `x.circuit.test.ts.snap` don't match.
  */
 export const circuitInclude = '**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}';
+/** The glob that keeps Circuit's files out of plain Vitest runs, as `circuit init` writes it. */
+export const circuitExclude = '**/*.circuit.test.*';
 const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({

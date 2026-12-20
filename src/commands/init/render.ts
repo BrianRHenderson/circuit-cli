@@ -102,8 +102,8 @@ export function resultLines(plan: InitPlan, result: EditResult<ScriptEditPlan> |
 export function workspaceLines(plan: InitPlan): string[] {
   const lines = plan.packageConfigs.map(
     (file) =>
-      display(file, plan.root) + " won't apply to Circuit tests, since Circuit runs from the workspace root. " +
-      'Use a root Vitest projects config, or run circuit init inside that package.',
+      display(file, plan.root) + " won't apply to Circuit tests run from the workspace root. " +
+      "List the packages in the root Vitest config's test.projects, or run circuit init inside that package.",
   );
   if (plan.missingRootInstall) lines.push("Add circuit-cli to the root package.json's devDependencies, so circuit can run from here.");
   return lines;

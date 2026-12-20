@@ -144,6 +144,28 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 
 `circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Without `--yes`, noninteractive sessions and CI only print suggested script changes. Narrower exclusions stay in place. If a script combines commands, uses shell comments or has ambiguous quoting, `init` leaves it for manual editing. At a workspace root, it checks every package's scripts and asks once.
 
+### In a workspace
+
+Run from a workspace root, Circuit finds `*.circuit.test.*` files in every package. For each package's own `vitest.config` (aliases, setup files, environment) to apply to its Circuit tests, list the packages in the root config's [`projects`](https://vitest.dev/guide/projects):
+
+```ts [vitest.config.ts]
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({ test: { projects: ['packages/*'] } });
+```
+
+Circuit then runs each package's Circuit tests in that package's project, using Circuit's `include` in place of the project's own. Without a root `projects` list, only the root config applies.
+
+Vitest doesn't pass `--exclude` on to projects, so a script exclude won't keep Circuit files out of a plain `vitest` run at the root. Exclude them in each package's config instead, with exactly `**/*.circuit.test.*` (or a glob from Circuit's `include`). Circuit drops that one exclude for its own runs:
+
+```ts [packages/api/vitest.config.ts]
+import { configDefaults, defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: { exclude: [...configDefaults.exclude, '**/*.circuit.test.*'] },
+});
+```
+
 ## Next steps
 
 - [Core concepts](/guide/concepts) explains records, coverage and verdicts.
