@@ -89,6 +89,7 @@ test('bound live calls use the outer budget, prompt, usage and signal', async ()
   client.mockClear();
   await expect(runAgent(worker, { ...options, budget: { modelCalls: 1 } })).rejects.toMatchObject({
     execution: {
+      metrics: { modelCalls: 2, tokens: 7, cost: null },
       events: expect.arrayContaining([
         expect.objectContaining({ type: 'model.responded', usage: expect.objectContaining({ tokens: 7 }) }),
       ]),

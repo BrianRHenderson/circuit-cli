@@ -42,8 +42,8 @@ Each of `output`, `tools`, `models`, `memory`, `messages` and `usage` is `'compl
 | `toolCalls` | `number \| null` | Tool requests |
 | `modelCalls` | `number \| null` | Model requests |
 | `steps` | `number \| null` | Model requests including blocked attempts |
-| `tokens` | `number \| null` | Total tokens, if every model call reported them |
-| `cost` | `number \| null` | Total cost, if every model call reported it |
+| `tokens` | `number \| null` | Total tokens, if every dispatched model call reported them |
+| `cost` | `number \| null` | Total cost, if every dispatched model call reported it |
 
 `null` means unknown, never zero.
 
@@ -109,7 +109,7 @@ Tool and model events add `operationId`, shared by every event of one call. Tool
 | --- | --- |
 | `model.requested` | `input` |
 | `model.responded` | `result: ModelResponse`, `usage` |
-| `model.failed` | `error`. Includes requests blocked by a budget. |
+| `model.failed` | `error`, plus `dispatched: false` when Circuit knows the provider was never invoked. Older failures have no dispatch marker. |
 
 ### Observations
 

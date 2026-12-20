@@ -70,6 +70,19 @@ test('format: no numbers added', { mode: 'live', trials: 10, minPassRate: 0.9 },
 
 In mock mode, script the reply with `model.respondWithText(…)`. `call` may return the text alone or `{ text, usage }`. Put the app's own output validation in `parse`: if it throws, the trial fails and counts against the pass rate.
 
+### Pass usage to your application
+
+A parser can map Circuit's validated usage to your service's return type. For example, a service that stores total tokens can use this parser with `defineModelCall`:
+
+```ts
+parse: (text, { usage }) => ({
+  verdict: verdictSchema.parse(JSON.parse(text)),
+  usage: usage.tokens === undefined ? undefined : { total_tokens: usage.tokens },
+}),
+```
+
+Each reply has its own usage, including concurrent calls through `bind(ctx)`. A scripted reply can supply it with `model.respondWithText('{"supported":true}', { tokens: 7 })`. An unmetered reply supplies an empty usage object. A reported zero stays zero. Parsers that only read text still work. Wrap functions that interpret a second argument as options with `(text) => myParser(text)`.
+
 ## When the provider is down
 
 A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors carrying an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.

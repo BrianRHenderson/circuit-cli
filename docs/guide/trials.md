@@ -142,7 +142,7 @@ The report for each test includes:
 - total tool calls, model calls, tokens and cost
 - critical violations
 
-Unknown usage makes a total unknown rather than zero. Evaluator costs are reported separately from agent costs.
+Requests blocked before dispatch count as attempts and add no tokens or cost. If a dispatched call fails or omits usage, the affected total remains unknown. When some values are known, the terminal labels the subtotal `(partial)` and case metrics expose `partialTokens` or `partialCost`. These fields are absent when there is no subtotal. Averages and baseline comparisons use complete totals only. Evaluator costs are reported separately.
 
 ## Outside a test
 

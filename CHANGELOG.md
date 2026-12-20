@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Model calls pass per-reply usage to `parse(text, { usage })` in mock and live modes. The optional third argument to `ctx.callModel` observes the same usage.
+- Requests blocked before dispatch preserve known token and cost totals. Case reports label partial usage when a dispatched call has missing data. Older readers with strict event schemas cannot load records containing the new `dispatched: false` failure marker.
+
 - `defineModelCall` now returns a `ModelCallAdapter` with `.bind(ctx)` for injecting a typed provider into an existing service. Calls share the enclosing execution’s trace, signal and budgets.
 
 ## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20

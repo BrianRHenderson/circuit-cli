@@ -108,7 +108,9 @@ The second argument to `execute`.
 
 Calls a controlled tool and resolves with its result. `input` must be a plain object. In mock mode the result comes from [`tools.mock`](/guide/mocking-tools); in live mode, from `tools.intercept`. Pass `parentId` to link the call to an earlier event.
 
-### `callModel(input?, provider?)`
+### `callModel(input?, provider?, onUsage?)`
+
+The optional synchronous `onUsage` callback receives a read-only usage object for the successful reply after budget accounting. Leave it out to receive just the usual response. With `defineModelCall`, [read usage in the parser](/guide/live-mode#pass-usage-to-your-application).
 
 Calls the model and resolves with a normalized response:
 

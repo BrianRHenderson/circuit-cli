@@ -154,7 +154,12 @@ export const eventSchema = z.discriminatedUnion('type', [
     result: responseSchema,
     usage: usageSchema,
   }),
-  z.strictObject({ ...operation, type: z.literal('model.failed'), error: errorSchema }),
+  z.strictObject({
+    ...operation,
+    type: z.literal('model.failed'),
+    error: errorSchema,
+    dispatched: z.literal(false).optional(),
+  }),
 ]);
 export type AgentEvent = Readonly<z.infer<typeof eventSchema>>;
 /** A value the test read after the agent finished, such as a database row. Judges can cite it by ID. */
@@ -273,10 +278,12 @@ export type CompletedExecution<I = unknown, O = unknown> = Execution<I, O> & {
 export function metrics(events: readonly AgentEvent[], caps: Capabilities, durationMs: number) {
   const models = events.filter((e) => e.type === 'model.requested').length;
   const responses = events.filter((e) => e.type === 'model.responded');
+  // Older failures lack dispatch evidence, so treat their usage as unknown.
+  const blocked = events.filter((e) => e.type === 'model.failed' && e.dispatched === false).length;
   const sum = (field: 'tokens' | 'cost') =>
     caps.models === 'complete' &&
     models > 0 &&
-    responses.length === models &&
+    responses.length === models - blocked &&
     responses.every((e) => e.usage[field] !== undefined)
       ? responses.reduce((n, e) => n + e.usage[field]!, 0)
       : null;

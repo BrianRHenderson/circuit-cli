@@ -143,7 +143,7 @@ defineModelCall<I, O = string>(options: {
   name: string;
   prompt?: (input: I) => unknown; // default: the input
   call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
-  parse?: (text: string) => MaybePromise<O>; // default: the text
+  parse?: (text: string, metadata: { usage: Readonly<Usage> }) => MaybePromise<O>; // default: the text
   metadata?: Partial<Metadata>;
 }): ModelCallAdapter<I, O>
 
@@ -152,7 +152,7 @@ interface ModelCallAdapter<I, O> extends Adapter<I, O> {
 }
 ```
 
-`bind(ctx)` creates a provider function for the current execution. It runs the same prompt builder and parser as a standalone call. The outer adapter supplies metadata, capabilities and cost bounds. Circuit records usage in the trace. The function returns only the parsed output. See [Inject a provider method](/guide/wrapping-agents#inject-a-provider-method).
+`bind(ctx)` creates a provider function for the current execution. It runs the same prompt builder and parser as a standalone call. The outer adapter supplies metadata, capabilities and cost bounds. Circuit records usage in the trace. Both standalone and bound parsers receive the normalized usage for that specific reply. Missing fields are absent. The function returns only the parsed output, so include any usage fields your application needs there. See [Inject a provider method](/guide/wrapping-agents#inject-a-provider-method).
 
 An adapter for code that makes one model call and no tool calls. See [Single-call units](/guide/live-mode#single-call-units).
 

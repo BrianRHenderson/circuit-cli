@@ -116,7 +116,22 @@ export function summarizeMetrics(attempts: Attempt[]) {
       ? values.reduce<number>((a, b) => a + b!, 0)
       : null;
   }
-  const cost = sum(records.map((r) => r.metrics.cost)),
+  // Keep subtotals separate from complete totals used for comparisons and averages.
+  function subtotal(field: 'tokens' | 'cost') {
+    let known: number | undefined;
+    for (const record of records) {
+      for (const event of record.events) {
+        if (event.type !== 'model.responded') continue;
+        const value = event.usage[field];
+        if (value !== undefined) known = (known ?? 0) + value;
+      }
+    }
+    return known;
+  }
+  const tokens = sum(records.map((r) => r.metrics.tokens)),
+    cost = sum(records.map((r) => r.metrics.cost)),
+    partialTokens = tokens === null ? subtotal('tokens') : undefined,
+    partialCost = cost === null ? subtotal('cost') : undefined,
     n = durations.length;
   // An appealed finding's first verdict keeps its own usage; both calls count.
   const usages = evaluations.flatMap((e) => [
@@ -131,8 +146,10 @@ export function summarizeMetrics(attempts: Attempt[]) {
     modelCalls: sum(records.map((r) => r.metrics.modelCalls)),
     toolCalls: sum(records.map((r) => r.metrics.toolCalls)),
     steps: sum(records.map((r) => r.metrics.steps)),
-    tokens: sum(records.map((r) => r.metrics.tokens)),
+    tokens,
     cost,
+    ...(partialTokens !== undefined && { partialTokens }),
+    ...(partialCost !== undefined && { partialCost }),
     averageCost: cost === null ? null : cost / n,
     pricing: records.flatMap((r) =>
       r.events

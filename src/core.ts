@@ -55,7 +55,11 @@ export interface ExecutionContext {
   readonly history: readonly Message[];
   readonly mode: 'mock' | 'live';
   callTool<T = unknown>(name: string, input: unknown, parentId?: string): Promise<T>;
-  callModel(input?: unknown, provider?: (signal: AbortSignal) => Promise<ModelReply>): Promise<ModelResponse>;
+  callModel(
+    input?: unknown,
+    provider?: (signal: AbortSignal) => Promise<ModelReply>,
+    onUsage?: (usage: Readonly<Usage>) => void,
+  ): Promise<ModelResponse>;
   observe(
     event: Extract<Observation, { type: 'message' | 'memory.read' | 'memory.write' | 'output' }>,
   ): string;
@@ -161,25 +165,32 @@ export interface ModelCallAdapter<I, O> extends Adapter<I, O> {
   /** Inject this model call as a provider for the lifetime of the current execution. */
   bind(context: ExecutionContext): (input: I) => Promise<O>;
 }
+type ModelCallOptions<I, O> = {
+  name: string;
+  /** What the model receives, recorded as the model input. Default: the run input. */
+  prompt?: (input: I) => unknown;
+  /** The live call. Returns the model's text, optionally with usage. */
+  call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
+  /** Turn text and this response's normalized usage into the application result. */
+  parse?: (text: string, metadata: { usage: Readonly<Usage> }) => MaybePromise<O>;
+  metadata?: Partial<Metadata>;
+};
 /**
  * An adapter for code that makes one model call and no tool calls: a prompt goes in, the model's
  * text comes back, and `parse` turns it into the result. In mock mode the reply comes from
  * `model.respond…`; in live mode `call` sends the prompt to the real model. `parse` runs in both
  * modes, so put the app's own output validation there.
  */
-export function defineModelCall<I, O = string>(options: {
-  name: string;
-  /** What the model receives, recorded as the model input. Default: the run input. */
-  prompt?: (input: I) => unknown;
-  /** The live call. Returns the model's text, optionally with usage. */
-  call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
-  /** Turns the model's text into the result. Default: the text itself. */
-  parse?: (text: string) => MaybePromise<O>;
-  metadata?: Partial<Metadata>;
-}): ModelCallAdapter<I, O> {
+export function defineModelCall<I, O = string>(options: ModelCallOptions<I, O>): ModelCallAdapter<I, O>;
+// Preserve parsers like JSON.parse whose optional second argument has another type.
+export function defineModelCall<I, O = string>(
+  options: Omit<ModelCallOptions<I, O>, 'parse'> & { parse: (text: string) => MaybePromise<O> },
+): ModelCallAdapter<I, O>;
+export function defineModelCall<I, O = string>(options: ModelCallOptions<I, O>): ModelCallAdapter<I, O> {
   async function execute(input: I, context: ExecutionContext): Promise<O> {
     const prompt = options.prompt ? options.prompt(input) : input;
     const call = options.call;
+    let usage: Readonly<Usage> = {};
     const response = await context.callModel(
       prompt,
       call &&
@@ -189,9 +200,12 @@ export function defineModelCall<I, O = string>(options: {
             ? { result: { type: 'text' as const, text: reply } }
             : { result: { type: 'text' as const, text: reply.text }, ...(reply.usage ? { usage: reply.usage } : {}) };
         }),
+      (value) => {
+        usage = value;
+      },
     );
     if (response.type !== 'text') throw Error('Model call "' + options.name + '" expected a text reply.');
-    return (options.parse ? await options.parse(response.text) : response.text) as O;
+    return (options.parse ? await options.parse(response.text, { usage }) : response.text) as O;
   }
   return {
     name: options.name,
@@ -372,7 +386,7 @@ export async function runAgent<I, O>(
         pending.delete(operationId);
       }
     },
-    async callModel(prompt: unknown = null, provider?: (signal: AbortSignal) => Promise<ModelReply>) {
+    async callModel(prompt = null, provider, onUsage) {
       signal.throwIfAborted();
       markPartial('models');
       const operationId = randomUUID(),
@@ -381,9 +395,14 @@ export async function runAgent<I, O>(
           operationId,
           input: prompt,
         });
-      pending.set(operationId, (error) =>
-        record({ type: 'model.failed', operationId, error: serializeError(error) }, request),
-      );
+      // Run-budget dispatch can precede the actual provider invocation.
+      let invoked = false;
+      const failed = (error: unknown) =>
+        record(
+          { type: 'model.failed', operationId, error: serializeError(error), ...(!invoked && { dispatched: false as const }) },
+          request,
+        );
+      pending.set(operationId, failed);
       const runBudget = env.runBudget;
       const budgetId = JSON.stringify({
         run: env.runBudget?.generation,
@@ -429,6 +448,7 @@ export async function runAgent<I, O>(
           throw error;
         }
         signal.throwIfAborted();
+        invoked = true;
         const reply = await (mode === 'live' && provider
           ? provider(signal)
           : env.model.invoke(prompt, signal, mode));
@@ -449,6 +469,7 @@ export async function runAgent<I, O>(
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;
         eachLedger((ledger) => ledger.charge(usage.cost));
+        onUsage?.(Object.freeze(usage));
         return result;
       } catch (error) {
         if (dispatched && !settled && runBudget) {
@@ -462,8 +483,7 @@ export async function runAgent<I, O>(
             harnessFatal(failure);
           }
         }
-        if (!closed && !responded)
-          record({ type: 'model.failed', operationId, error: serializeError(error) }, request);
+        if (!closed && !responded) failed(error);
         throw error;
       } finally {
         pending.delete(operationId);
