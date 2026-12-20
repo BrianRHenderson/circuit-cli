@@ -167,6 +167,7 @@ A missing fixture fingerprint, or a baseline saved by an older version (v1), is 
 ### Changes between runs
 
 - An **agent or configuration** change produces a warning, and the comparison continues.
+- A change in the **state** the agent left (from `run`'s [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace)) produces a warning too, `stateChanged` in the JSON report. Volatile fields listed in `state.ignore` don't count. A baseline saved before version 3 of the baseline format has no state to compare.
 - An **evaluator** change makes pass-rate and critical-violation checks inconclusive, since the judge itself changed. Latency and cost checks still run.
 
 ::: warning Observations, not proof

@@ -218,7 +218,7 @@ async function main() {
     if (!left || !right || args.length !== 2) throw Error('Specify exactly two execution artifacts.');
     const [a, b] = await Promise.all([loadExecutions(left), loadExecutions(right)]);
     if (a.length !== 1 || b.length !== 1) throw Error('Expected one execution per artifact.');
-    const result = compareTraces(a[0]!, b[0]!, redaction);
+    const result = compareTraces(a[0]!, b[0]!, { ...redaction, ignoreState: project.state?.ignore });
     console.log(JSON.stringify(redactRecord(result, redaction), null, 2));
     process.exitCode = exitCode([result.verdict]);
     return;
@@ -465,10 +465,10 @@ async function main() {
       }
       if (interrupted) report.exitCode = 2;
       const comparison = compare
-        ? await compareBaseline(config.directory, compare, report, config.baselineChecks)
+        ? await compareBaseline(config.directory, compare, report, config.baselineChecks, config.state.ignore)
         : undefined;
       if (comparison) applyBaselineChecks(report, comparison);
-      const saved = save && report.exitCode !== 2 ? await saveBaseline(config.directory, save, report) : undefined;
+      const saved = save && report.exitCode !== 2 ? await saveBaseline(config.directory, save, report, config.state.ignore) : undefined;
       const note = overlapNoteShown ? undefined : liveOverlapNote(report, { saved: !!saved, compared: !!compare });
       // Watch mode reruns: say it once per process.
       if (note) overlapNoteShown = true;

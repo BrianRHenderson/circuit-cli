@@ -3,6 +3,7 @@
 // failed trial's timeline.
 import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
+import type { StateEntry } from './records.js';
 import type { CaseReport, RunReport } from './report.js';
 import type { summarizeAppeals } from './trials.js';
 
@@ -144,15 +145,24 @@ function trialLines(report: Report, verbose: boolean): string[] {
         if (label || cause) lines.push((label + cause).trimEnd());
         const indent = label ? '  ' : '';
         for (const f of findings) lines.push(...findingLines(f).map((line) => indent + line));
-        for (const r of a.records)
+        for (const r of a.records) {
           lines.push(
             indent + '  ' +
               r.events.map((e) => e.sequence + ' ' + e.type + ('name' in e ? ' ' + e.name : '')).join(' → '),
           );
+          for (const entry of r.state ?? []) lines.push(indent + '  ' + stateLine(entry, verbose));
+        }
       }
       if (verbose || a.verdict !== 'pass') for (const artifact of a.artifacts) lines.push('Evidence ' + artifact);
     }
   return lines;
+}
+const STATE_WIDTH = 120;
+/** One state entry as `state name value`. Compact mode shortens a long value. */
+function stateLine(entry: StateEntry, verbose: boolean) {
+  const value = JSON.stringify(entry.value);
+  const shown = verbose || value.length <= STATE_WIDTH ? value : value.slice(0, STATE_WIDTH - 1) + '…';
+  return 'state ' + entry.name + ' ' + shown;
 }
 function caseLines(c: CaseReport, options: TerminalOptions): string[] {
   const verbose = !!options.verbose;
@@ -183,6 +193,7 @@ function baselineLines(run: RunReport): string[] {
   for (const c of run.comparison) {
     lines.push('  ' + c.id + ': ' + c.state);
     if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
+    if (c.stateChanged) lines.push('    WARNING the state the agent left changed');
     for (const rule of c.rules ?? [])
       lines.push(
         '    ' + rule.status.toUpperCase() + ' ' + rule.rule + ': baseline ' + (rule.baseline ?? '?') +

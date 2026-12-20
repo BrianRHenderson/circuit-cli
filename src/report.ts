@@ -10,6 +10,7 @@ import { circuitInclude, type BaselineChecks } from './config.js';
 import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
+import { stateFingerprint, type StateIgnore } from './state-compare.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
@@ -178,16 +179,19 @@ const rowV2 = row.extend({
   coverage: z.record(metric, z.boolean()),
   agents: z.array(z.string()),
 });
-const baselineV2 = z.strictObject({
-  version: z.literal(2),
-  cases: z.array(rowV2),
+/** Version 3 adds `states`: fingerprints of the state each execution left, without ignored paths. */
+const rowV3 = rowV2.extend({ states: z.array(z.string()) });
+const baselineV3 = z.strictObject({
+  version: z.literal(3),
+  cases: z.array(rowV3),
 });
 const baseline = z.discriminatedUnion('version', [
   z.strictObject({ version: z.literal(1), cases: z.array(row) }),
-  baselineV2,
+  z.strictObject({ version: z.literal(2), cases: z.array(rowV2) }),
+  baselineV3,
 ]);
 type BaselineRow = z.infer<typeof row> &
-  Partial<Pick<z.infer<typeof rowV2>, 'completed' | 'coverage' | 'agents'>>;
+  Partial<Pick<z.infer<typeof rowV3>, 'completed' | 'coverage' | 'agents' | 'states'>>;
 export interface RuleDecision {
   rule: string;
   baseline: number | null;
@@ -203,11 +207,13 @@ export interface Comparison {
   configChanged: boolean;
   agentChanged: boolean;
   evaluatorChanged: boolean;
+  /** The state the agent left differs. False when either side has no state fingerprints to compare. */
+  stateChanged: boolean;
   before?: BaselineRow;
   after?: BaselineRow;
   rules?: RuleDecision[];
 }
-export function baselineData(run: RunReport) {
+export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
     .map((c) => {
@@ -265,6 +271,9 @@ export function baselineData(run: RunReport) {
             ),
           ),
         ].sort(),
+        states: [
+          ...new Set(records.flatMap((record) => stateFingerprint(record, ignoreState) ?? [])),
+        ].sort(),
         sample: r?.planned ?? 1,
         completed: r?.trials.length ?? 0,
         passRate: r?.passRate ?? (c.verdict === 'pass' ? 1 : 0),
@@ -285,16 +294,16 @@ export function baselineData(run: RunReport) {
     });
   if (new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error('Duplicate case ID. Supply distinct caseId values.');
-  return baselineV2.parse({ version: 2, cases: rows });
+  return baselineV3.parse({ version: 3, cases: rows });
 }
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid baseline name.');
   return join(directory, 'baselines', name + '.json');
 }
-export async function saveBaseline(dir: string, name: string, run: RunReport) {
+export async function saveBaseline(dir: string, name: string, run: RunReport, ignoreState?: StateIgnore) {
   const path = baselinePath(dir, name);
   await mkdir(join(dir, 'baselines'), { recursive: true });
-  await writeFile(path, JSON.stringify(baselineData(run), null, 2), {
+  await writeFile(path, JSON.stringify(baselineData(run, ignoreState), null, 2), {
     flag: 'wx',
   });
   return path;
@@ -354,9 +363,10 @@ export async function compareBaseline(
   name: string,
   run: RunReport,
   checks?: BaselineChecks,
+  ignoreState?: StateIgnore,
 ): Promise<Comparison[]> {
   const prior = baseline.parse(JSON.parse(await readFile(baselinePath(dir, name), 'utf8'))),
-    current = baselineData(run);
+    current = baselineData(run, ignoreState);
   const beforeById = new Map<string, BaselineRow>(prior.cases.map((row) => [row.id, row]));
   if (beforeById.size !== prior.cases.length) throw Error('Duplicate case ID in baseline.');
   const afterById = new Map<string, BaselineRow>(current.cases.map((row) => [row.id, row]));
@@ -376,6 +386,8 @@ export async function compareBaseline(
       !!before?.agents && !!after?.agents && !isDeepStrictEqual(before.agents, after.agents);
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
+    // A baseline older than version 3 never recorded state, so it can't show a change.
+    const stateChanged = !!before?.states && !!after?.states && !isDeepStrictEqual(before.states, after.states);
     const decisions =
       checks &&
       rules.flatMap((spec): RuleDecision[] => {
@@ -430,6 +442,7 @@ export async function compareBaseline(
       configChanged,
       agentChanged,
       evaluatorChanged,
+      stateChanged,
       before,
       after,
       ...(decisions ? { rules: decisions } : {}),

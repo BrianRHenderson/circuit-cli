@@ -160,7 +160,7 @@ test('includes baseline decisions and their counts in JUnit reports', () => {
     version: 1, errors: [], exitCode: 1,
     cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
     comparison: [{
-      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
+      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false, stateChanged: false,
       rules: [
         { ...decision, status: 'fail' },
         { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
@@ -309,10 +309,10 @@ test('marks unknown, missing and incomplete evidence incomparable, including v1 
     const checks = { minSamples: 2, maxPassRateDrop: 0, maxCostIncrease: 0 };
     await saveBaseline(dir, 'v2', run);
     const saved = baselineData(run);
-    expect(saved.version).toBe(2);
+    expect(saved.version).toBe(3);
     const v1 = {
       version: 1,
-      cases: saved.cases.map(({ completed, coverage, agents, ...rest }) => rest),
+      cases: saved.cases.map(({ completed, coverage, agents, states, ...rest }) => rest),
     };
     await writeFile(join(dir, 'baselines', 'v1.json'), JSON.stringify(v1));
     const old = await compareBaseline(dir, 'v1', run, checks);
