@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+Fixes for every entry in KNOWN_ISSUES.md.
+
+### Added
+
+- Reports, trace diffs and baselines cover state. The terminal report prints each state entry under a failed attempt's trace (shortened unless `--verbose`); the JSON report already kept it on each record. `circuit diff` compares state like output, with paths such as `state.order.status`. Baselines record a fingerprint of the state each execution left and warn (`stateChanged`) when it changes.
+- `state: { ignore: [...] }` in `circuit.config.ts` leaves volatile state paths, such as `order.updatedAt` or `order.items.*.id`, out of trace diffs and baselines. It doesn't count toward the config hash.
+- `Evaluator.identity` (`{ provider, model }`, type `EvaluatorIdentity`): which model gives an evaluator's verdicts, known before it runs. Provider evaluators and judges set it.
+- Workspaces: with a root Vitest `projects` config, Circuit runs each package's Circuit tests in that package's project, under its own `vitest.config` (aliases, setup files, environment). A package exclude of exactly `**/*.circuit.test.*`, the way to keep Circuit files out of plain `vitest` under projects, is dropped for Circuit runs.
+
+### Changed
+
+- A judge with an appeal folds the appeals judge (its provider and model, its name and instructions when it's a judge) and the sample rates into its hash. Changing only the appeals judge now shows as `evaluator_changed` in baseline comparisons, even in a run that appealed nothing. Judges without an appeal keep their hash; baselines of judges with one report `evaluator_changed` once.
+- Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Version 2 records with state, written by 0.6.0, still load.
+- Baselines are saved as version 3, with a `states` list per case. Versions 1 and 2 still load; they have no state to compare.
+- `circuit init` no longer warns about package-level `vitest.config` files when the root Vitest config lists `projects`.
+- KNOWN_ISSUES.md: all four entries are fixed and removed.
+
 ## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20
 
 Tests can check the record an agent was meant to change, not just the trace, so a tool that reports success without writing anything gets caught. ([#26](https://github.com/BrianRHenderson/circuit-cli/pull/26))
