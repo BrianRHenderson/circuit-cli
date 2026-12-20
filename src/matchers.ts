@@ -313,6 +313,20 @@ const builtins = {
       gap,
     );
   },
+  toHaveState(value: Subject, name: string, expected: unknown) {
+    const records = runs(value),
+      entry = records.flatMap((r) => r.state ?? []).filter((s) => s.name === name).at(-1);
+    if (!entry) throw Error('No state named ' + JSON.stringify(name) + ' was read. Pass state to run().');
+    const redacted = records.some((r) => r.provenance.redacted);
+    return {
+      pass: redacted ? null : subset(entry.value, expected),
+      explanation: 'state ' + name,
+      expected,
+      actual: entry.value,
+      evidenceIds: [entry.id],
+      ...(redacted ? { gap: { kind: 'redacted' } as const } : {}),
+    } satisfies MatchResult;
+  },
   toHaveModelCallsAtMost: metric('modelCalls'),
   toHaveToolCallsAtMost: metric('toolCalls'),
   toHaveStepsAtMost: metric('steps'),
@@ -389,7 +403,9 @@ function wrap(matcher: string, check: Check) {
       if (!result || ![true, false, null].includes(result.pass) || typeof result.explanation !== 'string')
         return fail(Error('Invalid matcher result.'));
       if (result.evidenceIds?.length) {
-        const seen = new Set(runs(subject as Subject).flatMap((r) => r.events.map((e) => e.id)));
+        const seen = new Set(
+          runs(subject as Subject).flatMap((r) => [...r.events, ...(r.state ?? [])].map((e) => e.id)),
+        );
         if (result.evidenceIds.some((id) => !seen.has(id)))
           return fail(Error('Unknown matcher evidence ID.'));
       }
@@ -487,6 +503,8 @@ declare module 'vitest' {
     toHaveToolResult(name: string, result: unknown): void;
     toHaveNoToolErrors(): void;
     toHaveUsedOnlyTools(names: string[]): void;
+    /** The named value the run's `state` option read contains `expected` (a partial match, like toHaveToolResult). */
+    toHaveState(name: string, expected: unknown): void;
     toHaveModelCallsAtMost(limit: number): void;
     toCompleteWithin(ms: number): void;
     toHaveStepsAtMost(limit: number): void;

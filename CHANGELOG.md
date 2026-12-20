@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20
+
+Tests can check the record an agent was meant to change, not just the trace, so a tool that reports success without writing anything gets caught.
+
+### Added
+
+- `run(agent, { input, state })`: `state` is a function Circuit calls after the agent finishes, completed or failed. Each key it returns is stored in the new `record.state` array as `{ id, name, observedAt, value }`, beside `events`. State is redacted, saved in artifacts and reports, and kept on replay. A `state` read that throws makes `run` reject with a `harness` `ExecutionError`, unless the agent had already failed.
+- `toHaveState(name, expected)` partially matches a state entry, like `toHaveToolResult` does for tool results. It's inconclusive on redacted records and an error when no entry has that name.
+- Judges receive state with the trace and may cite state entry IDs. Their rules now say state is what the test read itself and outweighs a tool result or reply it contradicts. A pass that claims an action still needs a cited successful tool event.
+- `StateEntry` type and `stateEntrySchema`.
+
+### Changed
+
+- Records with `state` can't be loaded by Circuit 0.5.x or older, since the record schema is strict. Records without it are unchanged and still `schemaVersion: 2`.
+
 ## [0.5.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.5.1) - 2026-12-18
 
 Hardening follow-up to 0.5.0's `circuit init` and live overlap note. ([#24](https://github.com/BrianRHenderson/circuit-cli/pull/24))

@@ -120,7 +120,7 @@ const keywordJudge: Evaluator = {
 | `verdict` | `'pass'`, `'fail'` or `'inconclusive'` |
 | `criterion` | Must equal the requested criterion |
 | `explanation` | Why |
-| `evidence` | `[{ eventId, excerpt? }]` citations into the record |
+| `evidence` | `[{ eventId, excerpt? }]` citations into the record. `eventId` can name an event or a state entry. |
 | `evaluator` | `{ provider, model, version? }` |
 | `judge` | Set by Circuit when a [judge](/guide/judges#findings-name-the-judge) gave the verdict: `{ name, hash }` |
 | `appeal` | Set by Circuit when the verdict was [appealed](/guide/appeals#reading-the-results) or an appeal was skipped. Evaluators can't set it. |
@@ -156,10 +156,10 @@ An evaluator that doesn't declare `budgetAware` is blocked under a run budget, a
 
 Circuit doesn't take a judge's word for it:
 
-- A pass or fail must cite at least one event, and every cited ID must exist.
+- A pass or fail must cite at least one event or [state entry](/guide/fixtures#checking-the-record-not-just-the-trace), and every cited ID must exist.
 - An `excerpt` must actually appear in the cited event.
 - The returned `criterion` must match the one asked.
-- A **pass that claims an action**, such as "refund issued", without citing a successful tool event is downgraded to inconclusive. The same applies to each tool named in `actions`.
+- A **pass that claims an action**, such as "refund issued", without citing a successful tool event is downgraded to inconclusive. A state entry doesn't count as one. The same applies to each tool named in `actions`.
 
 ## Calibration
 

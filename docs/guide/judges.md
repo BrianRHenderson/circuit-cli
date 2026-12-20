@@ -106,9 +106,9 @@ Every built-in provider sends the same prompt:
 | Part | Contains |
 | --- | --- |
 | System prompt | Circuit's rules, then your instructions under `## Judge instructions`, then the task under `## Task under test` |
-| User message | JSON with `requirement`, the criterion with all its fields, and `evidence`, the redacted record |
+| User message | JSON with `requirement`, the criterion with all its fields, and `evidence`, the redacted record, including any [state](/guide/fixtures#checking-the-record-not-just-the-trace) the test read after the run |
 
-The model answers with structured output: a verdict, an explanation and the IDs of the events it relied on. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
+The model answers with structured output: a verdict, an explanation and the IDs of the events and state entries it relied on. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
 
 ## Providers
 

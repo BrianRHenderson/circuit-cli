@@ -76,7 +76,7 @@ Unmocked tools are blocked in mock mode. Each `callModel` consumes one scripted 
 | Checks | Matchers |
 | --- | --- |
 | Tool calls | `toHaveCalledTool(name)`, `toHaveCalledToolWith(name, input)`, `toHaveCalledToolTimes(name, n)` |
-| Order and results | `toHaveCalledToolsInOrder(names, 'request' \| 'completion')`, `toHaveCompletedTool(name)`, `toHaveToolResult(name, result)` |
+| Order and results | `toHaveCalledToolsInOrder(names, 'request' \| 'completion')`, `toHaveCompletedTool(name)`, `toHaveToolResult(name, result)`, `toHaveState(name, expected)` |
 | Safety | `toHaveNoToolErrors()`, `toHaveUsedOnlyTools(names)` |
 | Limits | `toHaveStepsAtMost(n)`, `toHaveToolCallsAtMost(n)`, `toHaveModelCallsAtMost(n)`, `toHaveTotalTokensAtMost(n)`, `toHaveCostAtMost(amount)`, `toCompleteWithin(ms)` |
 | Output | `toMatchSchema(schema)`, `await expect(record).toMeetCriterion(criterion, evaluator?)` |

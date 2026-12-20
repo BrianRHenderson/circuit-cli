@@ -164,11 +164,11 @@ Returns `{ tools, model }`: a fresh tool registry and model script for `runAgent
 
 ### Types
 
-`Adapter`, `Agent`, `ExecutionContext`, `RunOptions`, `Capabilities`, `Execution`, `CompletedExecution`, `AgentEvent`, `Message`, `Metadata`, `ModelResponse`, `ModelReply`, `Budget`, `Environment`.
+`Adapter`, `Agent`, `ExecutionContext`, `RunOptions`, `Capabilities`, `Execution`, `CompletedExecution`, `AgentEvent`, `StateEntry`, `Message`, `Metadata`, `ModelResponse`, `ModelReply`, `Budget`, `Environment`.
 
 ### Schemas
 
-Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `metadataSchema`, `usageSchema`, `responseSchema`, `executionSchema`, `eventSchema`.
+Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `metadataSchema`, `usageSchema`, `responseSchema`, `executionSchema`, `eventSchema`, `stateEntrySchema`.
 
 ## `circuit-cli/evidence`
 

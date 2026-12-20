@@ -18,8 +18,10 @@ import {
   metadataSchema,
   messageSchema,
   metrics,
+  errorMessage,
   serializeError,
   snapshot,
+  stateEntrySchema,
   unknownMetadata,
   usageSchema,
   validateExecution,
@@ -30,6 +32,8 @@ import {
   type Message,
   type Metadata,
   type Observation,
+  type SerializedError,
+  type StateEntry,
   type Usage,
 } from './records.js';
 import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
@@ -69,6 +73,13 @@ export interface RunOptions<I> {
   metadata?: Partial<Metadata>;
   signal?: AbortSignal;
   budget?: Budget;
+  /**
+   * Reads the state the agent was meant to change, such as a database row, after the agent
+   * finishes (whether it completed or failed). Each key becomes a named `state` entry on the
+   * record, beside the trace, so matchers and judges can check what really happened. Values must
+   * be plain JSON data.
+   */
+  state?: () => MaybePromise<Readonly<Record<string, unknown>>>;
 }
 /**
  * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
@@ -521,6 +532,16 @@ export async function runAgent<I, O>(
   }
   const summary = metrics(events, caps, performance.now() - start);
   const outputAvailable = status === 'completed' && output !== undefined;
+  const finishedAt = now();
+  let state: StateEntry[] | undefined;
+  let stateFailure: SerializedError | undefined;
+  // Only a run that got as far as starting the agent has state worth reading.
+  if (executing && options.state)
+    try {
+      state = await readState(options.state, finishedAt);
+    } catch (error) {
+      stateFailure = serializeError(error);
+    }
   const execution = validateExecution({
     schemaVersion: 2,
     id,
@@ -531,8 +552,9 @@ export async function runAgent<I, O>(
     mode,
     status,
     startedAt,
-    finishedAt: now(),
+    finishedAt,
     events,
+    ...(state ? { state } : {}),
     inputAvailable,
     ...(inputAvailable ? { input } : {}),
     outputAvailable,
@@ -557,6 +579,9 @@ export async function runAgent<I, O>(
       redacted: false,
     },
   });
+  // The agent's own failure explains the run better than a state read that failed after it.
+  if (stateFailure && !failure)
+    throw new ExecutionError('Reading state after the run failed: ' + stateFailure.message, execution, 'harness');
   if (failure)
     throw new ExecutionError(
       'Agent ' + status + ': ' + failure.message,
@@ -564,4 +589,23 @@ export async function runAgent<I, O>(
       !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
     );
   return execution as CompletedExecution<I, O>;
+}
+async function readState(
+  read: NonNullable<RunOptions<unknown>['state']>,
+  finishedAt: string,
+): Promise<StateEntry[] | undefined> {
+  const values = await read();
+  if (!values || typeof values !== 'object' || Array.isArray(values))
+    throw Error('state must return an object of named values.');
+  const observedAt = new Date(Math.max(Date.now(), Date.parse(finishedAt))).toISOString();
+  const entries = Object.entries(values).map(([name, value]) => {
+    try {
+      // A lookup that finds nothing is worth recording too.
+      const captured = snapshot(value === undefined ? null : value);
+      return stateEntrySchema.parse({ id: randomUUID(), name, observedAt, value: captured });
+    } catch (error) {
+      throw Error('state ' + JSON.stringify(name) + ': ' + errorMessage(error));
+    }
+  });
+  return entries.length ? entries : undefined;
 }
