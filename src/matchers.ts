@@ -2,7 +2,7 @@ import { redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { Ajv } from 'ajv';
-import { executionSchema, serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
+import { citedIn, executionSchema, serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
 import {
   evaluate,
   type Redaction,
@@ -314,10 +314,16 @@ const builtins = {
     );
   },
   toHaveState(value: Subject, name: string, expected: unknown) {
-    const records = runs(value),
-      entry = records.flatMap((r) => r.state ?? []).filter((s) => s.name === name).at(-1);
-    if (!entry) throw Error('No state named ' + JSON.stringify(name) + ' was read. Pass state to run().');
-    const redacted = records.some((r) => r.provenance.redacted);
+    // On a conversation only the latest turn counts, so an earlier turn's value is never mistaken
+    // for the current one.
+    const record = runs(value).at(-1),
+      entry = record?.state?.find((s) => s.name === name);
+    if (!entry)
+      throw Error(
+        'No state named ' + JSON.stringify(name) + ' was read' + ('turns' in value ? ' on the latest turn' : '') +
+          '. Pass state to run().',
+      );
+    const redacted = record!.provenance.redacted;
     return {
       pass: redacted ? null : subset(entry.value, expected),
       explanation: 'state ' + name,
@@ -403,10 +409,8 @@ function wrap(matcher: string, check: Check) {
       if (!result || ![true, false, null].includes(result.pass) || typeof result.explanation !== 'string')
         return fail(Error('Invalid matcher result.'));
       if (result.evidenceIds?.length) {
-        const seen = new Set(
-          runs(subject as Subject).flatMap((r) => [...r.events, ...(r.state ?? [])].map((e) => e.id)),
-        );
-        if (result.evidenceIds.some((id) => !seen.has(id)))
+        const records = runs(subject as Subject);
+        if (result.evidenceIds.some((id) => !records.some((r) => citedIn(r, id))))
           return fail(Error('Unknown matcher evidence ID.'));
       }
       // A matcher that says which evidence was missing gets a message with the reason and a fix;

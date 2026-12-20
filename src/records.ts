@@ -252,6 +252,15 @@ export type Execution<I = unknown, O = unknown> = Readonly<
     provenance: Readonly<RecordShape['provenance']>;
   }
 >;
+/** What evidence an ID names: an event, or a state entry. Only events can establish an action. */
+export type Cited = { readonly event: AgentEvent } | { readonly state: StateEntry };
+/** Finds the evidence an ID names in a record. Citable IDs are its events' and its state's. */
+export function citedIn(record: Execution, id: string): Cited | undefined {
+  const event = record.events.find((e) => e.id === id);
+  if (event) return { event };
+  const state = record.state?.find((s) => s.id === id);
+  return state ? { state } : undefined;
+}
 export type CompletedExecution<I = unknown, O = unknown> = Execution<I, O> & {
   readonly status: 'completed';
   readonly input: I;

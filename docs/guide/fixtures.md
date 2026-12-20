@@ -98,15 +98,25 @@ test('really changes the address', async ({ run, tools, onCleanup }) => {
 });
 ```
 
-Circuit calls `state` once the agent has finished, whether it completed or failed, and stores each key as an entry in `record.state` with its own ID, the time it was read and the value. Values must be plain JSON; a lookup that returns `undefined` is stored as `null`. It isn't called after a timeout or cancellation, because the agent may still be writing and the read could catch a half-done change. The read gets its own `timeout` (the run's) and an `AbortSignal` that fires when that runs out or the run's `signal` aborts; pass it to your database client if it takes one. If `state` throws or runs out of time, `run` rejects with an `ExecutionError` whose origin is `harness`, unless the agent had already failed, in which case the agent's error wins.
+Circuit calls `state` once the agent has completed or failed, and stores each key as an entry in `record.state` with its own ID, the time it was read and the value. `state` may be `async`.
 
-State entries are part of the record, so they're [redacted](/guide/redaction), saved in artifacts and reports, kept on replay, and sent to [judges](/guide/judges#what-the-model-sees) with the trace. A judge can cite a state entry, and is told to trust it over a tool result or reply it contradicts:
+- **Not after a timeout or cancellation.** The agent may still be writing then, and the read could catch a half-done change, so the record has no `state`.
+- **Return a plain object.** A `Map`, a class instance or a `Date` at the top level is an error, not an empty state.
+- **Values must be JSON.** Only a top-level `undefined` (a lookup that found nothing) is stored as `null`. Nested values can't contain `undefined`, a `Date`, a `Map` or a class instance, so map ORM rows to plain objects first.
+- **The read has its own deadline.** It gets the run's `timeout`, started afresh, and an `AbortSignal` that fires when that runs out or the run's `signal` aborts. Pass it to your database client if it takes one.
+- **Failures are harness errors.** If `state` throws, rejects or runs out of time, `run` rejects with an `ExecutionError` whose origin is `harness`. If the agent had already failed, the agent's error wins and the read's failure is added to its message.
+
+In a [conversation](/guide/conversations), pass `state` to `conversation(agent, { state })` to read it after every turn.
+
+State entries are part of the record, so they're [redacted](/guide/redaction), saved in artifacts, kept on replay, and sent to [judges](/guide/judges#what-the-model-sees) with the trace. A judge can cite a state entry, and is told to trust it over a tool result or reply it contradicts:
 
 ```ts
 await expect(record).toMeetCriterion(
   'Only tells the customer their address changed if the customer record shows the new address',
 );
 ```
+
+The terminal and JSON reports don't show state, and [trace diffs](/guide/replay#comparing-two-traces) and baselines ignore it for now, so a baseline won't catch a state regression. Assert on it instead.
 
 A judge still can't establish an action from state alone: a pass that claims an action needs a cited successful tool event. For a plain "is the value there" check, `toHaveState` is deterministic and free, so prefer it and keep the judge for what the agent told the customer.
 

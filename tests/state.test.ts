@@ -3,6 +3,7 @@ import {
   createEnvironment,
   defineAdapter,
   controlled,
+  conversations,
   ExecutionError,
   loadExecution,
   replayExecution,
@@ -187,4 +188,69 @@ test('a state read that never settles is bounded by the timeout and the caller s
   const cancelled = (await pending) as ExecutionError;
   expect(cancelled.origin).toBe('harness');
   expect(cancelled.message).toBe('Reading state after the run failed: stop');
+});
+
+test('rejects state that would silently record nothing or is not JSON', async () => {
+  for (const [state, message] of [
+    [() => new Map([['a', 1]]), /state must return a plain object/],
+    [() => new Date(0), /state must return a plain object/],
+    [() => [1], /state must return a plain object/],
+    [() => ({ row: { a: 1, b: undefined } }), /state "row": Unsupported evidence at \$\.b/],
+    [async () => Promise.reject(Error('db down')), /Reading state after the run failed: db down/],
+  ] as const) {
+    const error = (await runAgent(() => 'ok', { input: null, state: state as never }).catch((e) => e)) as ExecutionError;
+    expect(error).toBeInstanceOf(ExecutionError);
+    expect(error.origin).toBe('harness');
+    expect(error.message).toMatch(message);
+  }
+  const nullProto = await runAgent(() => 'ok', {
+    input: null,
+    state: () => Object.assign(Object.create(null), { row: 1 }),
+  });
+  expect(nullProto.state?.[0]?.value).toBe(1);
+});
+
+test('when the agent and the state read both fail, the agent error wins and names the read', async () => {
+  const error = (await runAgent(
+    () => {
+      throw Error('boom');
+    },
+    {
+      input: null,
+      state: () => {
+        throw Error('db down');
+      },
+    },
+  ).catch((e) => e)) as ExecutionError;
+  expect(error.origin).toBe('agent');
+  expect(error.message).toBe('Agent failed: boom; reading state also failed: db down');
+  expect('state' in error.execution).toBe(false);
+});
+
+test('rejects two state entries with the same name', async () => {
+  const record = await runAgent(() => 'ok', { input: null, state: () => ({ row: 1 }) });
+  const twin = { ...record.state![0]!, id: 'another-id' };
+  expect(() => validateExecution({ ...record, state: [record.state![0]!, twin] })).toThrow(/state ID, name or time/);
+});
+
+test('toHaveState supports .not and, on a conversation, reads only the latest turn', async () => {
+  const record = await runAgent(() => 'ok', { input: null, state: () => ({ row: { n: 1 } }) });
+  expect(record).not.toHaveState('row', { n: 2 });
+  expect(() => expect(record).not.toHaveState('row', { n: 1 })).toThrow(/Expected not state row/);
+
+  let turn = 0;
+  const chat = conversations((agent, options) => runAgent(agent, options))(
+    defineAdapter<string, string>({
+      name: 'chat',
+      capabilities: { ...controlled, conversation: true },
+      execute: (input) => 'echo ' + input,
+    }),
+    { state: () => (++turn === 1 ? { first: true, row: 1 } : { row: 2 }) },
+  );
+  await chat.send('a');
+  await chat.send('b');
+  expect(chat.turns.map((t) => t.state?.length)).toEqual([2, 1]);
+  expect(chat).toHaveState('row', 2);
+  expect(() => expect(chat).toHaveState('first', true)).toThrow(/on the latest turn/);
+  expect(chat.branch(1).turns[0]!.state?.[0]?.name).toBe('first');
 });

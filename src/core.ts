@@ -18,10 +18,8 @@ import {
   metadataSchema,
   messageSchema,
   metrics,
-  errorMessage,
   serializeError,
   snapshot,
-  stateEntrySchema,
   unknownMetadata,
   usageSchema,
   validateExecution,
@@ -37,6 +35,7 @@ import {
   type Usage,
 } from './records.js';
 import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
+import { readState, type StateReader } from './state.js';
 export * from './records.js';
 export * from './controllers.js';
 export { controlledTools } from './sdk/tools.js';
@@ -80,7 +79,7 @@ export interface RunOptions<I> {
    * so matchers and judges can check what really happened. Values must be plain JSON data. The
    * read gets its own `timeout` and the run's `signal`; `signal` aborts when either runs out.
    */
-  state?: (signal: AbortSignal) => MaybePromise<Readonly<Record<string, unknown>>>;
+  state?: StateReader;
 }
 /**
  * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
@@ -540,7 +539,7 @@ export async function runAgent<I, O>(
   // cancellation the adapter may still be writing, so a read then could catch a half-done change.
   if (executing && status !== 'timed_out' && status !== 'cancelled' && options.state)
     try {
-      state = await readState(options.state, finishedAt, options.timeout, external);
+      state = await readState(options.state, { finishedAt, timeout: options.timeout, signal: external });
     } catch (error) {
       stateFailure = serializeError(error);
     }
@@ -586,44 +585,10 @@ export async function runAgent<I, O>(
     throw new ExecutionError('Reading state after the run failed: ' + stateFailure.message, execution, 'harness');
   if (failure)
     throw new ExecutionError(
-      'Agent ' + status + ': ' + failure.message,
+      'Agent ' + status + ': ' + failure.message +
+        (stateFailure ? '; reading state also failed: ' + stateFailure.message : ''),
       execution,
       !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
     );
   return execution as CompletedExecution<I, O>;
-}
-/** Reads `state` under its own deadline (the run's `timeout`) and the caller's signal. */
-async function readState(
-  read: NonNullable<RunOptions<unknown>['state']>,
-  finishedAt: string,
-  timeout: number | undefined,
-  external: AbortSignal | undefined,
-): Promise<StateEntry[] | undefined> {
-  const deadline = new AbortController();
-  const timer =
-    timeout === undefined
-      ? undefined
-      : setTimeout(() => deadline.abort(Error('state timed out after ' + timeout + 'ms')), timeout);
-  const signal = external ? AbortSignal.any([external, deadline.signal]) : deadline.signal;
-  let values;
-  try {
-    signal.throwIfAborted();
-    values = await raceAbort(Promise.resolve().then(() => read(signal)), signal);
-  } finally {
-    clearTimeout(timer);
-    if (!deadline.signal.aborted) deadline.abort(Error('state read has ended.'));
-  }
-  if (!values || typeof values !== 'object' || Array.isArray(values))
-    throw Error('state must return an object of named values.');
-  const observedAt = new Date(Math.max(Date.now(), Date.parse(finishedAt))).toISOString();
-  const entries = Object.entries(values).map(([name, value]) => {
-    try {
-      // A lookup that finds nothing is worth recording too.
-      const captured = snapshot(value === undefined ? null : value);
-      return stateEntrySchema.parse({ id: randomUUID(), name, observedAt, value: captured });
-    } catch (error) {
-      throw Error('state ' + JSON.stringify(name) + ': ' + errorMessage(error));
-    }
-  });
-  return entries.length ? entries : undefined;
 }

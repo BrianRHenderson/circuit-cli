@@ -35,6 +35,7 @@ const resumed = conversation(agent, { from: earlier.turns });
 | `history` | Seed messages: `{ role: 'user' \| 'assistant' \| 'system', content }` |
 | `from` | Resume from a recorded sequence of turns |
 | `timeout` | Per-turn timeout |
+| `state` | Read after every turn, like `run`'s [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace) |
 
 ## Sending
 
