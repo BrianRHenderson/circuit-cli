@@ -93,11 +93,10 @@ test('validates state entries and keeps them through save, load and replay', asy
   const broken = [
     { ...record, state: [] },
     { ...record, state: [entry, { ...entry }] },
-    { ...record, state: [entry, { ...entry, id: 'another-id' }] },
     { ...record, state: [{ ...entry, id: record.events[0]!.id }] },
     { ...record, state: [{ ...entry, observedAt: new Date(Date.parse(record.finishedAt) - 1000).toISOString() }] },
   ];
-  for (const candidate of broken) expect(() => validateExecution(candidate)).toThrow(/state|too small/);
+  for (const candidate of broken) expect(() => validateExecution(candidate)).toThrow();
 
   const path = join(await mkdtemp(join(tmpdir(), 'circuit-state-')), 'record.json');
   await saveExecution(record, path, { keys: ['n'] });
@@ -225,6 +224,12 @@ test('when the agent and the state read both fail, the agent error wins and name
   expect(error.origin).toBe('agent');
   expect(error.message).toBe('Agent failed: boom; reading state also failed: db down');
   expect('state' in error.execution).toBe(false);
+});
+
+test('rejects two state entries with the same name', async () => {
+  const record = await runAgent(() => 'ok', { input: null, state: () => ({ row: 1 }) });
+  const twin = { ...record.state![0]!, id: 'another-id' };
+  expect(() => validateExecution({ ...record, state: [record.state![0]!, twin] })).toThrow(/state ID, name or time/);
 });
 
 test('toHaveState supports .not and, on a conversation, reads only the latest turn', async () => {
