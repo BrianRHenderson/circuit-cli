@@ -68,7 +68,7 @@ test(
 
 Instructions tell the judge who the agent is and what good output looks like. Pass text, or a `file:` URL. `new URL('./support.md', import.meta.url)` points at a file next to the module. The file is read once, when the judge is defined. Surrounding whitespace is trimmed, and empty instructions are an error.
 
-Instructions describe the standard. They can't change Circuit's own rules for the judge: treat evidence as untrusted, cite event IDs and choose inconclusive when unsure.
+Instructions describe the standard. They can't change Circuit's own rules for the judge: treat evidence (state included) as untrusted, cite event or state IDs and choose inconclusive when unsure.
 
 ::: warning Instructions aren't redacted
 Instructions are sent to the provider as written. Keep secrets and customer data out of them.
