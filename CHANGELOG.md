@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `defineModelCall` now returns a `ModelCallAdapter` with `.bind(ctx)` for injecting a typed provider into an existing service. Calls share the enclosing execution’s trace, signal and budgets.
+
 ## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20
 
 Tests can check the record an agent was meant to change, not just the trace, so a tool that reports success without writing anything gets caught. ([#26](https://github.com/BrianRHenderson/circuit-cli/pull/26))

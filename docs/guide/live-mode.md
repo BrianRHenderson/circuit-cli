@@ -48,6 +48,8 @@ For estimated costs, use `source: 'estimate'` and set `pricing` to a description
 
 ## Single-call units
 
+To use a model call inside a worker, [inject a provider method](/guide/wrapping-agents#inject-a-provider-method) with `unit.bind(ctx)`.
+
 Not every model call lives in an agent loop. For code that sends one prompt and parses the reply, with no tools, `defineModelCall` builds the adapter:
 
 ```ts

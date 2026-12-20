@@ -157,6 +157,10 @@ export function functionAdapter<I, O>(execute: (input: I) => MaybePromise<O>): A
     execute: (input) => execute(input),
   };
 }
+export interface ModelCallAdapter<I, O> extends Adapter<I, O> {
+  /** Inject this model call as a provider for the lifetime of the current execution. */
+  bind(context: ExecutionContext): (input: I) => Promise<O>;
+}
 /**
  * An adapter for code that makes one model call and no tool calls: a prompt goes in, the model's
  * text comes back, and `parse` turns it into the result. In mock mode the reply comes from
@@ -172,27 +176,29 @@ export function defineModelCall<I, O = string>(options: {
   /** Turns the model's text into the result. Default: the text itself. */
   parse?: (text: string) => MaybePromise<O>;
   metadata?: Partial<Metadata>;
-}): Adapter<I, O> {
+}): ModelCallAdapter<I, O> {
+  async function execute(input: I, context: ExecutionContext): Promise<O> {
+    const prompt = options.prompt ? options.prompt(input) : input;
+    const call = options.call;
+    const response = await context.callModel(
+      prompt,
+      call &&
+        (async (signal) => {
+          const reply = await call(prompt, signal);
+          return typeof reply === 'string'
+            ? { result: { type: 'text' as const, text: reply } }
+            : { result: { type: 'text' as const, text: reply.text }, ...(reply.usage ? { usage: reply.usage } : {}) };
+        }),
+    );
+    if (response.type !== 'text') throw Error('Model call "' + options.name + '" expected a text reply.');
+    return (options.parse ? await options.parse(response.text) : response.text) as O;
+  }
   return {
     name: options.name,
     capabilities: { tools: 'unavailable', models: 'complete', live: !!options.call },
     ...(options.metadata ? { metadata: options.metadata } : {}),
-    async execute(input, context) {
-      const prompt = options.prompt ? options.prompt(input) : input;
-      const call = options.call;
-      const response = await context.callModel(
-        prompt,
-        call &&
-          (async (signal) => {
-            const reply = await call(prompt, signal);
-            return typeof reply === 'string'
-              ? { result: { type: 'text' as const, text: reply } }
-              : { result: { type: 'text' as const, text: reply.text }, ...(reply.usage ? { usage: reply.usage } : {}) };
-          }),
-      );
-      if (response.type !== 'text') throw Error('Model call "' + options.name + '" expected a text reply.');
-      return (options.parse ? await options.parse(response.text) : response.text) as O;
-    },
+    execute,
+    bind: (context) => (input) => execute(input, context),
   };
 }
 export async function runAgent<I, O>(
