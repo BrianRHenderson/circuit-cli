@@ -116,7 +116,7 @@ await expect(record).toMeetCriterion(
 );
 ```
 
-The terminal and JSON reports don't show state, and [trace diffs](/guide/replay#comparing-two-traces) and baselines ignore it for now, so a baseline won't catch a state regression. Assert on it instead.
+The terminal and JSON reports don't show state, and [trace diffs](/guide/replay#comparing-two-traces) and baselines ignore it for now, so a baseline won't catch a state regression. Assert on it instead. See [KNOWN_ISSUES.md](https://github.com/BrianRHenderson/circuit-cli/blob/main/KNOWN_ISSUES.md).
 
 A judge still can't establish an action from state alone: a pass that claims an action needs a cited successful tool event. For a plain "is the value there" check, `toHaveState` is deterministic and free, so prefer it and keep the judge for what the agent told the customer.
 

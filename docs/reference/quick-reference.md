@@ -45,8 +45,8 @@ A plain function works too: `run((name: string) => 'Hi ' + name, { input: 'Ada' 
 
 | Fixture | Use |
 | --- | --- |
-| `run(agent, { input, history?, budget?, timeout?, mode? })` | Run once and get a frozen record |
-| `conversation(agent, { history? })` | Multi-turn chat. See [Conversations](#conversations) |
+| `run(agent, { input, history?, budget?, timeout?, mode?, state? })` | Run once and get a frozen record. `state` reads the real record afterwards. |
+| `conversation(agent, { history?, state? })` | Multi-turn chat. See [Conversations](#conversations) |
 | `tools` | `mock`, `forbid`, `intercept`, `invoke` |
 | `model` | `respondWithText`, `respondWithToolCall`, `respondWithToolCalls`, `respond`, `stream`, `rejectOnce`, `connect` |
 | `soft(fn)` | Record a failure and keep going |

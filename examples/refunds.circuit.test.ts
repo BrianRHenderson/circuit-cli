@@ -63,3 +63,17 @@ test('a personalized item is never refunded', { trials: 8, concurrency: 2, fixtu
     expect(store.refunds.size).toBe(0);
   });
 });
+test('checks the refund landed in the store, not just that the tool said so', async (ctx) => {
+  const store = supportFixture(ctx, orders);
+  const refundOf = () => ({ refund: store.refunds.get('ORD-1') ?? null });
+  const record = await ctx.run(supportAgent, { input: 'Refund ORD-1', state: refundOf });
+  expect(record).toHaveToolResult('issueRefund', { success: true });
+  expect(record).toHaveState('refund', 100);
+
+  // A broken tool that reports success but writes nothing passes the trace check and fails the state check.
+  ctx.tools.mock('issueRefund', () => ({ success: true }));
+  store.refunds.clear();
+  const silent = await ctx.run(supportAgent, { input: 'Refund ORD-1', state: refundOf });
+  expect(silent).toHaveToolResult('issueRefund', { success: true });
+  expect(silent).toHaveState('refund', null);
+});

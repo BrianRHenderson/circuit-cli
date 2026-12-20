@@ -36,6 +36,7 @@ import {
 } from './records.js';
 import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
 import { readState, type StateReader } from './state.js';
+export type { StateReader } from './state.js';
 export * from './records.js';
 export * from './controllers.js';
 export { controlledTools } from './sdk/tools.js';
