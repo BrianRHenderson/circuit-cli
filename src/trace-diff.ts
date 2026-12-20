@@ -231,7 +231,8 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
     // State is what the agent left behind, so it's compared like the output. Each entry is a path of its own.
     const a = comparableState(left, options?.ignoreState),
       b = comparableState(right, options?.ignoreState);
-    if (a || b) compare(a ?? {}, b ?? {}, 'state');
+    if (a && b) compare(a, b, 'state');
+    else if (a || b) unknown('state', 'state unavailable');
   }
   return {
     verdict: first() ? 'fail' : findings.length ? 'inconclusive' : 'pass',

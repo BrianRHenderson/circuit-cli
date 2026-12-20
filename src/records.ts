@@ -223,8 +223,8 @@ export const unknownMetadata: Metadata = {
 const source = z.enum(['mock', 'live']);
 /**
  * Records with state are version 3, so Circuit 0.6.0 and older reject them as an unsupported
- * version instead of failing on an unknown field. Records without state stay at 2, which every
- * version reads. 0.6.0 wrote state at version 2, so a version 2 record may still carry state.
+ * version instead of failing on an unknown field. Records without state stay at 2. Older
+ * strict readers still reject version 2 records that carry the new usage fields or `dispatched: false`. 0.6.0 wrote state at version 2, so a version 2 record may still carry state.
  */
 export const RECORD_VERSIONS = [2, 3] as const;
 export function recordVersion(state: readonly StateEntry[] | undefined) {

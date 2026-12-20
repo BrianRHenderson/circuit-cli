@@ -1,6 +1,7 @@
 // Judges on OpenAI's Chat Completions API, and on servers that speak it (Ollama, gateways).
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
+import { partOf } from '../internal.js';
 import { postJSON } from './http.js';
 import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
@@ -36,8 +37,8 @@ const completionSchema = z.object({
 
 function readCompletion(body: z.infer<typeof completionSchema>): TransportReply {
   const { message } = body.choices[0]!;
-  const cached = body.usage?.prompt_tokens_details?.cached_tokens;
-  const reasoning = body.usage?.completion_tokens_details?.reasoning_tokens;
+  const cached = partOf(body.usage?.prompt_tokens_details?.cached_tokens, body.usage?.prompt_tokens);
+  const reasoning = partOf(body.usage?.completion_tokens_details?.reasoning_tokens, body.usage?.completion_tokens);
   return {
     model: body.model,
     ...(message.refusal
@@ -46,8 +47,8 @@ function readCompletion(body: z.infer<typeof completionSchema>): TransportReply 
     ...(body.usage?.total_tokens != null && { tokens: body.usage.total_tokens }),
     ...(body.usage?.prompt_tokens != null && { inputTokens: body.usage.prompt_tokens }),
     ...(body.usage?.completion_tokens != null && { outputTokens: body.usage.completion_tokens }),
-    ...(cached != null && { cachedTokens: cached }),
-    ...(reasoning != null && { reasoningTokens: reasoning }),
+    ...(cached !== undefined && { cachedTokens: cached }),
+    ...(reasoning !== undefined && { reasoningTokens: reasoning }),
   };
 }
 

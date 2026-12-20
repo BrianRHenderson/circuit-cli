@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { asSchema, type ToolSet } from 'ai';
 import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { toolCalls } from '../internal.js';
+import { partOf, toolCalls } from '../internal.js';
 import { estimate, type Pricing } from '../sdk/route.js';
 
 export type { Pricing } from '../sdk/route.js';
@@ -37,10 +37,10 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
           .join(''),
       };
   const usage: Usage = estimate(reply.usage.inputTokens.total, reply.usage.outputTokens.total, pricing);
-  const { cacheRead } = reply.usage.inputTokens;
-  const { reasoning } = reply.usage.outputTokens;
-  if (cacheRead != null) usage.cachedTokens = cacheRead;
-  if (reasoning != null) usage.reasoningTokens = reasoning;
+  const cacheRead = partOf(reply.usage.inputTokens.cacheRead, reply.usage.inputTokens.total);
+  const reasoning = partOf(reply.usage.outputTokens.reasoning, reply.usage.outputTokens.total);
+  if (cacheRead !== undefined) usage.cachedTokens = cacheRead;
+  if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   if (reply.response?.modelId) usage.model = reply.response.modelId;
   return { result, usage };
 }

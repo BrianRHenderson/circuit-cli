@@ -110,6 +110,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
+    if (suite.state || local.state) throw Error('state must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };

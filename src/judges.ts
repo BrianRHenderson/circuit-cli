@@ -60,7 +60,9 @@ function appealSettings(name: string, appeal: AppealOptions, instructions?: stri
 /**
  * What identifies an appeals judge before any appeal runs: its model, its name and instructions
  * when it's a judge, and the sample rates. It's part of the first judge's hash, so a baseline
- * notices a changed appeals judge whether or not a run happened to appeal anything.
+ * notices a changed appeals judge whether or not a run happened to appeal anything. An appeals
+ * evaluator that is neither a judge nor a provider evaluator counts only through its `identity`,
+ * so a custom one without it can be replaced without changing the hash.
  */
 function appealIdentity(appeal: AppealSettings) {
   const judge = appeal.judge as Partial<Judge>;
@@ -102,7 +104,7 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
     options.instructions === undefined ? undefined : readInstructions(name, options.instructions);
   const appeal =
     options.appeal === undefined ? undefined : appealSettings(name, options.appeal, instructions);
-  // Without an appeal the hash is what it was before 0.6.1, so baselines of such judges still match.
+  // Without an appeal the hash is what it was before 0.7.0, so baselines of such judges still match.
   const appealKey = appeal === undefined ? {} : { appeal: appealIdentity(appeal) };
   const rubric = Object.freeze(
     Object.fromEntries(

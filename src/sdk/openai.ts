@@ -1,7 +1,7 @@
 // OpenAI Chat Completions: client.chat.completions.create, through Circuit.
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { toolCalls } from '../internal.js';
+import { partOf, toolCalls } from '../internal.js';
 import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
 
 /** The parts of an OpenAI chat completion Circuit reads and writes. */
@@ -58,11 +58,11 @@ function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
     ? { type: 'tool_calls', calls }
     : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
   const usage = reply.usage ? estimate(reply.usage.prompt_tokens, reply.usage.completion_tokens, pricing) : {};
-  const cached = reply.usage?.prompt_tokens_details?.cached_tokens;
-  const reasoning = reply.usage?.completion_tokens_details?.reasoning_tokens;
+  const cached = partOf(reply.usage?.prompt_tokens_details?.cached_tokens, reply.usage?.prompt_tokens);
+  const reasoning = partOf(reply.usage?.completion_tokens_details?.reasoning_tokens, reply.usage?.completion_tokens);
   if (reply.usage?.total_tokens != null) usage.tokens = reply.usage.total_tokens;
-  if (cached != null) usage.cachedTokens = cached;
-  if (reasoning != null) usage.reasoningTokens = reasoning;
+  if (cached !== undefined) usage.cachedTokens = cached;
+  if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   if (reply.model) usage.model = reply.model;
   return { result, usage };
 }

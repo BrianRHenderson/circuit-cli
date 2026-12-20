@@ -387,7 +387,9 @@ export async function compareBaseline(
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
     // A baseline older than version 3 never recorded state, so it can't show a change.
-    const stateChanged = !!before?.states && !!after?.states && !isDeepStrictEqual(before.states, after.states);
+    const stateChanged = !!before?.states?.length &&
+      !!after?.states?.length &&
+      !isDeepStrictEqual(before.states, after.states);
     const decisions =
       checks &&
       rules.flatMap((spec): RuleDecision[] => {

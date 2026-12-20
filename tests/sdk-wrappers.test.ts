@@ -76,6 +76,27 @@ describe('wrapOpenAI', () => {
     expect(record.metrics).toMatchObject({ tokens: 15, inputTokens: 10, outputTokens: 5, cachedTokens: 4, reasoningTokens: 2, cost: 0.00002 });
   });
 
+  test('a cached or reasoning count above its total is dropped, not failed', async () => {
+    const client = new FakeOpenAI();
+    const create = client.chat.completions.create;
+    client.chat.completions.create = async function (this: { owner: FakeOpenAI }, ...args: Parameters<typeof create>) {
+      const reply = await create.apply(this, args);
+      reply.usage = {
+        prompt_tokens: 10,
+        completion_tokens: 5,
+        total_tokens: 15,
+        prompt_tokens_details: { cached_tokens: 12 },
+        completion_tokens_details: { reasoning_tokens: 9 },
+      };
+      return reply;
+    };
+    const record = await runAgent(openAIAgent(client), { input: 'hi', mode: 'live' }, createEnvironment());
+    expect(record.status).toBe('completed');
+    expect(record.metrics).toMatchObject({ tokens: 15, inputTokens: 10, outputTokens: 5 });
+    expect(record.metrics.cachedTokens).toBeUndefined();
+    expect(record.metrics.reasoningTokens).toBeUndefined();
+  });
+
   test('leaves the rest of the client alone and rejects streaming', async () => {
     const client = new FakeOpenAI();
     const env = createEnvironment();

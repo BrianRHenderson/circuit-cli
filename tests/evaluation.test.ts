@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest';
+import { modelEvaluator } from '../src/providers/model.js';
 import {
   evaluate,
   calibrate,
@@ -73,6 +74,23 @@ test('calibrates reviewed policy examples, preserving critical disagreements and
     },
   });
   expect(bad).toMatchObject({ agreement: 0.5, criticalViolations: 3, inconsistent: 3 });
+});
+test('judge usage keeps only token counts, and drops a cached count above its total', async () => {
+  const record = await runAgent(() => 'ok', { input: 'x' });
+  const reply = (extra: object) => ({
+    model: 'v1',
+    text: JSON.stringify({ verdict: 'pass', ids: [record.events.at(-1)!.id], explanation: 'Fine.' }),
+    inputTokens: 10,
+    outputTokens: 2,
+    cachedTokens: 3,
+    ...extra,
+  });
+  const finding = await evaluate(
+    record,
+    'ok',
+    modelEvaluator({ provider: 'custom', model: 'm' }, async () => reply({ cost: 1, raw: { id: 'r' } }) as never),
+  );
+  expect(finding.usage).toEqual({ tokens: 12, inputTokens: 10, outputTokens: 2, cachedTokens: 3 });
 });
 test('sends a redacted packet to the provider and keeps evaluator usage separate', async () => {
   const record = await runAgent(() => ({ message: '30 days', password: 'secret-value' }), {

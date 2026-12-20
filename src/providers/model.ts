@@ -28,6 +28,13 @@ export interface StructuredPrompt {
 /** Sends one prompt to a provider and returns its answer, which is JSON matching the prompt's schema. */
 export type StructuredModel = (prompt: StructuredPrompt) => Promise<TransportReply>;
 
+const usageFields = ['tokens', 'inputTokens', 'outputTokens', 'cachedTokens', 'reasoningTokens'] as const;
+
+/** The usage a reply reports. Other fields of a custom transport's reply are not usage and are left out. */
+function tokenUsage(reply: TransportReply) {
+  return Object.fromEntries(usageFields.flatMap((field) => (reply[field] === undefined ? [] : [[field, reply[field]]])));
+}
+
 /** A judge on top of any provider's structured model: it asks for a verdict in `verdictReplyJSONSchema`. */
 export function modelEvaluator(
   identity: { provider: string; model: string },
@@ -45,7 +52,8 @@ export function modelEvaluator(
       const reply = context
         ? await context.modelCall(call, maxModelCallCost)
         : await unbudgetedModelCall(call);
-      const { model: version, text, refusal, ...usage } = reply;
+      const { model: version, text, refusal } = reply;
+      const usage = tokenUsage(reply);
       const shared = {
         criterion: requirement.criterion,
         evaluator: { ...identity, version },

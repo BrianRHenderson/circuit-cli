@@ -340,6 +340,18 @@ describe('init', () => {
     const lines = await initLines(dir, { ask: async () => true });
     expect(lines.some((line) => line.includes("won't apply to Circuit tests"))).toBe(false);
   });
+  test('ignores a commented projects list and still warns about packages it leaves out', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { workspaces: ['packages/*'], devDependencies: { vitest: '^4.0.0' } });
+    await write(dir, 'vitest.config.ts', "// projects: ['packages/*']\nexport default {};\n");
+    await write(dir, 'packages/b/package.json', { scripts: { test: 'vitest run' } });
+    await write(dir, 'packages/b/vitest.config.ts', 'export default {};\n');
+    expect((await initLines(dir, { ask: async () => true })).some((line) => line.includes("won't apply to Circuit tests"))).toBe(true);
+    await write(dir, 'vitest.config.ts', "export default { test: { projects: ['packages/a'] } };\n");
+    await write(dir, 'packages/a/package.json', { scripts: { test: 'vitest run' } });
+    const lines = await initLines(dir, { ask: async () => true });
+    expect(lines.some((line) => line.includes('packages/b/vitest.config.ts'))).toBe(true);
+  });
   test('inside a workspace package, covers that package only', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { workspaces: ['packages/*'] });

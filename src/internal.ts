@@ -34,6 +34,15 @@ export function usageCoverage(m: { tokens: number | null; cost: number | null } 
       : 'unavailable';
 }
 
+/**
+ * A part of a token total, such as cached input or reasoning output, or undefined when it exceeds the
+ * total. Some providers count those outside the total; a count that can't be right is left out rather
+ * than failing a call that was already paid for.
+ */
+export function partOf(count: number | null | undefined, total: number | null | undefined) {
+  return count == null || (total != null && count > total) ? undefined : count;
+}
+
 export function toolCalls(response: ModelResponse) {
   return response.type === 'tool_calls' ? response.calls : response.type === 'tool_call' ? [response] : [];
 }

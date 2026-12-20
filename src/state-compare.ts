@@ -4,7 +4,8 @@ import { fingerprint, type Execution } from './records.js';
 
 /**
  * Dot paths into state, starting with the entry's name: `order.updatedAt`, `order.items.*.id`.
- * `*` matches any one key or array index. A bare name, such as `session`, leaves out the whole entry.
+ * `*` matches any one key or array index. Paths split on `.` with no escape, so an entry name or key that
+ * contains a dot can't be targeted; give volatile entries dot-free names. A bare name, such as `session`, leaves out the whole entry.
  */
 export type StateIgnore = readonly string[];
 

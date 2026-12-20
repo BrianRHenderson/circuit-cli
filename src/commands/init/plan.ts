@@ -1,7 +1,7 @@
 // Works out what `circuit init` would do in a folder, without changing anything.
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { findConfigFile } from '../../config-file.js';
 import { manifest } from '../../package.js';
 import { readPackageJson } from './package-json.js';
@@ -58,8 +58,12 @@ export async function planInit(cwd: string): Promise<InitPlan> {
   }
   const workspace = scope.kind === 'workspace';
   // A root `projects` config runs each package's Circuit tests under its own config.
-  const packageConfigs = workspace && !(await declaresProjects(root))
-    ? dirs.slice(1).flatMap((dir) => vitestConfigNames.map((name) => join(dir, name)).filter((file) => existsSync(file)))
+  const projects = workspace ? await rootProjects(root) : undefined;
+  const packageConfigs = workspace
+    ? dirs
+        .slice(1)
+        .filter((dir) => !projects || !listsPackage(projects, relative(root, dir)))
+        .flatMap((dir) => vitestConfigNames.map((name) => join(dir, name)).filter((file) => existsSync(file)))
     : [];
   return {
     root,
@@ -71,10 +75,22 @@ export async function planInit(cwd: string): Promise<InitPlan> {
   };
 }
 
-/** Whether the root Vitest config has a `projects` list. A text check: init never runs the config. */
-async function declaresProjects(root: string) {
+/** Removes `//` and block comments, so commented-out settings don't match a text check. */
+function stripComments(text: string) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+/** The root Vitest config's text when it has a `projects` list, else undefined. A text check: init never runs the config. */
+async function rootProjects(root: string) {
   const file = vitestConfigNames.map((name) => join(root, name)).find((path) => existsSync(path));
-  return !!file && /\bprojects\s*:/.test(await readFile(file, 'utf8').catch(() => ''));
+  const text = file ? stripComments(await readFile(file, 'utf8').catch(() => '')) : '';
+  return /\bprojects\s*:/.test(text) ? text : undefined;
+}
+
+/** Whether the config text names a package folder, or a glob over its parent such as `packages/*`. */
+function listsPackage(text: string, folder: string) {
+  const path = folder.split(sep).join('/');
+  return text.includes(path) || text.includes(dirname(path) + '/*');
 }
 
 /** Which package folders init checks: every package at a workspace root, else only `root`. */
@@ -94,5 +110,5 @@ async function scopeOf(root: string): Promise<{ scope: InitScope; dirs: string[]
  * a commented-out `// include:` line doesn't count.
  */
 export function setsInclude(config: string) {
-  return /\binclude\s*:/.test(config.replace(/^\s*\/\/.*$/gm, ''));
+  return /\binclude\s*:/.test(stripComments(config));
 }

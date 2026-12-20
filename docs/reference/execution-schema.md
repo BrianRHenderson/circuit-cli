@@ -1,10 +1,10 @@
 ---
-description: The full schema v2 execution record and every event type.
+description: The full schema v2 and v3 execution record and every event type.
 ---
 
 # Execution schema
 
-Execution records use **schema version 2**. Records are validated against this schema when created and when loaded. Unknown fields are rejected.
+Execution records use **schema version 2 or 3** (3 when the record has state). Records are validated against this schema when created and when loaded. Unknown fields are rejected.
 
 ## Record
 
@@ -137,7 +137,7 @@ Values the test read after the agent finished, through `run`'s [`state` option](
 | `observedAt` | ISO 8601 string | When it was read, no earlier than `finishedAt` |
 | `value` | JSON | The value read. `undefined` is stored as `null`. |
 
-Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2 and load in every version. Circuit 0.6.0 wrote state at version 2; newer versions still read those records.
+Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Older strict readers only load version 2 records that lack the token usage fields (`inputTokens`, `outputTokens`, `cachedTokens`, `reasoningTokens`) and the `dispatched: false` failure marker. Circuit 0.6.0 wrote state at version 2; newer versions still read those records.
 
 ## Types
 

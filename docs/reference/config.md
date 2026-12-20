@@ -66,7 +66,7 @@ See [Budgets and timeouts](/guide/budgets).
 | `directory` | `string` | `'.circuit'` | Where artifacts and baselines are written |
 | `redaction` | `{ keys?: string[], secrets?: string[] }` | `{}` | Extra [redaction](/guide/redaction) rules |
 | `evaluation` | `boolean` | `true` | `false` forbids evaluator calls at every layer |
-| `state` | `{ ignore?: string[] }` | `{}` | State paths that [trace diffs and baselines](/guide/fixtures#checking-the-record-not-just-the-trace) leave out, such as `order.updatedAt` or `order.items.*.id` |
+| `state` | `{ ignore?: string[] }` | `{}` | State paths that [trace diffs and baselines](/guide/fixtures#checking-the-record-not-just-the-trace) leave out, such as `order.updatedAt` or `order.items.*.id`. Paths split on `.`, so entry names and keys that contain a dot can't be targeted. Set at project scope only |
 
 ### Judges
 

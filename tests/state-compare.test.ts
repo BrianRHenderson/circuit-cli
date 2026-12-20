@@ -1,7 +1,7 @@
 import { test, expect } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { defineAdapter, runAgent, runTrials, type Execution } from '../src/index.js';
 import { comparableState } from '../src/state-compare.js';
 import { compareTraces } from '../src/trace-diff.js';
@@ -41,7 +41,11 @@ test('trace diffs compare state, minus ignored paths', async () => {
     { path: 'state.order.status', kind: 'difference', left: 'paid', right: 'refunded' },
   ]);
   const none = await runAgent(agent, { input: 'go' });
-  expect(compareTraces(paid, none).findings[0]).toMatchObject({ path: 'state.order', right: undefined });
+  // State on one side only is missing evidence, not a difference.
+  expect(compareTraces(paid, none)).toMatchObject({
+    verdict: 'inconclusive',
+    findings: [{ path: 'state', kind: 'unknown' }],
+  });
   expect(compareTraces(paid, later, { keys: ['updatedAt'] })).toMatchObject({ verdict: 'inconclusive' });
 });
 
@@ -72,6 +76,26 @@ test('baselines flag a change in the state the agent left, minus ignored paths',
     expect((await compareBaseline(dir, 'before', await runOf({ order: order('paid', 't2') })))[0]!.stateChanged).toBe(true);
     changed.comparison[0]!.rules = [];
     expect(terminal(changed)).toContain('WARNING the state the agent left changed');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a baseline saved without state does not report a state change once there is state', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'state-baselines-'));
+  try {
+    const bare = await runTrials(async (env) => void env.records.push(await runAgent(agent, { input: 'go' })), { trials: 1 });
+    const run: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 0,
+      cases: [{ id: 'a', name: 'case', location: 'file', verdict: 'pass', message: '', report: { ...bare, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
+    };
+    const saved = JSON.parse(await readFile(await saveBaseline(dir, 'bare', run), 'utf8'));
+    expect(saved.cases[0].states).toEqual([]);
+    const stateful = await runOf({ order: order('paid', 't1') });
+    stateful.cases[0]!.report!.testId = 'a';
+    expect((await compareBaseline(dir, 'bare', stateful))[0]).toMatchObject({ state: 'matched', stateChanged: false });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
