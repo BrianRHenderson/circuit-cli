@@ -9,7 +9,15 @@ import {
 } from './core.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
-import { MAX_TIMER_MS, raceAbort, verdictForName } from './internal.js';
+import {
+  MAX_TIMER_MS,
+  raceAbort,
+  verdictForName,
+  partialField,
+  tokenFields,
+  type TokenField,
+  type TokenCounts,
+} from './internal.js';
 export type Cleanup = () => MaybePromise<void>;
 export interface TrialEnvironment extends Environment {
   trialId: string;
@@ -117,7 +125,7 @@ export function summarizeMetrics(attempts: Attempt[]) {
       : null;
   }
   // Keep subtotals separate from complete totals used for comparisons and averages.
-  function subtotal(field: 'tokens' | 'cost') {
+  function subtotal(field: 'tokens' | 'cost' | TokenField) {
     let known: number | undefined;
     for (const record of records) {
       for (const event of record.events) {
@@ -127,6 +135,19 @@ export function summarizeMetrics(attempts: Attempt[]) {
       }
     }
     return known;
+  }
+  function breakdown(values: (TokenCounts | undefined)[], agent = false) {
+    const result: TokenCounts & Partial<Record<(typeof partialField)[TokenField], number>> = {};
+    for (const field of tokenFields) {
+      const counts = values.map((value) => value?.[field]);
+      const total = sum(counts);
+      if (total !== null) result[field] = total;
+      else {
+        const partial = agent ? subtotal(field) : sum(counts.filter((value) => value !== undefined));
+        if (partial != null) result[partialField[field]] = partial;
+      }
+    }
+    return result;
   }
   const tokens = sum(records.map((r) => r.metrics.tokens)),
     cost = sum(records.map((r) => r.metrics.cost)),
@@ -140,6 +161,10 @@ export function summarizeMetrics(attempts: Attempt[]) {
   ]);
   const evaluatorCost = sum(usages.map((u) => u?.cost));
   return {
+    ...breakdown(
+      records.map((record) => record.metrics),
+      true,
+    ),
     executions: n,
     median: n ? (durations[Math.floor((n - 1) / 2)]! + durations[Math.floor(n / 2)]!) / 2 : null,
     p95: durations[Math.ceil(n * 0.95) - 1] ?? null,
@@ -157,6 +182,7 @@ export function summarizeMetrics(attempts: Attempt[]) {
         .map((e) => ({ source: e.usage.source ?? null, pricing: e.usage.pricing ?? null })),
     ),
     evaluator: {
+      ...breakdown(usages),
       calls: evaluations.length,
       tokens: sum(usages.map((u) => u?.tokens)),
       cost: evaluatorCost,

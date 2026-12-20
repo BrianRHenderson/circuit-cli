@@ -1,11 +1,11 @@
 // Builds an Evaluator from a provider transport. The transport only moves the prompt and the reply;
 // prompting, budgets and reading the verdict are the same for every provider and live here.
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
-import { unbudgetedModelCall } from '../internal.js';
+import { unbudgetedModelCall, type TokenCounts } from '../internal.js';
 import { judgePrompt, parseVerdictReply, verdictReplyJSONSchema } from '../judge-protocol.js';
 
 /** A provider's answer to one judge prompt. */
-export interface TransportReply {
+export interface TransportReply extends TokenCounts {
   /** The model version the provider reports. */
   model: string;
   /** The reply: JSON in the shape of `verdictReplyJSONSchema`. */
@@ -44,15 +44,16 @@ export function modelEvaluator(
       const reply = context
         ? await context.modelCall(call, maxModelCallCost)
         : await unbudgetedModelCall(call);
+      const { model: version, text, refusal, ...usage } = reply;
       const shared = {
         criterion: requirement.criterion,
-        evaluator: { ...identity, version: reply.model },
-        ...(reply.tokens === undefined ? {} : { usage: { tokens: reply.tokens } }),
+        evaluator: { ...identity, version },
+        ...(Object.keys(usage).length ? { usage } : {}),
       };
-      if (reply.refusal !== undefined)
-        return { ...shared, verdict: 'inconclusive', explanation: reply.refusal, evidence: [] };
-      if (!reply.text) throw Error('The judge returned no reply text.');
-      const answer = parseVerdictReply(reply.text);
+      if (refusal !== undefined)
+        return { ...shared, verdict: 'inconclusive', explanation: refusal, evidence: [] };
+      if (!text) throw Error('The judge returned no reply text.');
+      const answer = parseVerdictReply(text);
       return {
         ...shared,
         verdict: answer.verdict,

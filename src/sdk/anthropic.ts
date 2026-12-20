@@ -1,6 +1,6 @@
 // Anthropic Messages: client.messages.create, through Circuit.
 import { randomUUID } from 'node:crypto';
-import type { ExecutionContext, ModelResponse } from '../core.js';
+import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
 import { toolCalls } from '../internal.js';
 import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
 
@@ -60,10 +60,11 @@ function normalize(reply: AnthropicMessage, pricing?: Pricing) {
   const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = reply.usage;
   const input = input_tokens + (cache_creation_input_tokens ?? 0) + (cache_read_input_tokens ?? 0);
   const usage = estimate(input, output_tokens, pricing);
+  if (cache_read_input_tokens != null) usage.cachedTokens = cache_read_input_tokens;
   if (reply.model) usage.model = reply.model;
   return { result, usage };
 }
-function synthesize(response: ModelResponse, model: string): AnthropicMessage {
+function synthesize(response: ModelResponse, model: string, usage: Readonly<Usage>): AnthropicMessage {
   const calls = toolCalls(response);
   return {
     id: 'msg_circuit_' + randomUUID(),
@@ -76,7 +77,11 @@ function synthesize(response: ModelResponse, model: string): AnthropicMessage {
         : calls.map((c) => ({ type: 'tool_use', id: 'toolu_' + randomUUID().replace(/-/g, ''), name: c.name, input: c.input })),
     stop_reason: calls.length ? 'tool_use' : 'end_turn',
     stop_sequence: null,
-    usage: { input_tokens: 0, output_tokens: 0 },
+    usage: {
+      input_tokens: Math.max(0, (usage.inputTokens ?? 0) - (usage.cachedTokens ?? 0)),
+      output_tokens: usage.outputTokens ?? 0,
+      ...(usage.cachedTokens !== undefined && { cache_read_input_tokens: usage.cachedTokens }),
+    },
   };
 }
 
@@ -100,7 +105,7 @@ export function wrapAnthropic<T extends AnthropicLike>(
       },
       send: (signal) => callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
       normalize: (reply) => normalize(reply, options.pricing),
-      synthesize: (response) => synthesize(response, params.model),
+      synthesize: (response, usage) => synthesize(response, params.model, usage),
     });
   });
 }

@@ -43,13 +43,14 @@ const messageSchema = z.object({
 });
 type Message = z.infer<typeof messageSchema>;
 
-function totalTokens(usage: NonNullable<Message['usage']>) {
-  return (
-    usage.input_tokens +
-    usage.output_tokens +
-    (usage.cache_creation_input_tokens ?? 0) +
-    (usage.cache_read_input_tokens ?? 0)
-  );
+function tokenUsage(usage: NonNullable<Message['usage']>) {
+  const inputTokens = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  return {
+    tokens: inputTokens + usage.output_tokens,
+    inputTokens,
+    outputTokens: usage.output_tokens,
+    ...(usage.cache_read_input_tokens != null && { cachedTokens: usage.cache_read_input_tokens }),
+  };
 }
 
 /** Reads a reply. Claude may think first; only the text blocks hold the verdict. */
@@ -66,7 +67,7 @@ function readReply(message: Message, maxTokens: number): TransportReply {
     ...(message.stop_reason === 'refusal'
       ? { refusal: 'The judge model declined to answer' + (category ? ` (${category}).` : '.') }
       : { text }),
-    ...(message.usage ? { tokens: totalTokens(message.usage) } : {}),
+    ...(message.usage ? tokenUsage(message.usage) : {}),
   };
 }
 

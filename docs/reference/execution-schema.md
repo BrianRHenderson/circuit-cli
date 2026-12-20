@@ -42,6 +42,10 @@ Each of `output`, `tools`, `models`, `memory`, `messages` and `usage` is `'compl
 | `toolCalls` | `number \| null` | Tool requests |
 | `modelCalls` | `number \| null` | Model requests |
 | `steps` | `number \| null` | Model requests including blocked attempts |
+| `inputTokens` | optional number | Input including cache reads and writes |
+| `outputTokens` | optional number | Output including reasoning |
+| `cachedTokens` | optional number | Input served from cache |
+| `reasoningTokens` | optional number | Output spent on reasoning |
 | `tokens` | `number \| null` | Total tokens, if every dispatched model call reported them |
 | `cost` | `number \| null` | Total cost, if every dispatched model call reported it |
 
@@ -145,6 +149,10 @@ type ModelResponse =
 
 type Usage = {
   tokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
+  reasoningTokens?: number;
   cost?: number;           // requires source
   source?: 'provider' | 'estimate';
   pricing?: string;        // required when source is 'estimate'

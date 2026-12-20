@@ -16,10 +16,20 @@ export function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> 
   ]);
 }
 
-export function usageCoverage(m: { tokens: number | null; cost: number | null }): Coverage {
+export const partialField = {
+  inputTokens: 'partialInputTokens',
+  outputTokens: 'partialOutputTokens',
+  cachedTokens: 'partialCachedTokens',
+  reasoningTokens: 'partialReasoningTokens',
+} as const;
+export type TokenField = keyof typeof partialField;
+export const tokenFields = Object.keys(partialField) as TokenField[];
+export type TokenCounts = Partial<Record<TokenField, number>>;
+
+export function usageCoverage(m: { tokens: number | null; cost: number | null } & TokenCounts): Coverage {
   return m.tokens !== null && m.cost !== null
     ? 'complete'
-    : m.tokens !== null || m.cost !== null
+    : m.tokens !== null || m.cost !== null || tokenFields.some(field => m[field] !== undefined)
       ? 'partial'
       : 'unavailable';
 }

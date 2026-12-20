@@ -183,7 +183,7 @@ function metric(key: keyof Execution['metrics']) {
   return (subject: Execution, limit: number) => {
     if (limit === null || !executionSchema.shape.metrics.shape[key].safeParse(limit).success)
       throw Error('Invalid ' + key + ' limit.');
-    const actual = subject.metrics[key];
+    const actual = subject.metrics[key] ?? null;
     const gap: Gap =
       key === 'tokens' || key === 'cost'
         ? { kind: 'usage', metric: key }

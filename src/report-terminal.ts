@@ -107,8 +107,19 @@ function metricsLine(report: Report, single = false): string | undefined {
   const records = report.trials.flatMap((t) => t.attempts.flatMap((a) => a.records));
   const unobservable = (key: 'tools' | 'models' | 'usage') =>
     records.length > 0 && records.every((r) => r.coverage?.[key] === 'unavailable');
-  const display = (total: number | null, partial?: number) =>
+  const display = (total: number | null | undefined, partial?: number) =>
     total ?? (partial === undefined ? '?' : partial + ' (partial)');
+  const breakdown = (values: typeof m | typeof m.evaluator, prefix = '') => {
+    const counts: string[] = [];
+    function add(label: string, total?: number, partial?: number) {
+      if (total !== undefined || partial !== undefined) counts.push(prefix + label + ' ' + display(total, partial));
+    }
+    add('input', values.inputTokens, values.partialInputTokens);
+    add('output', values.outputTokens, values.partialOutputTokens);
+    add('cached', values.cachedTokens, values.partialCachedTokens);
+    add('reasoning', values.reasoningTokens, values.partialReasoningTokens);
+    return counts;
+  };
   const parts = [
     ...(single ? [] : ['Median ' + m.median?.toFixed(1) + ' ms', 'P95 ' + m.p95?.toFixed(1) + ' ms']),
     ...(unobservable('models') ? [] : ['model calls ' + (m.modelCalls ?? '?')]),
@@ -121,6 +132,8 @@ function metricsLine(report: Report, single = false): string | undefined {
           'cost ' + display(m.cost, m.partialCost),
           'average ' + (m.averageCost ?? '?'),
         ]),
+    ...breakdown(m),
+    ...breakdown(m.evaluator, 'evaluator '),
     ...(m.evaluator.calls ? ['evaluator cost ' + (m.evaluator.cost ?? '?')] : []),
     ...appealLine(m.evaluator.appeals),
   ];

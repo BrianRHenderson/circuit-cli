@@ -83,6 +83,23 @@ parse: (text, { usage }) => ({
 
 Each reply has its own usage, including concurrent calls through `bind(ctx)`. A scripted reply can supply it with `model.respondWithText('{"supported":true}', { tokens: 7 })`. An unmetered reply supplies an empty usage object. A reported zero stays zero. Parsers that only read text still work. Wrap functions that interpret a second argument as options with `(text) => myParser(text)`.
 
+### Token breakdowns
+
+A provider or script can report any of four optional nonnegative integer counts.
+
+```ts
+model.respondWithText('{"supported":true}', {
+  inputTokens: 400,
+  outputTokens: 67,
+  cachedTokens: 100,
+  reasoningTokens: 12,
+});
+```
+
+The total is **467**. Cached reads are part of input and reasoning is part of output. Circuit preserves a provider's explicit `tokens` count. Otherwise it adds input and output when both are present. A missing count stays unknown. Use zero only when the provider reports zero. The existing input and output prices still apply to the full counts.
+
+For Chat Completions, Circuit reads prompt and completion counts and their cached and reasoning details. For Anthropic, input includes uncached input, cache creation and cache reads. Only reads contribute to `cachedTokens`. The AI SDK adapter reads the input and output totals, cache reads and reasoning counts. Custom providers can pass these same fields through `parse(text, { usage })`.
+
 ## When the provider is down
 
 A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors carrying an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.

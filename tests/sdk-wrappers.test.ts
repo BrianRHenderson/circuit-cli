@@ -18,7 +18,7 @@ class FakeOpenAI {
           created: 0,
           model: params.model + '-2026',
           choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'from the API' } }],
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 2 } },
         } satisfies OpenAIChatCompletion;
       },
     },
@@ -73,7 +73,7 @@ describe('wrapOpenAI', () => {
     const record = await runAgent(openAIAgent(client), { input: 'hi', mode: 'live' }, createEnvironment());
     expect(record.output).toBe('from the API');
     expect(client.calls).toBe(1);
-    expect(record.metrics).toMatchObject({ tokens: 15, cost: 0.00002 });
+    expect(record.metrics).toMatchObject({ tokens: 15, inputTokens: 10, outputTokens: 5, cachedTokens: 4, reasoningTokens: 2, cost: 0.00002 });
   });
 
   test('leaves the rest of the client alone and rejects streaming', async () => {
@@ -171,6 +171,18 @@ describe('wrapped replies', () => {
     expect((record.output as OpenAIChatCompletion).usage).toEqual({ prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
   });
 
+  test('scripted breakdowns reach the application in the provider format', async () => {
+    const client = new FakeOpenAI();
+    const env = createEnvironment();
+    env.model.respondWithText('hi', { inputTokens: 10, outputTokens: 4, cachedTokens: 3, reasoningTokens: 0 });
+    const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
+    const record = await runAgent(agent, { input: 'x' }, env);
+    expect((record.output as OpenAIChatCompletion).usage).toEqual({
+      prompt_tokens: 10, completion_tokens: 4, total_tokens: 14,
+      prompt_tokens_details: { cached_tokens: 3 }, completion_tokens_details: { reasoning_tokens: 0 },
+    });
+  });
+
   test("the caller's own abort signal still reaches the API", async () => {
     let seen: AbortSignal | undefined;
     const client = {
@@ -212,7 +224,7 @@ describe('wrapped replies', () => {
       wrapAnthropic(client, ctx, { pricing }).messages.create({ model: 'claude-test', max_tokens: 10, messages: [] }),
     );
     const record = await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
-    expect(record.metrics).toMatchObject({ tokens: 1115, cost: (1110 + 10) / 1e6 });
+    expect(record.metrics).toMatchObject({ tokens: 1115, inputTokens: 1110, outputTokens: 5, cachedTokens: 1000, cost: (1110 + 10) / 1e6 });
   });
 
   test('an Anthropic refusal fails the call and says so', async () => {

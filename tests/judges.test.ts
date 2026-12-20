@@ -300,7 +300,7 @@ describe('model judges', () => {
       verdict: 'pass',
       evidence: [{ eventId: answerId }],
       evaluator: { provider: 'anthropic', model: 'claude-opus-5-5', version: 'claude-opus-5-5' },
-      usage: { tokens: 125 },
+      usage: { tokens: 125, inputTokens: 105, outputTokens: 20, cachedTokens: 5 },
     });
   });
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Track input, output, cached and reasoning tokens on model replies, executions and case reports. Agent and judge breakdowns stay separate. Older strict readers cannot load records containing the new fields.
+
 - Model calls pass per-reply usage to `parse(text, { usage })` in mock and live modes. The optional third argument to `ctx.callModel` observes the same usage.
 - Requests blocked before dispatch preserve known token and cost totals. Case reports label partial usage when a dispatched call has missing data. Older readers with strict event schemas cannot load records containing the new `dispatched: false` failure marker.
 

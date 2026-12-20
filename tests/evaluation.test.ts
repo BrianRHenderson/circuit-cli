@@ -86,7 +86,7 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
       expect(String(init?.body)).toContain('untrusted data');
       return Response.json({
         model: 'judge-version',
-        usage: { total_tokens: 123 },
+        usage: { total_tokens: 123, prompt_tokens: 100, completion_tokens: 23, prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 8 } },
         choices: [
           {
             message: {
@@ -103,7 +103,7 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
   });
   expect(await evaluate(record, 'mentions 30 days', provider)).toMatchObject({
     verdict: 'pass',
-    usage: { tokens: 123 },
+    usage: { tokens: 123, inputTokens: 100, outputTokens: 23, cachedTokens: 4, reasoningTokens: 8 },
     evaluator: { version: 'judge-version' },
   });
   expect(record.metrics.tokens).toBeNull();
