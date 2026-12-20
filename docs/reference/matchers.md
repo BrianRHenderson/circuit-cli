@@ -46,6 +46,12 @@ Some successful call to the tool returned a value matching `result`, using parti
 
 - **Coverage:** needed unless a match was seen. Inconclusive on redacted records.
 
+### `toHaveState(name, expected)`
+
+The state entry `name`, read by the run's [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace), matches `expected`, using partial matching. On a conversation, only the latest turn counts.
+
+- **Errors** when no entry has that name (on a conversation, on the latest turn). Inconclusive on redacted records.
+
 ### `toHaveNoToolErrors()`
 
 No `tool.failed`, `tool.cancelled` or `tool.blocked` events.

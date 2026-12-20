@@ -79,6 +79,7 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 | --- | --- |
 | Repeated trials, pass-rate thresholds and Wilson intervals | [Trials and pass rates](https://brianrhenderson.github.io/circuit-cli/guide/trials) |
 | Per-trial fixtures and cleanup | [Fixtures and cleanup](https://brianrhenderson.github.io/circuit-cli/guide/fixtures) |
+| Checking the real record after a run (`state`, `toHaveState`), so a tool that reports success without writing is caught | [Checking the record, not just the trace](https://brianrhenderson.github.io/circuit-cli/guide/fixtures#checking-the-record-not-just-the-trace) |
 | Multi-turn conversations, branching and simulated users | [Conversations](https://brianrhenderson.github.io/circuit-cli/guide/conversations) |
 | Datasets and seeded selection | [Datasets](https://brianrhenderson.github.io/circuit-cli/guide/datasets) |
 | Step, model-call and cost budgets, including run-wide limits | [Budgets and timeouts](https://brianrhenderson.github.io/circuit-cli/guide/budgets) |
@@ -92,7 +93,7 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 
 Reference: [Quick reference](https://brianrhenderson.github.io/circuit-cli/reference/quick-reference) · [CLI](https://brianrhenderson.github.io/circuit-cli/reference/cli) · [Configuration](https://brianrhenderson.github.io/circuit-cli/reference/config) · [Matchers](https://brianrhenderson.github.io/circuit-cli/reference/matchers) · [API](https://brianrhenderson.github.io/circuit-cli/reference/api) · [Execution schema](https://brianrhenderson.github.io/circuit-cli/reference/execution-schema) · [Errors and exit codes](https://brianrhenderson.github.io/circuit-cli/reference/errors)
 
-The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets and disposable fixtures.
+The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets, disposable fixtures and a state check that catches a refund tool that never writes.
 
 ## Limits
 

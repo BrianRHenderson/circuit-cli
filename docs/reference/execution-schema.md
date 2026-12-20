@@ -28,6 +28,7 @@ Execution records use **schema version 2**. Records are validated against this s
 | `metrics` | object | See below |
 | `provenance` | object | See below |
 | `events` | `AgentEvent[]` | At least one event |
+| `state` | `StateEntry[]` | Present only when the run's `state` option read at least one value. See below. |
 
 ### `coverage`
 
@@ -120,6 +121,19 @@ Recorded by adapters through `context.observe`:
 | `memory.read` | `name`, `result` |
 | `memory.write` | `name`, `result` |
 | `output` | `result` |
+
+## State
+
+Values the test read after the agent finished, through `run`'s [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace). They sit beside `events`, not in it, because the agent didn't produce them.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Unique across the record's events and state entries. Judges cite it like an event ID. |
+| `name` | `string` | The key `state` returned it under. Unique within the record. |
+| `observedAt` | ISO 8601 string | When it was read, no earlier than `finishedAt` |
+| `value` | JSON | The value read. `undefined` is stored as `null`. |
+
+Records with `state` can't be loaded by Circuit 0.5 or older.
 
 ## Types
 

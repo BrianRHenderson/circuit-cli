@@ -157,6 +157,9 @@ export const eventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...operation, type: z.literal('model.failed'), error: errorSchema }),
 ]);
 export type AgentEvent = Readonly<z.infer<typeof eventSchema>>;
+/** A value the test read after the agent finished, such as a database row. Judges can cite it by ID. */
+export const stateEntrySchema = z.strictObject({ id: text, name: text, observedAt: time, value: payload });
+export type StateEntry = Readonly<z.infer<typeof stateEntrySchema>>;
 export type EventType = AgentEvent['type'];
 type Strip<T> = T extends unknown ? Omit<T, keyof typeof base> : never;
 export type Observation = Strip<AgentEvent>;
@@ -234,18 +237,34 @@ export const executionSchema = z.strictObject({
     redacted: z.boolean(),
   }),
   events: z.array(eventSchema).min(1),
+  state: z.array(stateEntrySchema).min(1).optional(),
 });
 type RecordShape = z.infer<typeof executionSchema>;
 export type Execution<I = unknown, O = unknown> = Readonly<
-  Omit<RecordShape, 'input' | 'output' | 'events' | 'metrics' | 'coverage' | 'provenance'> & {
+  Omit<RecordShape, 'input' | 'output' | 'events' | 'state' | 'metrics' | 'coverage' | 'provenance'> & {
     input?: I;
     output?: O;
     events: readonly AgentEvent[];
+    /** What the run's `state` option read after the agent finished. Absent when it wasn't set. */
+    state?: readonly StateEntry[];
     metrics: Readonly<RecordShape['metrics']>;
     coverage: Readonly<RecordShape['coverage']>;
     provenance: Readonly<RecordShape['provenance']>;
   }
 >;
+/** What evidence an ID names: an event, or a state entry. Only events can establish an action. */
+export type Cited = { readonly event: AgentEvent } | { readonly state: StateEntry };
+/** The IDs a judge or matcher may cite in a record: its events' and its state's. */
+export function citableIds(record: Execution): string[] {
+  return [...record.events, ...(record.state ?? [])].map((x) => x.id);
+}
+/** Finds the evidence an ID names in a record. Citable IDs are its events' and its state's. */
+export function citedIn(record: Execution, id: string): Cited | undefined {
+  const event = record.events.find((e) => e.id === id);
+  if (event) return { event };
+  const state = record.state?.find((s) => s.id === id);
+  return state ? { state } : undefined;
+}
 export type CompletedExecution<I = unknown, O = unknown> = Execution<I, O> & {
   readonly status: 'completed';
   readonly input: I;
@@ -369,6 +388,20 @@ export function validateExecution(raw: unknown): Execution {
   }
   for (const e of ops.values())
     check(!e.type.endsWith('.requested') && e.type !== 'tool.started', 'unfinished operation');
+  const stateIds = new Set<string>(),
+    names = new Set<string>(),
+    finished = Date.parse(r.finishedAt);
+  for (const entry of r.state ?? []) {
+    check(
+      !ids.has(entry.id) &&
+        !stateIds.has(entry.id) &&
+        !names.has(entry.name) &&
+        Date.parse(entry.observedAt) >= finished,
+      'state ID, name or time',
+    );
+    stateIds.add(entry.id);
+    names.add(entry.name);
+  }
   for (const key of ['tools', 'models', 'messages', 'memory'] as const)
     check(r.coverage[key] === (cap[key] ?? 'unavailable'), 'coverage ' + key);
   check(isDeepStrictEqual(metrics(r.events, cap, r.metrics.durationMs), r.metrics), 'metrics');

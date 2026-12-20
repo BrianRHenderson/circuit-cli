@@ -4,7 +4,7 @@ import { budgetRequest, type BudgetEndpoint } from './run-budget-ipc.js';
 import { BudgetBlockedError } from './run-budget.js';
 import type { z } from 'zod';
 import { safeEvidence, type Redaction } from './evidence.js';
-import { fingerprint, snapshot, type Execution } from './records.js';
+import { citedIn, fingerprint, snapshot, type Execution } from './records.js';
 import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './evaluation-schema.js';
 import { AppealError, appealRate, decided, picked, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
@@ -248,14 +248,17 @@ function checked(
 ): EvaluationFinding {
   const result = evaluatorFindingSchema.parse(redactRecord(evaluated, options));
   if (result.criterion !== requirement.criterion) throw Error('Evaluator returned a different criterion.');
-  const events = result.evidence.map((ref) => {
-    const event = packet.events.find((e) => e.id === ref.eventId);
-    if (!event) throw Error('Evaluator cited nonexistent evidence.');
-    if (ref.excerpt && !JSON.stringify(event).includes(ref.excerpt))
+  // A citation can name an event or a state entry; only events can establish an action below.
+  const cited = result.evidence.map((ref) => {
+    const found = citedIn(packet, ref.eventId);
+    if (!found) throw Error('Evaluator cited nonexistent evidence.');
+    const source = 'event' in found ? found.event : found.state;
+    if (ref.excerpt && !JSON.stringify(source).includes(ref.excerpt))
       throw Error('Evaluator excerpt does not match evidence.');
-    return event;
+    return found;
   });
-  if (result.verdict !== 'inconclusive' && !events.length)
+  const events = cited.flatMap((found) => ('event' in found ? [found.event] : []));
+  if (result.verdict !== 'inconclusive' && !cited.length)
     throw Error('Evaluator must cite evidence for a pass or fail.');
   const actions = requirement.actions ?? [];
   const actionClaim =

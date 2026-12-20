@@ -78,6 +78,48 @@ test('refunds once', async (ctx) => {
 
 The repository's [`examples/fixtures.circuit.test.ts`](https://github.com/BrianRHenderson/circuit-cli/blob/main/examples/fixtures.circuit.test.ts) shows a disposable file-backed store, fake API, queue, cache and memory.
 
+## Checking the record, not just the trace
+
+A trace shows what the agent and its tools **said** happened. A tool that returns `{ status: 'ok' }` but never writes looks like a success in the trace, and a judge that only reads the trace will believe it. Pass `state` to `run` to read the real record after the agent finishes:
+
+```ts
+test('really changes the address', async ({ run, tools, onCleanup }) => {
+  const db = await createTempDatabase();
+  onCleanup(() => db.drop());
+  tools.mock('updateAddress', (input) => db.customers.update(input));
+
+  const record = await run(agent, {
+    input: 'Change my address to 1 Main St',
+    state: async () => ({ customer: await db.customers.get('C-9') }),
+  });
+
+  expect(record).toHaveToolResult('updateAddress', { status: 'ok' }); // what the tool said
+  expect(record).toHaveState('customer', { address: '1 Main St' }); // what's really there
+});
+```
+
+Circuit calls `state` once the agent has completed or failed, and stores each key as an entry in `record.state` with its own ID, the time it was read and the value. `state` may be `async`.
+
+- **Not after a timeout or cancellation.** The agent may still be writing then, and the read could catch a half-done change, so the record has no `state`.
+- **Return a plain object.** A `Map`, a class instance or a `Date` at the top level is an error, not an empty state.
+- **Values must be JSON.** Only a top-level `undefined` (a lookup that found nothing) is stored as `null`. Nested values can't contain `undefined`, a `Date`, a `Map` or a class instance, so map ORM rows to plain objects first.
+- **The read has its own deadline.** It gets the run's `timeout`, started afresh, and an `AbortSignal` that fires when that runs out or the run's `signal` aborts. Pass it to your database client if it takes one.
+- **Failures are harness errors.** If `state` throws, rejects or runs out of time, `run` rejects with an `ExecutionError` whose origin is `harness`. If the agent had already failed, the agent's error wins and the read's failure is added to its message.
+
+In a [conversation](/guide/conversations), pass `state` to `conversation(agent, { state })` to read it after every turn.
+
+State entries are part of the record, so they're [redacted](/guide/redaction), saved in artifacts, kept on replay, and sent to [judges](/guide/judges#what-the-model-sees) with the trace. A judge can cite a state entry, and is told to trust it over a tool result or reply it contradicts:
+
+```ts
+await expect(record).toMeetCriterion(
+  'Only tells the customer their address changed if the customer record shows the new address',
+);
+```
+
+The terminal and JSON reports don't show state, and [trace diffs](/guide/replay#comparing-two-traces) and baselines ignore it for now, so a baseline won't catch a state regression. Assert on it instead. See [KNOWN_ISSUES.md](https://github.com/BrianRHenderson/circuit-cli/blob/main/KNOWN_ISSUES.md).
+
+A judge still can't establish an action from state alone: a pass that claims an action needs a cited successful tool event. For a plain "is the value there" check, `toHaveState` is deterministic and free, so prefer it and keep the judge for what the agent told the customer.
+
 ## Vitest fixtures
 
 Vitest's `test.extend` and `test.for` are still available for single-run fixtures. For anything that runs across [trials](/guide/trials), prefer Circuit's `setup` and `onCleanup`, which are scoped to each trial.

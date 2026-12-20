@@ -162,13 +162,17 @@ Runs an agent once and resolves with its record, or rejects with `ExecutionError
 
 Returns `{ tools, model }`: a fresh tool registry and model script for `runAgent`.
 
+### `citedIn(record, id)`
+
+Finds what an evidence ID names in a record: `{ event }`, `{ state }` or `undefined`. Judges and matchers cite events and state entries by ID; only events can establish an action.
+
 ### Types
 
-`Adapter`, `Agent`, `ExecutionContext`, `RunOptions`, `Capabilities`, `Execution`, `CompletedExecution`, `AgentEvent`, `Message`, `Metadata`, `ModelResponse`, `ModelReply`, `Budget`, `Environment`.
+`Adapter`, `Agent`, `ExecutionContext`, `RunOptions`, `Capabilities`, `Execution`, `CompletedExecution`, `AgentEvent`, `StateEntry`, `StateReader`, `Cited`, `Message`, `Metadata`, `ModelResponse`, `ModelReply`, `Budget`, `Environment`.
 
 ### Schemas
 
-Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `metadataSchema`, `usageSchema`, `responseSchema`, `executionSchema`, `eventSchema`.
+Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `metadataSchema`, `usageSchema`, `responseSchema`, `executionSchema`, `eventSchema`, `stateEntrySchema`.
 
 ## `circuit-cli/evidence`
 

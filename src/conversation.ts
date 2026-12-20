@@ -11,6 +11,8 @@ export type Run = <I, O>(agent: Agent<I, O>, options: RunOptions<I>) => Promise<
 export interface ChatOptions<I, O> {
   history?: readonly Message[];
   timeout?: number;
+  /** Read after every turn, as `run`'s `state` option. */
+  state?: RunOptions<I>['state'];
   from?: readonly CompletedExecution<I, O>[];
 }
 export interface Conversation<I, O> {
@@ -56,6 +58,7 @@ export function conversations(run: Run) {
               history,
               turnId: randomUUID(),
               timeout: options.timeout,
+              state: options.state,
             });
             append(record);
             return record;
@@ -76,7 +79,12 @@ export function conversations(run: Run) {
       },
       branch(index) {
         chat.turn(index);
-        return create(agent, { history: seed, from: turns.slice(0, index), timeout: options.timeout });
+        return create(agent, {
+          history: seed,
+          from: turns.slice(0, index),
+          timeout: options.timeout,
+          state: options.state,
+        });
       },
       reset(initial = []) {
         if (pending) throw Error('Cannot reset during a pending turn.');

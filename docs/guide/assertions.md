@@ -49,6 +49,18 @@ Order is a **subsequence**: other calls may appear in between. By default it che
 
 "Called" and "completed" are different. A tool that was requested but blocked or failed was *called* but not *completed*.
 
+A tool result is only what the tool *said*. To check what it actually did, read the record after the run with `run`'s `state` option and assert on it with `toHaveState`:
+
+```ts
+const record = await run(agent, {
+  input: 'Refund ORD-1',
+  state: async () => ({ order: await db.orders.get('ORD-1') }),
+});
+expect(record).toHaveState('order', { refunded: true });
+```
+
+See [Checking the record, not just the trace](/guide/fixtures#checking-the-record-not-just-the-trace).
+
 ## Safety
 
 ```ts

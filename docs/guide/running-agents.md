@@ -156,6 +156,7 @@ The second argument to `run`.
 | `history` | `Message[]` | Seed messages |
 | `metadata` | `Partial<Metadata>` | Extra provenance for the record |
 | `signal` | `AbortSignal` | Cancel the run from outside |
+| `state` | `(signal) => Record<string, unknown>`, may be `async` | Reads what the agent was meant to change, after it completes or fails (not after a timeout or cancellation). Each key becomes a [state entry](/guide/fixtures#checking-the-record-not-just-the-trace) on the record. |
 
 ## Failures
 

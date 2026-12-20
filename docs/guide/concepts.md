@@ -18,9 +18,10 @@ record.output;          // what the agent returned
 record.events;          // tool, model, message, memory and output events
 record.metrics;         // durationMs, toolCalls, modelCalls, steps, tokens, cost
 record.coverage;        // how much of each kind of activity was observable
+record.state;           // values the test read after the run, if run() was given `state`
 ```
 
-Matchers read the record, not your agent. That means you can save a record, reload it later, and run the same checks against it. See [Execution records](/guide/execution-records).
+Matchers read the record, not your agent. That means you can save a record, reload it later, and run the same checks against it. The trace is what the agent and its tools reported; to check what actually changed, [read state after the run](/guide/fixtures#checking-the-record-not-just-the-trace). See [Execution records](/guide/execution-records).
 
 ## Adapters
 

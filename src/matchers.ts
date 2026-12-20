@@ -2,7 +2,7 @@ import { redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { Ajv } from 'ajv';
-import { executionSchema, serializeError, snapshot, type Execution, type AgentEvent, type MaybePromise } from './core.js';
+import { citableIds, executionSchema, serializeError, snapshot, type Execution, type MaybePromise } from './core.js';
 import {
   evaluate,
   type Redaction,
@@ -167,7 +167,7 @@ function outcome(
   explanation: string,
   expected: unknown,
   actual: unknown,
-  events: AgentEvent[],
+  events: readonly { readonly id: string }[],
   gap?: Gap,
 ): MatchResult {
   return {
@@ -313,6 +313,21 @@ const builtins = {
       gap,
     );
   },
+  toHaveState(value: Subject, name: string, expected: unknown) {
+    // On a conversation only the latest turn counts, so an earlier turn's value is never mistaken
+    // for the current one.
+    const record = runs(value).at(-1),
+      entry = record?.state?.find((s) => s.name === name);
+    if (!record || !entry)
+      throw Error(
+        'No state named ' + JSON.stringify(name) + ' was read' + ('turns' in value ? ' on the latest turn' : '') +
+          '. Pass state to run().',
+      );
+    const redacted = record.provenance.redacted;
+    return outcome(!redacted && subset(entry.value, expected), !redacted, 'state ' + name, expected, entry.value, [entry], {
+      kind: 'redacted',
+    });
+  },
   toHaveModelCallsAtMost: metric('modelCalls'),
   toHaveToolCallsAtMost: metric('toolCalls'),
   toHaveStepsAtMost: metric('steps'),
@@ -389,7 +404,7 @@ function wrap(matcher: string, check: Check) {
       if (!result || ![true, false, null].includes(result.pass) || typeof result.explanation !== 'string')
         return fail(Error('Invalid matcher result.'));
       if (result.evidenceIds?.length) {
-        const seen = new Set(runs(subject as Subject).flatMap((r) => r.events.map((e) => e.id)));
+        const seen = new Set(runs(subject as Subject).flatMap(citableIds));
         if (result.evidenceIds.some((id) => !seen.has(id)))
           return fail(Error('Unknown matcher evidence ID.'));
       }
@@ -487,6 +502,8 @@ declare module 'vitest' {
     toHaveToolResult(name: string, result: unknown): void;
     toHaveNoToolErrors(): void;
     toHaveUsedOnlyTools(names: string[]): void;
+    /** The named value the run's `state` option read contains `expected` (a partial match, like toHaveToolResult). */
+    toHaveState(name: string, expected: unknown): void;
     toHaveModelCallsAtMost(limit: number): void;
     toCompleteWithin(ms: number): void;
     toHaveStepsAtMost(limit: number): void;

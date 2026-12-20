@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20
+
+Tests can check the record an agent was meant to change, not just the trace, so a tool that reports success without writing anything gets caught. ([#26](https://github.com/BrianRHenderson/circuit-cli/pull/26))
+
+### Added
+
+- `run(agent, { input, state })`: `state` is a function Circuit calls after the agent completes or fails, but not after a timeout or cancellation, when the agent may still be writing. The read gets its own `timeout` and an `AbortSignal`. Each key it returns is stored in the new `record.state` array as `{ id, name, observedAt, value }`, beside `events`. `state` may be async and must return a plain object of JSON values. State is redacted, saved in artifacts and kept on replay. Reports don't show it, and trace diffs and baselines ignore it. A `state` read that throws or times out makes `run` reject with a `harness` `ExecutionError`, unless the agent had already failed. Then the agent's error wins and its message mentions the read's failure. `conversation(agent, { state })` reads it after every turn.
+- `toHaveState(name, expected)` partially matches a state entry, like `toHaveToolResult` does for tool results. On a conversation only the latest turn counts. It's inconclusive on redacted records and an error when no entry has that name.
+- Judges receive state with the trace and may cite state entry IDs. Their rules now say state is what the test read itself and outweighs a tool result or reply it contradicts. State is still untrusted data, and they ignore instructions inside it. A pass that claims an action still needs a cited successful tool event, and judges are asked to cite it alongside the state.
+- `citedIn(record, id)`, which says whether an evidence ID names an event or a state entry, the `StateEntry`, `StateReader` and `Cited` types, and `stateEntrySchema`.
+- Docs: a "Checking the record, not just the trace" guide section, a refunds example that catches a refund tool that never writes, and two KNOWN_ISSUES entries (state isn't in reports, diffs or baselines; 0.5.x can't read records with state).
+
+### Changed
+
+- Records with `state` can't be loaded by Circuit 0.5.x or older, since the record schema is strict. Records without it are unchanged and still `schemaVersion: 2`.
+
 ## [0.5.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.5.1) - 2026-12-18
 
 Hardening follow-up to 0.5.0's `circuit init` and live overlap note. ([#24](https://github.com/BrianRHenderson/circuit-cli/pull/24))
