@@ -20,8 +20,8 @@ import { conversations, type Run } from './conversation.js';
 import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
-import { classify, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
-import { MAX_TIMER_MS } from './internal.js';
+import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
+import { liveCapabilityMessage, MAX_TIMER_MS } from './internal.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
 import type { AnyJudge } from './judge-shape.js';
@@ -69,6 +69,7 @@ export interface CliOverride {
 }
 export interface TestReport extends TrialReport {
   testId: string;
+  configurationErrors?: { message: string; blockedTrials: number }[];
   cliOverrides?: CliOverride[];
   fixtureHash: string | null;
   configHash: string;
@@ -201,6 +202,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
                 cli ?? {},
               );
+              if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live)) {
+                throw new ConfigurationError(liveCapabilityMessage(agent));
+              }
               const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
               try {
                 const result = await runAgent(
@@ -270,8 +274,22 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             finalize,
           },
         );
+        const configurationErrors = new Map<string, number>();
+        for (const trial of report.trials)
+          if (trial.configurationError && trial.error)
+            configurationErrors.set(trial.error, (configurationErrors.get(trial.error) ?? 0) + 1);
+        const stripConfigurationError = <T extends Attempt>(attempt: T): T => {
+          if (!attempt.configurationError) return attempt;
+          const { error: _error, ...rest } = attempt;
+          return rest as T;
+        };
         const summary: TestReport = {
           ...report,
+          trials: report.trials.map((trial) => ({
+            ...stripConfigurationError(trial),
+            attempts: trial.attempts.map(stripConfigurationError),
+          })),
+          ...(configurationErrors.size ? { configurationErrors: Array.from(configurationErrors, ([message, blockedTrials]) => ({ message, blockedTrials })) } : {}),
           testId,
           ...(cliOverrides.length ? { cliOverrides } : {}),
           fixtureHash,
@@ -287,10 +305,16 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           circuit: redactRecord(summary, config.redaction),
         });
         if (report.verdict === 'pass') return;
-        const details = report.trials
-          .filter((t) => t.verdict !== 'pass')
-          .map((t) => 'Trial ' + t.trial + ' ' + [t.error, ...t.cleanupErrors].filter(Boolean).join(' | '))
-          .join('\n');
+        // CLI reporters read grouped diagnostics from the report. Standalone Vitest needs them in the error.
+        const details = [
+          ...(cli ? [] : configurationErrors.keys()),
+          ...report.trials
+            .filter(t => t.verdict !== 'pass')
+            .map(t => {
+              const errors = [t.configurationError ? undefined : t.error, ...t.cleanupErrors].filter(Boolean);
+              return errors.length ? 'Trial ' + t.trial + ' ' + errors.join(' | ') : '';
+            }),
+        ].filter(Boolean).join('\n');
         const message = String(
           redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
         );

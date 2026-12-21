@@ -156,6 +156,7 @@ function trialLines(report: Report, verbose: boolean): string[] {
   const single = report.planned === 1;
   for (const t of report.trials)
     for (const a of t.attempts) {
+      if (a.configurationError) continue;
       if (a.verdict !== 'pass') {
         const findings = a.findings.filter((f) => f.verdict !== 'pass');
         // A failed matcher's error repeats its finding, so compact mode prints only the finding.
@@ -201,6 +202,8 @@ function caseLines(c: CaseReport, options: TerminalOptions): string[] {
   // A one-trial pass stays one line; its time is on the header.
   const metrics = single && c.verdict === 'pass' ? undefined : metricsLine(report, single);
   if (metrics) body.push(metrics);
+  for (const diagnostic of report.configurationErrors ?? [])
+    body.push(diagnostic.message + ' (' + diagnostic.blockedTrials + ' blocked ' + (diagnostic.blockedTrials === 1 ? 'trial' : 'trials') + ')');
   body.push(...trialLines(report, verbose));
   return [...lines, ...body.map((line) => '  ' + line)];
 }

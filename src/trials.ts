@@ -33,6 +33,8 @@ export interface TrialEnvironment extends Environment {
 export interface Attempt {
   trialId: string;
   verdict: Verdict;
+  /** Live dispatch was blocked by the adapter configuration. */
+  configurationError?: boolean;
   critical: boolean;
   error?: string;
   evidenceError?: EvidenceError['diagnostic'];
@@ -54,6 +56,12 @@ export interface TrialOptions {
   signal?: AbortSignal;
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
   finalize?: (result: Attempt) => MaybePromise<void>;
+}
+export class ConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigurationError';
+  }
 }
 export class InfrastructureError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -277,6 +285,7 @@ export async function runTrials(
     throw Error('Invalid trials, minPassRate, timeout, retries or concurrency.');
   const outcomes: TrialOutcome[] = [];
   let next = 1;
+  let blocked: string | undefined;
   async function execute(trial: number) {
     const attempts: Attempt[] = [];
     for (let retry = 0; retry <= retries; retry++) {
@@ -335,6 +344,10 @@ export async function runTrials(
         if (result.critical) result.verdict = 'fail';
       } catch (error) {
         result.verdict = classify(error);
+        if (error instanceof ConfigurationError) {
+          result.configurationError = true;
+          blocked ??= error.message;
+        }
         result.error = serializeError(error).message;
         if (error instanceof ExecutionError && error.evidenceError)
           result.evidenceError = error.evidenceError;
@@ -361,9 +374,17 @@ export async function runTrials(
     outcomes.push({ ...attempts.at(-1)!, trial, attempts });
   }
   async function worker() {
-    while (next <= trials && !options.signal?.aborted) await execute(next++);
+    while (next <= trials && !blocked && !options.signal?.aborted) await execute(next++);
   }
   await Promise.all(Array.from({ length: Math.min(trials, concurrency) }, worker));
+  // Unscheduled trials have no environment, so they skip setup, cleanup and finalization.
+  if (blocked && !options.signal?.aborted) {
+    while (next <= trials) {
+      const attempt: Attempt = { trialId: randomUUID(), verdict: 'error', critical: false,
+        error: blocked, configurationError: true, cleanupErrors: [], records: [], findings: [], artifacts: [] };
+      outcomes.push({ ...attempt, trial: next++, attempts: [attempt] });
+    }
+  }
   return aggregate(
     outcomes.sort((a, b) => a.trial - b.trial),
     trials,

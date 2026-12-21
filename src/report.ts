@@ -110,8 +110,10 @@ export function junit(run: RunReport) {
           : c.verdict === 'pass'
             ? null
             : 'skipped';
+    const diagnostics = c.report?.configurationErrors ?? [];
+    const message = [...diagnostics.map(d => d.message), c.message].filter(Boolean).join('\n');
     const body = element
-      ? '<' + element + ' type="' + c.verdict + '">' + xml(c.message) + '</' + element + '>'
+      ? '<' + element + ' type="' + c.verdict + '">' + xml(message) + '</' + element + '>'
       : '';
     return (
       '<testcase name="' +

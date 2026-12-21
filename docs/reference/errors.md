@@ -61,6 +61,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `Unmocked tool "x" was blocked.` | The agent called a tool with no mock in mock mode | Add `tools.mock('x', …)` |
+| `Adapter "<name>" requires capabilities.live: true for live mode.` | The adapter has not opted into live calls | Use a live-capable adapter with `capabilities.live: true` or run in mock mode. Wrap plain functions with `defineAdapter` for live use. |
 | `Unconfigured live tool "x" was blocked.` | Live mode, no handler | Add `tools.intercept('x', …)` |
 | `Forbidden tool "x" was blocked before execution.` | `tools.forbid('x')` | Intended. Assert on it. |
 | `No scripted response remains for tool "x".` | The mock's queue ran out with no fallback | Add `.resolve(…)` or more `resolveOnce` |

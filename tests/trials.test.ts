@@ -6,6 +6,7 @@ import {
   wilsonInterval,
   aggregate,
   InfrastructureError,
+  ConfigurationError,
   InconclusiveError,
   resolveConfig,
   createEnvironment,
@@ -362,4 +363,37 @@ unit('validates datasets and identifies a bad line', async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+unit('stops scheduling after a configuration error and cleans up concurrent trials', async () => {
+  let started = 0;
+  let setups = 0, finalized = 0;
+  let cleaned = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const report = await runTrials(async (env, trial) => {
+    started++;
+    env.onCleanup(() => { cleaned++; });
+    if (trial === 1) {
+      await gate;
+      throw new ConfigurationError('invalid adapter');
+    }
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }, { trials: 5, concurrency: 2, setup: () => { setups++; }, finalize: () => { finalized++; } });
+  expect([setups, finalized]).toEqual([2, 2]);
+  expect(started).toBe(2);
+  expect(cleaned).toBe(2);
+  expect(report.trials).toHaveLength(5);
+  expect(report.trials.filter((trial) => trial.configurationError)).toHaveLength(4);
+  expect(report.verdict).toBe('error');
+});
+
+unit('leaves unstarted trials missing if cancellation follows a configuration error', async () => {
+  const controller = new AbortController();
+  const report = await runTrials(async () => {
+    throw new ConfigurationError('invalid adapter');
+  }, { trials: 5, signal: controller.signal, finalize: () => controller.abort() });
+  expect(report).toMatchObject({ verdict: 'error', missing: 4, errors: 1 });
+  expect(report.trials).toHaveLength(1);
 });
