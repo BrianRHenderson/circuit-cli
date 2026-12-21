@@ -157,11 +157,16 @@ describe('directory replay', { timeout: 30000 }, () => {
     const { dir, json } = await fixture();
     await writeFile(join(dir, 'z.json'), json);
     const check = join(dir, 'check.mjs');
-    const from = JSON.stringify(join(dir, 'nested', 'b.jsonl'));
-    const to = JSON.stringify(join(dir, 'nested', 'moved.txt'));
     await writeFile(
       check,
-      `import { rename } from 'node:fs/promises'; let n = 0; export default async () => { if (++n === 1) await rename(${from}, ${to}); return true; }`,
+      `import { rename } from 'node:fs/promises';
+      let calls = 0;
+      export default async function check() {
+        if (++calls === 1) {
+          await rename(new URL('./nested/b.jsonl', import.meta.url), new URL('./nested/moved.txt', import.meta.url));
+        }
+        return true;
+      }`,
     );
     const result = cli(dir, check, '--reporter', 'json');
     expect(result.status, result.stderr).toBe(2);
