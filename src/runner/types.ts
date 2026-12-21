@@ -1,20 +1,14 @@
 import type { Config } from '../config.js';
-import type { Registration } from '../identity.js';
+import type { CasePath, Registration } from '../identity.js';
 import type { TestReport } from '../index.js';
 
 /**
  * Runner-neutral view of one test. Reporting, rerun selection and identity read
  * only this shape, so the engine that discovers and runs tests can be swapped.
  */
-export interface RunnerCase {
+export interface RunnerCase extends CasePath {
   /** The engine's own ID. Stable only within one engine version. */
   id: string;
-  project: string;
-  /** Absolute path of the test file. */
-  file: string;
-  /** Enclosing suite names, outermost first. */
-  suites: string[];
-  name: string;
   fullName: string;
   line?: number;
   /** How the test was declared, before any filtering. */

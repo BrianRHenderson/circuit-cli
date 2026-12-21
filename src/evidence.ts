@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { snapshot, validateExecution, type Execution } from './records.js';
+import { validateExecution, type Execution } from './records.js';
 export * from './evaluation.js';
 export * from './judges.js';
 export * from './providers/index.js';

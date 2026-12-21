@@ -7,7 +7,7 @@ import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
 import { circuitInclude, type BaselineChecks } from './config.js';
-import { fingerprint, serializeError } from './records.js';
+import { fingerprint } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
 import { type StateIgnore } from './state-compare.js';
