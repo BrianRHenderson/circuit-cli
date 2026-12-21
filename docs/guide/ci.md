@@ -177,13 +177,13 @@ Different fixtures, settings and sample sizes can move results. Use enough trial
 
 Circuit compares [recorded state](/guide/fixtures#checking-the-record-not-just-the-trace) and reports a warning as `stateChanged` in JSON. With a version 4 baseline, each execution with recorded state counts once, including retries. Executions without state don't count. If `state.ignore` removes all recorded entries, the execution still counts toward a shared empty state. If either run has no recorded state for a case, Circuit cannot compare it, so neither the first appearance nor the disappearance of state triggers a warning.
 
-- When **both runs** have at least `minSamples` executions with state, Circuit warns at a total variation distance of 0.5 or more. For example, a state left by every execution in the baseline and exactly half of them now reaches the threshold.
+- When **both runs** have at least `minSamples` executions with state, and at least 3, Circuit warns at a total variation distance of 0.5 or more. For example, a state left by every execution in the baseline and exactly half of them now reaches the threshold.
 - If either run falls short, or `baselineChecks` is absent, Circuit warns only when the runs share no state. Retries can bring a case to `minSamples` with fewer completed trials. Stateless executions can leave it below the threshold.
 - Versions 1 and 2 have no state to compare. Version 3 warns when the distinct sets differ, provided both are nonempty. Save a new baseline to use the frequency check.
 
 Small samples can cross the threshold by chance. Use an explicit state assertion for outcomes that must hold on every execution.
 
-A version 4 baseline stores `state.ignore`. Order and duplicate paths don't matter. If the list changes, Circuit sets `stateIgnoreChanged` for cases present in both runs and skips their state comparison. This can hide a simultaneous regression. Compare with the old list first, then save a new baseline with the new list.
+A version 4 baseline stores `state.ignore`. Order and duplicate paths don't matter. If the list changes, Circuit sets `stateIgnoreChanged` for cases present in both runs and compares their state using the baseline's list, counting the current run again with it, so a regression in the same run still warns. A path you just added to the list still counts in that one comparison. Review it, then save a new baseline with the new list.
 
 ### Reading baseline rows in JSON reports
 

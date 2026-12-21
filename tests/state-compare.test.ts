@@ -76,12 +76,17 @@ test('baselines flag a change in the state the agent left, minus ignored paths',
       stateChanged: false,
       stateIgnoreChanged: true,
     });
+    // A real change in the same run as an ignore edit still warns: the current run is counted with the baseline's list.
+    expect((await compareBaseline(dir, 'before', await runOf({ order: order('refunded', 't1') }), undefined, ['other']))[0]).toMatchObject({
+      stateChanged: true,
+      stateIgnoreChanged: true,
+    });
     changed.comparison[0]!.rules = [];
     expect(terminal(changed)).toContain('WARNING the state the agent left changed');
     const ignored = await runOf({ order: order('paid', 't2') });
     ignored.comparison = await compareBaseline(dir, 'before', ignored);
     ignored.comparison[0]!.rules = [];
-    expect(terminal(ignored)).toContain('NOTE state.ignore changed; state not compared. Save a new baseline.');
+    expect(terminal(ignored)).toContain('NOTE state.ignore changed; state compared using the baseline list. Save a new baseline.');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

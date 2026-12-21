@@ -6,12 +6,12 @@ Baseline checks now account for how often each state occurs. Editing `state.igno
 
 ### Changed
 
-- `stateChanged` compares how often each state appears across a case's executions, not the set of distinct states. With at least `minSamples` executions on both sides it warns when the total variation distance between the two is 0.5 or more; below that, or with no `baselineChecks`, it warns only when no state is shared. Small samples can still produce warnings through sampling variation.
+- `stateChanged` compares how often each state appears across a case's executions, not the set of distinct states. With at least `minSamples` executions on both sides, and never fewer than 3, it warns when the total variation distance between the two is 0.5 or more; below that, or with no `baselineChecks`, it warns only when no state is shared. Small samples can still produce warnings through sampling variation.
 - Baselines are saved as version 4: each case has `stateCounts` (how many executions, retries included, left each state fingerprint) in place of `states`, and the baseline stores the sorted `state.ignore` list it was saved with. Versions 1 to 3 still load; a version 3 baseline keeps the 0.7.0 rule (the set of distinct states). Circuit 0.7.0 and older can't load version 4 baselines. In `--reporter json`, each `comparison[]` entry embeds the `before`/`after` rows, so `after.states` is now `after.stateCounts`; anything reading `states` from the JSON report needs updating.
 
 ### Added
 
-- `stateIgnoreChanged` on baseline comparisons, and a terminal note when `baselineChecks` are configured, when `state.ignore` differs from the list the baseline was saved with. State isn't compared then, so a config edit no longer shows as a state change on every case.
+- `stateIgnoreChanged` on baseline comparisons, and a terminal note when `baselineChecks` are configured, when `state.ignore` differs from the list the baseline was saved with. The current run's state is then counted again with the baseline's list, so an ignore edit no longer shows as a state change on every case, and a real state change in the same run still warns.
 
 ### Fixed
 
@@ -21,6 +21,7 @@ Baseline checks now account for how often each state occurs. Editing `state.igno
 ### Docs
 
 - Clarified replay error output, JSONL line numbers and the migration from `after.states` to `after.stateCounts` in CI reports.
+- docs/decisions.md records why 0.8.0 also carries behaviour-preserving refactors (replay extraction, shared worker settings, rerun and artifact helpers, unused-local checks).
 - KNOWN_ISSUES.md: the two old `stateChanged` entries are removed, and new entries cover the limits of the frequency check and version 3 baselines.
 
 ### Maintenance

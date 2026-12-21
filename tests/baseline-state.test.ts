@@ -15,8 +15,16 @@ test('a 4/5 to 5/5 shift is quiet, and a 0 to 60% shift warns', () => {
 });
 
 test('the 0.5 boundary warns and just below does not', () => {
-  expect(distributionChanged({ [A]: 2 }, { [A]: 1, [B]: 1 }, 2)).toBe(true);
+  expect(distributionChanged({ [A]: 4 }, { [A]: 2, [B]: 2 }, 4)).toBe(true);
   expect(distributionChanged({ [A]: 4 }, { [A]: 3, [B]: 1 }, 4)).toBe(false);
+});
+
+test('the frequency check needs at least 3 executions whatever minSamples is', () => {
+  // TVD 0.5 at 2 executions: the shared-state fallback applies, so no warning.
+  expect(distributionChanged({ [A]: 2 }, { [A]: 1, [B]: 1 }, 2)).toBe(false);
+  expect(distributionChanged({ [A]: 2 }, { [A]: 1, [B]: 1 }, 1)).toBe(false);
+  expect(distributionChanged({ [A]: 3 }, { [A]: 1, [B]: 2 }, 1)).toBe(true);
+  expect(distributionChanged({ [A]: 2 }, { [B]: 2 }, 2)).toBe(true);
 });
 
 test('unequal sample sizes compare shares', () => {
@@ -47,11 +55,11 @@ test('no state on either side is not a change', () => {
   expect(distributionChanged({ [A]: 3 }, {}, undefined)).toBe(false);
 });
 
-test('compareStates reports ignore list changes and skips the state check', () => {
+test('compareStates reports ignore list changes and still compares the counts it is given', () => {
   const counts = (key: string) => ({ stateCounts: { [key]: 3 } });
   expect(compareStates(counts(A), counts(A), { ignore: { before: ['b', 'a', 'a'], after: ['a', 'b'] } }).stateIgnoreChanged).toBe(false);
   expect(compareStates(counts(A), counts(B), { ignore: { before: ['a'], after: ['a', 'b'] } })).toEqual({
-    stateChanged: false,
+    stateChanged: true,
     stateIgnoreChanged: true,
   });
   expect(compareStates(counts(A), counts(A), { ignore: { before: [], after: undefined } }).stateIgnoreChanged).toBe(false);

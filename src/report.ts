@@ -12,7 +12,7 @@ import { fingerprint, type Execution } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
 import { type StateIgnore } from './state-compare.js';
-import { compareStates, countStates, normalizeStateIgnore } from './baseline-state.js';
+import { compareStates, countStates, normalizeStateIgnore, stateIgnoreDiffers } from './baseline-state.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
@@ -231,11 +231,11 @@ export interface Comparison {
   /**
    * How often each state appears changed: total variation distance >= 0.5 when both sides have at
    * least `minSamples` executions with state; otherwise only when they share no state. A version 3
-   * baseline uses the set of distinct states. False when either side has no state or
-   * `stateIgnoreChanged` is true.
+   * baseline uses the set of distinct states. False when either side has no state. When
+   * `stateIgnoreChanged` is true, the current run is counted with the baseline's `state.ignore`.
    */
   stateChanged: boolean;
-  /** The baseline was saved with a different `state.ignore`, so state wasn't compared. */
+  /** The case is in both runs and the baseline was saved with a different `state.ignore`. */
   stateIgnoreChanged: boolean;
   before?: BaselineRow;
   after?: BaselineRow;
@@ -276,13 +276,15 @@ function agentFingerprints(records: Execution[]) {
   return [...hashes].sort();
 }
 
+const caseAttempts = (c: RunReport['cases'][number]) => c.report?.trials.flatMap((t) => t.attempts) ?? [];
+
 export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
     .map((c) => {
       const r = c.report,
         m = r?.metrics;
-      const attempts = r?.trials.flatMap((t) => t.attempts) ?? [];
+      const attempts = caseAttempts(c);
       const records = attempts.flatMap((a) => a.records);
       const outcomesComplete =
         !!r &&
@@ -394,6 +396,12 @@ export async function compareBaseline(
   const beforeById = new Map<string, BaselineRow>(prior.cases.map((row) => [row.id, row]));
   if (beforeById.size !== prior.cases.length) throw Error('Duplicate case ID in baseline.');
   const afterById = new Map<string, BaselineRow>(current.cases.map((row) => [row.id, row]));
+  // After a state.ignore edit, count the current run's state again with the baseline's list, so
+  // both sides ignore the same paths and a real change in the same run still warns.
+  const priorIgnore = prior.version === 4 ? prior.stateIgnore : undefined;
+  const stateById = stateIgnoreDiffers(priorIgnore, current.stateIgnore)
+    ? new Map(run.cases.map((c) => [c.id, { stateCounts: countStates(caseAttempts(c).flatMap((a) => a.records), priorIgnore) }]))
+    : afterById;
   const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
   return [...ids].map((id) => {
     const before = beforeById.get(id),
@@ -411,9 +419,9 @@ export async function compareBaseline(
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
     // Unlike the other rules, `minSamples` here counts executions with state (retries included), not completed trials.
-    const { stateChanged, stateIgnoreChanged } = compareStates(before, after, {
+    const { stateChanged, stateIgnoreChanged } = compareStates(before, after && stateById.get(id), {
       minSamples: checks?.minSamples,
-      ignore: { before: prior.version === 4 ? prior.stateIgnore : undefined, after: current.stateIgnore },
+      ignore: { before: priorIgnore, after: current.stateIgnore },
     });
     const decisions =
       checks &&

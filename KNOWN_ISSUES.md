@@ -4,17 +4,15 @@ Trade-offs and limits we know about and have chosen to live with for now. Each e
 
 ## `stateChanged` sees only large or complete shifts in state
 
-With at least `minSamples` executions containing state in both runs, Circuit warns at a total variation distance of 0.5 or more. A shift from 0% to 30% alone won't trigger a warning. Below that sample count or without `baselineChecks`, only runs with no shared state warn, and both must have state.
+With at least `minSamples` (and at least 3) executions containing state in both runs, Circuit warns at a total variation distance of 0.5 or more. A shift from 0% to 30% alone won't trigger a warning. Below that sample count or without `baselineChecks`, only runs with no shared state warn, and both must have state.
 
-Sampling can also produce false alarms. Suppose each execution independently leaves one of two equally likely states, with the same number of executions in both runs. When the frequency rule applies, the chance of a warning per case is 50% at 1 execution, 62.5% at 2, about 22% at 3, 29% at 4, 11% at 5, 4% at 10 and 0.2% at 20. At 1 or 2 executions per run, the frequency and distinct-set rules agree. At 2, the fallback used below `minSamples` warns only 12.5% of the time in this example.
+Sampling can also produce false alarms. Suppose each execution independently leaves one of two equally likely states, with the same number of executions in both runs. When the frequency rule applies, the chance of a warning per case is about 22% at 3 executions, 29% at 4, 11% at 5, 4% at 10 and 0.2% at 20. The frequency rule never applies below 3 executions, because at 1 or 2 it would warn 50% and 62.5% of the time, the same as the old distinct-set rule; the shared-state fallback used there warns 12.5% of the time at 2.
 
 Use more executions for cases whose state matters and explicit assertions for outcomes that must always hold. See [the threshold decision](docs/decisions.md) for the trade-offs.
 
-## An ignore-list edit can hide a state regression
+## After an ignore-list edit, state is compared with the old list
 
-When the saved version 4 `state.ignore` list differs from the current one, Circuit skips state comparison for cases present in both runs. Saving a new baseline immediately can make a regression the new reference. Change the ignore list separately, compare once using the old list and review the results before saving a new baseline.
-
-A future comparison could recompute the current counts using the saved ignore list. Circuit currently skips the comparison because fingerprints computed under different rules may differ solely due to the configuration edit.
+When the saved version 4 `state.ignore` list differs from the current one, Circuit counts the current run's state again with the saved list, so both sides ignore the same paths. A field you just added to the list still counts in that comparison, so the noise you meant to remove can still warn once. Save a new baseline after reviewing the comparison.
 
 ## Version 3 baselines keep the 0.7.0 state behaviour
 
