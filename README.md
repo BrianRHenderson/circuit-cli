@@ -114,3 +114,7 @@ When you add fields to execution evidence in `src/records.ts`, mark any new arbi
 ## License
 
 [MIT](https://github.com/BrianRHenderson/circuit-cli/blob/main/LICENSE)
+
+### Comparing saved reports
+
+Run `circuit compare left.json right.json` to compare two version 1 JSON test reports without loading project configuration or contacting a provider. Use `--reporter json` for machine-readable output. Cases are identified by their stable IDs; fallback IDs and missing or redacted inputs are marked uncertain. The comparison reports fixture, configuration, trial-count, judge and rubric changes when metadata is available, along with trial artifact paths. Agent summaries group executions by adapter; cases with multiple or unknown adapters are grouped separately. Pass-rate changes are in percentage points, and execution medians include retries.

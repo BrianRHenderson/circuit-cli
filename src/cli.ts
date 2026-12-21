@@ -58,6 +58,7 @@ Commands:
   inspect <file>             Print a saved execution, with redaction applied
   replay <file|dir> --check <module.mjs> [--reporter json]
                              Re-check saved executions without calling the agent
+  compare <left> <right>     Compare saved JSON test reports offline
   diff <left> <right>        Compare two saved executions
   generate --judge <name>    Write unreviewed judge cases with a generator model
   review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
@@ -165,7 +166,7 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage };
+    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage, compare: 'Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]' };
     console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
@@ -176,6 +177,17 @@ async function main() {
   }
   if ((command === 'generate' || command === 'review') && (args.includes('--help') || args.includes('-h'))) {
     console.log(command === 'generate' ? generateUsage : reviewUsage);
+    return;
+  }
+  if (command === 'compare') {
+    if (args.includes('--help') || args.includes('-h')) {
+      console.log('Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]');
+      return;
+    }
+    const reporter = take('--reporter') ?? 'terminal';
+    if (args.length !== 2 || args.some(a => a.startsWith('-'))) throw Error('Specify exactly two JSON test reports.');
+    const { compareCommand } = await import('./commands/compare.js');
+    await compareCommand(args[0]!, args[1]!, reporter);
     return;
   }
   loadEnvFile();
@@ -408,3 +420,5 @@ main().catch((error) => {
   console.error(redact(serializeError(error).message, redaction));
   process.exitCode = 2;
 });
+
+
