@@ -2,6 +2,7 @@ import { test as unit, expect } from 'vitest';
 import {
   test,
   runTrials,
+  snapshot,
   wilsonInterval,
   aggregate,
   InfrastructureError,
@@ -16,7 +17,72 @@ import {
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { terminal, type RunReport } from '../src/report.js';
+import { exitCode, terminal, type RunReport } from '../src/report.js';
+
+unit.each([
+  [{ answer: 'private sibling', metadata: undefined }, '$.metadata', 'undefined'],
+  [{ score: NaN }, '$.score', 'non-finite number'],
+  [{ score: Infinity }, '$.score', 'non-finite number'],
+  [{ items: [{ secret: 'private sibling', tag: undefined }] }, '$.items.0.tag', 'undefined'],
+] as const)('reports invalid evidence separately at %j', async (output, path, reason) => {
+  const report = await runTrials(async () => {
+    await runAgent(async () => output, { input: null });
+  }, { trials: 1, retries: 2 });
+  expect(report).toMatchObject({
+    verdict: 'error', planned: 1, errors: 1, failed: 0, conclusiveSuccessInterval: null,
+  });
+  expect(report.trials[0]!.attempts).toHaveLength(1);
+  const run: RunReport = {
+    version: 1, errors: [], exitCode: exitCode([report.verdict]),
+    cases: [{
+      id: 'capture', name: 'capture', location: 'fixture', verdict: report.verdict, message: '',
+      report: { ...report, testId: 'capture', fixtureHash: null, configHash: 'fixture' },
+    }],
+  };
+  expect(run.exitCode).toBe(2);
+  const json = JSON.stringify(run);
+  expect(JSON.parse(json).cases[0].report.trials[0].evidenceError).toMatchObject({
+    code: 'EVIDENCE_SERIALIZATION', path, reason, hint: expect.stringContaining(reason === 'undefined' ? 'Omit' : 'finite'),
+  });
+  for (const text of [terminal(run), json]) {
+    expect(text).toContain(path + ': ' + reason);
+    expect(text).not.toContain('private sibling');
+    expect(text).not.toContain('Agent failed');
+  }
+});
+
+unit('counts a bare snapshot error without retrying', async () => {
+  const report = await runTrials(async () => {
+    snapshot({ score: -Infinity });
+  }, { trials: 1, retries: 1 });
+  expect(report.trials[0]).toMatchObject({
+    verdict: 'error', evidenceError: { path: '$.score', reason: 'non-finite number' },
+  });
+  expect(report.trials[0]!.attempts).toHaveLength(1);
+});
+
+unit('preserves evidence errors when recording adapter events', async () => {
+  const agent = defineAdapter({
+    name: 'observer',
+    capabilities: { tools: 'unavailable', models: 'unavailable' },
+    execute(_, ctx) {
+      ctx.observe({ type: 'output', result: { count: 1n } });
+      return 'ok';
+    },
+  });
+  await expect(runAgent(agent, { input: null })).rejects.toMatchObject({
+    origin: 'evidence',
+    evidenceError: { path: '$.result.count', reason: 'bigint' },
+  });
+});
+
+unit('a wrong JSON answer remains a behavioral failure', async () => {
+  const report = await runTrials(async () => {
+    const record = await runAgent(async () => ({ answer: 'wrong' }), { input: null });
+    expect(record.output).toEqual({ answer: 'right' });
+  }, { trials: 1 });
+  expect(report).toMatchObject({ verdict: 'fail', failed: 1, errors: 0 });
+});
 
 unit(
   'calculates bounded 95% Wilson intervals and distinguishes empty samples',

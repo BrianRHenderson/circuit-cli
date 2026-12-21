@@ -164,7 +164,7 @@ An adapter for code that makes one model call and no tool calls. See [Single-cal
 runAgent<I, O>(agent: Agent<I, O>, options: RunOptions<I>, env?: Environment): Promise<CompletedExecution<I, O>>
 ```
 
-Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`), its infrastructure (`'infrastructure'`) or the run around it (`'harness'`) failed.
+Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`), its infrastructure (`'infrastructure'`), the run around it (`'harness'`) or strict JSON capture (`'evidence'`) failed. For capture failures, inspect `error.evidenceError` for the path, reason and remediation hint.
 
 ### `createEnvironment()`
 

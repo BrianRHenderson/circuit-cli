@@ -14,7 +14,7 @@ npm install --save-dev circuit-cli
 
 The package is `circuit-cli` and the command is `circuit`.
 
-**Upgrading to 0.8.0?** Circuit writes version 4 baselines, which older releases cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
+**Upgrading from before 0.8.0 to 0.8.1?** Circuit writes version 4 baselines, which releases before 0.8.0 cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
 
 ## First test
 
@@ -34,6 +34,8 @@ npx circuit test
 ```
 
 Circuit uses Vitest's discovery and TypeScript support, so your existing Vitest projects, setup files and file patterns still apply.
+
+Circuit captures strict JSON evidence. If an adapter returns `{ answer: "ok", metadata: undefined }`, omit the optional `metadata` property or use `null`. The trial counts as an error and stays out of conclusive verdicts. The JSON report includes `evidenceError` with code `EVIDENCE_SERIALIZATION`, the path `$.metadata`, the reason and a remediation hint.
 
 ## Control what the agent touches
 

@@ -17,12 +17,14 @@ try {
   if (error instanceof ExecutionError) {
     error.execution.status; // 'failed' | 'cancelled' | 'timed_out'
     error.execution.events; // everything captured before the failure
-    error.origin; // 'agent' | 'infrastructure' | 'harness'
+    error.origin; // 'agent' | 'infrastructure' | 'harness' | 'evidence'
   }
 }
 ```
 
 `origin` is `'agent'` when the agent's own code threw, timed out or exhausted a `budget` or `testBudget`. It's `'infrastructure'` when the error, or any error in its `cause` chain, is an `InfrastructureError` or a transport failure: Node's `fetch failed`, a network code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`, or an error with an HTTP 429 or 5xx `status` or `statusCode` (provider SDKs such as the AI SDK set these). `isTransportFailure(error)` applies the same test. It's `'harness'` when the run around the agent failed: invalid run options, cancellation from outside the execution, or a [run budget](/guide/budgets#run-budgets) refusing a call.
+
+Strict JSON capture failures have origin `'evidence'`. The `evidenceError` diagnostic carries code `EVIDENCE_SERIALIZATION`, the field path, reason and remediation hint. These errors count toward the trial total and are excluded from conclusive verdicts.
 
 ### `InconclusiveError`
 
@@ -47,7 +49,7 @@ What the agent receives when it calls a tool blocked with `tools.forbid`. The tr
 | Vitest assertion failure, `AssertionError` | `fail` |
 | `ExecutionError` with `origin: 'agent'`: the agent threw, timed out or exhausted its budget | `fail` |
 | `InconclusiveError` | `inconclusive` |
-| `ExecutionError` with `origin: 'infrastructure'` (retried) or `origin: 'harness'` | `error` |
+| `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'harness'` or `origin: 'evidence'` | `error` |
 | Anything else, including `InfrastructureError` | `error` |
 
 ::: tip Expected failures
