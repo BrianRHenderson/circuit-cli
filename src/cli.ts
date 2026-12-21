@@ -104,6 +104,9 @@ Shows each unreviewed case in a judge's case file with its proposed verdict, the
 Options:
   --judge <name>   Review judges/<name>/cases.jsonl
   --cases <path>   Review another case file
+  --blind          Decide pass, fail or ambiguous before seeing the proposal (named criteria require --judge)
+                   To confirm an inconclusive proposal, use normal review without --blind.
+  --ambiguous      Review only previously ambiguous cases
 
 Answers can be piped on stdin, one per line. The end of input counts as q.`;
 const testUsage = `Usage: circuit test [files] [options]
@@ -204,7 +207,7 @@ async function main() {
     return;
   }
   if (command === 'review') {
-    const options = { judge: take('--judge'), cases: take('--cases') };
+    const options = { judge: take('--judge'), cases: take('--cases'), blind: flag('--blind'), ambiguous: flag('--ambiguous'), project };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit review --help.');
     const { reviewCommand } = await import('./commands/review.js');
     await reviewCommand(options);

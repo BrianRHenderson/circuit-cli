@@ -5,7 +5,7 @@ import type { JudgeCase, JudgeCaseLine } from './judge-cases.js';
 
 export interface ReviewIO {
   /** Asks one question and returns the answer. */
-  ask(question: string): Promise<string>;
+  ask(question: string, optional?: boolean): Promise<string>;
   print(text: string): void;
 }
 
@@ -26,11 +26,14 @@ function show(value: unknown) {
 }
 
 /** A case as a person reads it in the terminal. */
-function describeCase(item: JudgeCase, position: string) {
-  const criterion = typeof item.criterion === 'string' ? item.criterion : item.criterion.criterion;
+function describeCase(item: JudgeCase, position: string, blind = false, rubric?: Record<string, unknown>) {
+  const criterion = typeof item.criterion === 'string' ? (rubric?.[item.criterion] ?? item.criterion) : item.criterion;
+  const { criterion: text, ...detail } =
+    criterion && typeof criterion === 'object' && 'criterion' in criterion ? criterion : { criterion };
   const lines = [
-    `Case ${position}: ${item.id}`,
-    `Criterion: ${criterion}`,
+    blind ? `Case ${position}` : `Case ${position}: ${item.id}`,
+    `Criterion: ${show(text)}`,
+    ...(blind && Object.keys(detail).length ? [`Rubric: ${show(detail)}`] : []),
     ...(item.task ? [`Task: ${item.task}`] : []),
     ...(item.record !== undefined
       ? [`Record: ${item.record}`]
@@ -39,8 +42,8 @@ function describeCase(item: JudgeCase, position: string) {
           ...(item.toolCalls?.length ? [`Tool calls: ${show(item.toolCalls)}`] : []),
           `Output: ${show(item.output)}`,
         ]),
-    ...(item.note ? [`Change: ${item.note}`] : []),
-    `Proposed verdict: ${item.expected}`,
+    ...(!blind && item.note ? [`Change: ${item.note}`] : []),
+    ...(!blind ? [`Proposed verdict: ${item.expected}`] : []),
   ];
   return lines.join('\n');
 }
@@ -60,19 +63,90 @@ async function choose(io: ReviewIO, canFlip: boolean): Promise<Action> {
  * and marks it reviewed; delete removes it; skip leaves it unreviewed; quit stops and keeps the
  * answers given so far. Returns the new lines; untouched ones keep their original text.
  */
-export async function reviewCases(lines: readonly JudgeCaseLine[], io: ReviewIO) {
-  const pending = lines.filter((line) => !line.case.reviewed);
+export async function reviewCases(
+  lines: readonly JudgeCaseLine[],
+  io: ReviewIO,
+  options: {
+    blind?: boolean;
+    ambiguous?: boolean;
+    rubric?: Record<string, unknown>;
+    resolveRecord?: (item: JudgeCase) => Promise<{ input?: unknown; output?: unknown }>;
+  } = {},
+) {
+  const eligible = (line: JudgeCaseLine) =>
+    !line.case.reviewed && (!options.ambiguous || line.case.reviewDecision === 'ambiguous');
+  const pending = lines.filter(eligible);
   const summary: ReviewSummary = { accepted: 0, flipped: 0, deleted: 0, skipped: 0, remaining: 0 };
   const result: JudgeCaseLine[] = [];
   let quit = false;
   let index = 0;
   for (const line of lines) {
-    if (line.case.reviewed || quit) {
+    if (!eligible(line) || quit) {
       result.push(line);
       continue;
     }
     index++;
-    io.print('\n' + describeCase(line.case, `${index} of ${pending.length}`));
+    let display = line.case;
+    if (options.blind && line.case.record && options.resolveRecord) {
+      try {
+        const { input, output } = await options.resolveRecord(line.case);
+        display = { ...line.case, record: undefined, input, output };
+      } catch {
+        // The path and raw loader message may reveal the proposed verdict.
+        io.print(`Case ${index} of ${pending.length}: unable to load the record. Check the file and retry.`);
+        result.push(line);
+        summary.skipped++;
+        continue;
+      }
+    }
+    io.print('\n' + describeCase(display, `${index} of ${pending.length}`, options.blind, options.rubric));
+    if (options.blind) {
+      let decision: 'pass' | 'fail' | 'ambiguous' | 'quit';
+      for (;;) {
+        const answer = (await io.ask('[p]ass, [f]ail, [a]mbiguous, [q]uit? ')).trim().toLowerCase();
+        if (answer === 'p' || answer === 'pass') {
+          decision = 'pass';
+          break;
+        }
+        if (answer === 'f' || answer === 'fail') {
+          decision = 'fail';
+          break;
+        }
+        if (answer === 'a' || answer === 'ambiguous') {
+          decision = 'ambiguous';
+          break;
+        }
+        if (answer === 'q' || answer === 'quit') {
+          decision = 'quit';
+          break;
+        }
+        io.print('Type p, f, a or q.');
+      }
+      if (decision === 'quit') {
+        quit = true;
+        result.push(line);
+        continue;
+      }
+      const proposal = line.case.proposal ?? line.case.expected;
+      io.print(`Proposed verdict: ${proposal}`);
+      if (line.case.note) io.print(`Change: ${line.case.note}`);
+      if (line.case.reviewNote) io.print(`Previous reviewer note: ${line.case.reviewNote}`);
+      const note = (await io.ask('Reviewer note (optional): ', true)).trim();
+      result.push({
+        case: {
+          ...line.case,
+          proposal,
+          reviewDecision: decision,
+          ...(note ? { reviewNote: note } : {}),
+          expected: decision === 'ambiguous' ? line.case.expected : decision,
+          reviewed: decision !== 'ambiguous',
+        },
+      });
+      if (decision === 'ambiguous') summary.skipped++;
+      else if (decision === proposal) summary.accepted++;
+      else summary.flipped++;
+      continue;
+    }
     const action = await choose(io, line.case.expected !== 'inconclusive');
     if (action === 'quit') {
       quit = true;
@@ -82,10 +156,20 @@ export async function reviewCases(lines: readonly JudgeCaseLine[], io: ReviewIO)
       summary.skipped++;
       result.push(line);
     } else {
-      const expected =
-        action === 'flip' ? (line.case.expected === 'pass' ? 'fail' : 'pass') : line.case.expected;
+      const expected = action === 'flip' ? (line.case.expected === 'pass' ? 'fail' : 'pass') : line.case.expected;
       summary[action === 'flip' ? 'flipped' : 'accepted']++;
-      result.push({ case: { ...line.case, expected, reviewed: true } });
+      result.push({
+        case: {
+          ...line.case,
+          expected,
+          reviewed: true,
+          ...(line.case.reviewDecision === 'ambiguous'
+            ? {
+                reviewDecision: expected === 'inconclusive' ? undefined : expected,
+              }
+            : {}),
+        },
+      });
     }
   }
   summary.remaining = result.filter((line) => !line.case.reviewed).length;

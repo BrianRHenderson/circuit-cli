@@ -35,6 +35,9 @@ const caseSchema = z
     expected: verdictSchema,
     /** Only reviewed cases run in `test.judge`. */
     reviewed: z.boolean().optional(),
+    proposal: verdictSchema.optional(),
+    reviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
+    reviewNote: z.string().optional(),
     origin: z.enum(['hand', 'recording', 'generated']).optional(),
     /** For generated cases: the model that wrote it and a hash of the prompt it got. */
     generator: z
