@@ -14,6 +14,8 @@ npm install --save-dev circuit-cli
 
 The package is `circuit-cli` and the command is `circuit`.
 
+**Upgrading to 0.8.0?** Circuit writes version 4 baselines, which older releases cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
+
 ## First test
 
 ```ts

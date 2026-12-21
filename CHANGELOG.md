@@ -27,6 +27,9 @@ Baseline checks now account for how often each state occurs. Editing `state.igno
 ### Maintenance
 
 - Shared replay verdict and reporting rules, typed CLI worker settings and rerun selection, and isolated baseline fingerprints, test overrides and artifact handling. Added replay and rerun regression coverage and enabled TypeScript's unused-local check.
+- Split the generator CLI test into three groups to avoid Windows CI timeouts. All assertions remain, each group keeps the 60-second limit and cleanup waits for child processes and the mock server to stop.
+- Updated the docs build to Vite 6.4.6 and esbuild 0.25.12 without changing CLI dependencies.
+- Replaced trailing-slash matching in provider URLs with a linear scan, resolved replay test paths relative to the fixture module and restricted the Verify workflow to read-only access.
 
 ## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
 
