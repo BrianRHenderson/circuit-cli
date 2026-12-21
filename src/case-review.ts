@@ -18,13 +18,7 @@ export interface ReviewSummary {
   remaining: number;
 }
 
-const actions = {
-  a: 'accept',
-  f: 'flip',
-  s: 'skip',
-  d: 'delete',
-  q: 'quit',
-} as const;
+const actions = { a: 'accept', f: 'flip', s: 'skip', d: 'delete', q: 'quit' } as const;
 type Action = (typeof actions)[keyof typeof actions];
 
 function show(value: unknown) {
@@ -34,9 +28,12 @@ function show(value: unknown) {
 /** A case as a person reads it in the terminal. */
 function describeCase(item: JudgeCase, position: string, blind = false, rubric?: Record<string, unknown>) {
   const criterion = typeof item.criterion === 'string' ? (rubric?.[item.criterion] ?? item.criterion) : item.criterion;
+  const { criterion: text, ...detail } =
+    criterion && typeof criterion === 'object' && 'criterion' in criterion ? criterion : { criterion };
   const lines = [
     blind ? `Case ${position}` : `Case ${position}: ${item.id}`,
-    `Criterion: ${show(criterion)}`,
+    `Criterion: ${show(text)}`,
+    ...(blind && Object.keys(detail).length ? [`Rubric: ${show(detail)}`] : []),
     ...(item.task ? [`Task: ${item.task}`] : []),
     ...(item.record !== undefined
       ? [`Record: ${item.record}`]
@@ -79,13 +76,7 @@ export async function reviewCases(
   const eligible = (line: JudgeCaseLine) =>
     !line.case.reviewed && (!options.ambiguous || line.case.reviewDecision === 'ambiguous');
   const pending = lines.filter(eligible);
-  const summary: ReviewSummary = {
-    accepted: 0,
-    flipped: 0,
-    deleted: 0,
-    skipped: 0,
-    remaining: 0,
-  };
+  const summary: ReviewSummary = { accepted: 0, flipped: 0, deleted: 0, skipped: 0, remaining: 0 };
   const result: JudgeCaseLine[] = [];
   let quit = false;
   let index = 0;
@@ -95,14 +86,19 @@ export async function reviewCases(
       continue;
     }
     index++;
-    const display =
-      options.blind && line.case.record && options.resolveRecord
-        ? {
-            ...line.case,
-            record: undefined,
-            ...(await options.resolveRecord(line.case)),
-          }
-        : line.case;
+    let display = line.case;
+    if (options.blind && line.case.record && options.resolveRecord) {
+      try {
+        const { input, output } = await options.resolveRecord(line.case);
+        display = { ...line.case, record: undefined, input, output };
+      } catch {
+        // The path and raw loader message may reveal the proposed verdict.
+        io.print(`Case ${index} of ${pending.length}: unable to load the record. Check the file and retry.`);
+        result.push(line);
+        summary.skipped++;
+        continue;
+      }
+    }
     io.print('\n' + describeCase(display, `${index} of ${pending.length}`, options.blind, options.rubric));
     if (options.blind) {
       let decision: 'pass' | 'fail' | 'ambiguous' | 'quit';
@@ -134,13 +130,14 @@ export async function reviewCases(
       const proposal = line.case.proposal ?? line.case.expected;
       io.print(`Proposed verdict: ${proposal}`);
       if (line.case.note) io.print(`Change: ${line.case.note}`);
+      if (line.case.reviewNote) io.print(`Previous reviewer note: ${line.case.reviewNote}`);
       const note = (await io.ask('Reviewer note (optional): ', true)).trim();
       result.push({
         case: {
           ...line.case,
           proposal,
           reviewDecision: decision,
-          ...(note ? { reviewNote: note } : { reviewNote: undefined }),
+          ...(note ? { reviewNote: note } : {}),
           expected: decision === 'ambiguous' ? line.case.expected : decision,
           reviewed: decision !== 'ambiguous',
         },
