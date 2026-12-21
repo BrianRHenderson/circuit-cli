@@ -75,9 +75,9 @@ export async function planInit(cwd: string): Promise<InitPlan> {
   };
 }
 
-/** Removes `//` and block comments, so commented-out settings don't match a text check. */
+/** Removes `//` and block comments, so commented-out settings don't match a text check. A block comment starts only at a line start or after whitespace, so a glob's `/*` survives. */
 function stripComments(text: string) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  return text.replace(/(^|\s)\/\*[\s\S]*?\*\//g, '$1').replace(/^\s*\/\/.*$/gm, '');
 }
 
 /** The root Vitest config's text when it has a `projects` list, else undefined. A text check: init never runs the config. */
@@ -90,7 +90,13 @@ async function rootProjects(root: string) {
 /** Whether the config text names a package folder, or a glob over its parent such as `packages/*`. */
 function listsPackage(text: string, folder: string) {
   const path = folder.split(sep).join('/');
-  return text.includes(path) || text.includes(dirname(path) + '/*');
+  // A closing quote or `/` must follow, so `packages/api` doesn't match `packages/api-extra`.
+  const named = (prefix: string) => new RegExp(escapeRegExp(prefix) + `(?:['"\`/])`).test(text);
+  return named(path) || named(dirname(path) + '/*');
+}
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Which package folders init checks: every package at a workspace root, else only `root`. */

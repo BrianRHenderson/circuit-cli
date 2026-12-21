@@ -352,6 +352,25 @@ describe('init', () => {
     const lines = await initLines(dir, { ask: async () => true });
     expect(lines.some((line) => line.includes('packages/b/vitest.config.ts'))).toBe(true);
   });
+  test('keeps a projects glob when an include glob follows it', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { workspaces: ['packages/*'], devDependencies: { vitest: '^4.0.0' } });
+    await write(dir, 'vitest.config.ts', "export default { test: { projects: ['packages/*'], include: ['**/*.circuit.ts'] } };\n");
+    await write(dir, 'packages/b/package.json', { scripts: { test: 'vitest run' } });
+    await write(dir, 'packages/b/vitest.config.ts', 'export default {};\n');
+    const lines = await initLines(dir, { ask: async () => true });
+    expect(lines.some((line) => line.includes("won't apply to Circuit tests"))).toBe(false);
+  });
+  test('does not treat a package as listed when only a longer name is', async () => {
+    const dir = await folder();
+    await write(dir, 'package.json', { workspaces: ['packages/*'], devDependencies: { vitest: '^4.0.0' } });
+    await write(dir, 'vitest.config.ts', "export default { test: { projects: ['packages/bc'] } };\n");
+    await write(dir, 'packages/b/package.json', { scripts: { test: 'vitest run' } });
+    await write(dir, 'packages/b/vitest.config.ts', 'export default {};\n');
+    await write(dir, 'packages/bc/package.json', { scripts: { test: 'vitest run' } });
+    const lines = await initLines(dir, { ask: async () => true });
+    expect(lines.some((line) => line.includes('packages/b/vitest.config.ts'))).toBe(true);
+  });
   test('inside a workspace package, covers that package only', async () => {
     const dir = await folder();
     await write(dir, 'package.json', { workspaces: ['packages/*'] });

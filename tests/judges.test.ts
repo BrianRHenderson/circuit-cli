@@ -257,6 +257,13 @@ describe('model judges', () => {
     expect(requests[1]!.body.messages[0].content).not.toContain('##');
   });
 
+  it('accept null OpenAI usage counts, including total_tokens', async () => {
+    const { fetch } = fakeFetch({ ...openAIReply, usage: { total_tokens: null, prompt_tokens: 7, completion_tokens: null } });
+    const finding = await evaluate(record, 'Answers', openAIEvaluator({ apiKey: 'key', model: 'gpt', fetch }));
+    expect(finding.verdict).toBe('pass');
+    expect(finding.usage).toEqual({ inputTokens: 7 });
+  });
+
   it('turn an OpenAI refusal into an inconclusive verdict', async () => {
     const { fetch } = fakeFetch({ model: 'gpt', choices: [{ message: { content: null, refusal: 'No.' } }] });
     const finding = await evaluate(

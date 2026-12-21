@@ -26,7 +26,7 @@ const completionSchema = z.object({
     .min(1),
   usage: z
     .object({
-      total_tokens: count.optional(),
+      total_tokens: count.nullish(),
       prompt_tokens: count.nullish(),
       completion_tokens: count.nullish(),
       prompt_tokens_details: z.object({ cached_tokens: count.nullish() }).nullish(),
