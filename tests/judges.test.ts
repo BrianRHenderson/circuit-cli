@@ -257,6 +257,13 @@ describe('model judges', () => {
     expect(requests[1]!.body.messages[0].content).not.toContain('##');
   });
 
+  it('accept null OpenAI usage counts, including total_tokens', async () => {
+    const { fetch } = fakeFetch({ ...openAIReply, usage: { total_tokens: null, prompt_tokens: 7, completion_tokens: null } });
+    const finding = await evaluate(record, 'Answers', openAIEvaluator({ apiKey: 'key', model: 'gpt', fetch }));
+    expect(finding.verdict).toBe('pass');
+    expect(finding.usage).toEqual({ inputTokens: 7 });
+  });
+
   it('turn an OpenAI refusal into an inconclusive verdict', async () => {
     const { fetch } = fakeFetch({ model: 'gpt', choices: [{ message: { content: null, refusal: 'No.' } }] });
     const finding = await evaluate(
@@ -269,6 +276,16 @@ describe('model judges', () => {
       explanation: 'The judge model declined to answer: No.',
       evidence: [],
     });
+  });
+
+  it('name their provider and model before any call, and a judge passes them on', () => {
+    const claude = anthropicEvaluator({ apiKey: 'key', model: 'claude-opus-5-5' });
+    expect(claude.identity).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' });
+    expect(openAIEvaluator({ apiKey: 'key', model: 'gpt' }).identity).toEqual({ provider: 'openai', model: 'gpt' });
+    expect(createEvaluator({ provider: 'claude', model: 'claude-opus-5-5', apiKey: 'key' }).identity).toEqual(
+      claude.identity,
+    );
+    expect(defineJudge({ name: 'identity-check', evaluator: claude }).identity).toBe(claude.identity);
   });
 
   it('call Claude through the Messages API with structured output', async () => {
@@ -300,7 +317,7 @@ describe('model judges', () => {
       verdict: 'pass',
       evidence: [{ eventId: answerId }],
       evaluator: { provider: 'anthropic', model: 'claude-opus-5-5', version: 'claude-opus-5-5' },
-      usage: { tokens: 125 },
+      usage: { tokens: 125, inputTokens: 105, outputTokens: 20, cachedTokens: 5 },
     });
   });
 

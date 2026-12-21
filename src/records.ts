@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual, types } from 'node:util';
 import { z } from 'zod';
-import { usageCoverage } from './internal.js';
+import { tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
 
 export function snapshot<T>(value: T): T {
   const active = new WeakSet<object>();
@@ -96,8 +96,15 @@ export function serializeError(value: unknown): SerializedError {
     return { name: 'ThrownValue', message: '[unprintable thrown value]' };
   }
 }
+const tokenShape = {
+  inputTokens: count.optional(),
+  outputTokens: count.optional(),
+  cachedTokens: count.optional(),
+  reasoningTokens: count.optional(),
+};
 export const usageSchema = z
   .strictObject({
+    ...tokenShape,
     tokens: count.optional(),
     cost: amount.optional(),
     source: z.enum(['provider', 'estimate']).optional(),
@@ -105,6 +112,20 @@ export const usageSchema = z
     model: text.optional(),
     version: text.optional(),
   })
+  .overwrite((u) =>
+    u.tokens === undefined && u.inputTokens !== undefined && u.outputTokens !== undefined
+      ? { ...u, tokens: u.inputTokens + u.outputTokens }
+      : u,
+  )
+  .refine((u) => u.tokens === undefined || Number.isSafeInteger(u.tokens), 'Invalid token total')
+  .refine(
+    (u) => u.cachedTokens === undefined || u.inputTokens === undefined || u.cachedTokens <= u.inputTokens,
+    'Cached tokens exceed input tokens',
+  )
+  .refine(
+    (u) => u.reasoningTokens === undefined || u.outputTokens === undefined || u.reasoningTokens <= u.outputTokens,
+    'Reasoning tokens exceed output tokens',
+  )
   .refine(
     (u) => u.cost === undefined || (!!u.source && (u.source !== 'estimate' || !!u.pricing)),
     'Cost requires a source and estimates require pricing',
@@ -154,7 +175,12 @@ export const eventSchema = z.discriminatedUnion('type', [
     result: responseSchema,
     usage: usageSchema,
   }),
-  z.strictObject({ ...operation, type: z.literal('model.failed'), error: errorSchema }),
+  z.strictObject({
+    ...operation,
+    type: z.literal('model.failed'),
+    error: errorSchema,
+    dispatched: z.literal(false).optional(),
+  }),
 ]);
 export type AgentEvent = Readonly<z.infer<typeof eventSchema>>;
 /** A value the test read after the agent finished, such as a database row. Judges can cite it by ID. */
@@ -195,8 +221,20 @@ export const unknownMetadata: Metadata = {
   seed: null,
 };
 const source = z.enum(['mock', 'live']);
+/**
+ * Records with state are version 3, so Circuit 0.6.0 and older reject them as an unsupported
+ * version instead of failing on an unknown field. Records without state stay at 2. Older
+ * strict readers still reject version 2 records that carry the new usage fields or `dispatched: false`. 0.6.0 wrote state at version 2, so a version 2 record may still carry state.
+ */
+export const RECORD_VERSIONS = [2, 3] as const;
+export function recordVersion(state: readonly StateEntry[] | undefined) {
+  return state ? 3 : 2;
+}
+export function isRecordVersion(value: unknown): value is (typeof RECORD_VERSIONS)[number] {
+  return (RECORD_VERSIONS as readonly unknown[]).includes(value);
+}
 export const executionSchema = z.strictObject({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(RECORD_VERSIONS),
   id: text,
   testId: text,
   trialId: text,
@@ -224,6 +262,7 @@ export const executionSchema = z.strictObject({
     modelCalls: count.nullable(),
     toolCalls: count.nullable(),
     steps: count.nullable(),
+    ...tokenShape,
     tokens: count.nullable(),
     cost: amount.nullable(),
   }),
@@ -273,14 +312,24 @@ export type CompletedExecution<I = unknown, O = unknown> = Execution<I, O> & {
 export function metrics(events: readonly AgentEvent[], caps: Capabilities, durationMs: number) {
   const models = events.filter((e) => e.type === 'model.requested').length;
   const responses = events.filter((e) => e.type === 'model.responded');
-  const sum = (field: 'tokens' | 'cost') =>
+  // Older failures lack dispatch evidence, so treat their usage as unknown.
+  const blocked = events.filter((e) => e.type === 'model.failed' && e.dispatched === false).length;
+  const sum = (field: 'tokens' | 'cost' | TokenField) =>
     caps.models === 'complete' &&
     models > 0 &&
-    responses.length === models &&
+    responses.length === models - blocked &&
     responses.every((e) => e.usage[field] !== undefined)
       ? responses.reduce((n, e) => n + e.usage[field]!, 0)
       : null;
+  const breakdown: TokenCounts = {};
+  if (responses.length) {
+    for (const field of tokenFields) {
+      const value = sum(field);
+      if (value !== null) breakdown[field] = value;
+    }
+  }
   return {
+    ...breakdown,
     durationMs,
     modelCalls: caps.models === 'complete' ? models : null,
     toolCalls: caps.tools === 'complete' ? events.filter((e) => e.type === 'tool.requested').length : null,
@@ -291,7 +340,7 @@ export function metrics(events: readonly AgentEvent[], caps: Capabilities, durat
 }
 export function validateExecution(raw: unknown): Execution {
   const data = snapshot(raw);
-  if ((data as Execution)?.schemaVersion !== 2)
+  if (!isRecordVersion((data as Execution)?.schemaVersion))
     throw new Error('Unsupported or invalid execution artifact version.');
   const parsed = executionSchema.safeParse(data);
   if (!parsed.success)
@@ -388,6 +437,7 @@ export function validateExecution(raw: unknown): Execution {
   }
   for (const e of ops.values())
     check(!e.type.endsWith('.requested') && e.type !== 'tool.started', 'unfinished operation');
+  check(r.schemaVersion === 2 || !!r.state, 'a version 3 record needs state');
   const stateIds = new Set<string>(),
     names = new Set<string>(),
     finished = Date.parse(r.finishedAt);

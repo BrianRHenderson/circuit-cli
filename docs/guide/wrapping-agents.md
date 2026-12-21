@@ -150,6 +150,35 @@ const agent = defineAdapter<string, string>({
 
 `callModel` returns Circuit's normalized `ModelResponse`: `{ type: 'text', text }`, `{ type: 'tool_call', name, input }` or `{ type: 'tool_calls', calls }`. If your loop works with your SDK's own response type, translate in the production `callModel`. For live runs, connect your real client with [`model.connect`](/guide/live-mode#model-providers).
 
+## Inject a provider method
+
+If your service accepts a function, define the model call once and bind it inside each execution. The service receives a typed asynchronous function. It can keep its own validation, retries and writes.
+
+```ts
+import { defineAdapter, defineModelCall } from 'circuit-cli';
+
+const verification = defineModelCall({
+  name: 'verify',
+  prompt: ({ claim }: { claim: string }) => claim,
+  call: (prompt, signal) => client.complete(prompt, signal),
+  parse: (text) => verdictSchema.parse(JSON.parse(text)),
+});
+
+const worker = defineAdapter({
+  name: 'review',
+  capabilities: { models: 'complete', tools: 'unavailable', live: true },
+  execute(claim: string, ctx) {
+    return review(claim, verification.bind(ctx), save);
+  },
+});
+```
+
+Here `review` calls the provider with `{ claim }` and passes the verdict to `save`. In mock mode, script the reply with `model.respondWithText`. In live mode, the client returns text or `{ text, usage }`. Both paths use the same parser. Use [state](/guide/fixtures#checking-the-record-not-just-the-trace) to check the saved verdict.
+
+Bind inside `execute` and use the function only during that execution. Each call shares the worker's trace, cancellation signal and budgets. The worker declares coverage, live support and any maximum cost per call. A bound method cannot account for other SDK calls made directly by your service.
+
+The [runnable example](https://github.com/BrianRHenderson/circuit-cli/blob/main/examples/provider-injection.circuit.test.ts) uses a local stand-in for the live client. From a built checkout, run `node dist/cli.js test examples/provider-injection.circuit.test.ts` without credentials.
+
 ## A single prompt
 
 For code that sends one prompt and parses the reply, with no tools, use [`defineModelCall`](/guide/live-mode#single-call-units). It needs no change to your code beyond exporting the prompt builder and parser.

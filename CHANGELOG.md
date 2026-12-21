@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
+
+Token usage is tracked per reply, execution and case; state now shows in reports, trace diffs and baselines; typed providers can be bound into an existing service; and workspace packages run under their own Vitest configs. ([#27](https://github.com/BrianRHenderson/circuit-cli/pull/27), [#28](https://github.com/BrianRHenderson/circuit-cli/pull/28))
+
+### Added
+
+- Track input, output, cached and reasoning tokens on model replies, executions and case reports. Agent and judge breakdowns stay separate. Older strict readers cannot load records containing the new fields.
+- Model calls pass per-reply usage to `parse(text, { usage })` in mock and live modes. The optional third argument to `ctx.callModel` observes the same usage.
+- Requests blocked before dispatch preserve known token and cost totals. Case reports label partial usage when a dispatched call has missing data. Older readers with strict event schemas cannot load records containing the new `dispatched: false` failure marker.
+- `defineModelCall` now returns a `ModelCallAdapter` with `.bind(ctx)` for injecting a typed provider into an existing service. Calls share the enclosing execution’s trace, signal and budgets.
+- Reports, trace diffs and baselines cover state. The terminal report prints each state entry under a failed attempt's trace (shortened unless `--verbose`); the JSON report already kept it on each record. `circuit diff` compares state like output, with paths such as `state.order.status`. Baselines record a fingerprint of the state each execution left and warn (`stateChanged`) when it changes.
+- `state: { ignore: [...] }` in `circuit.config.ts` leaves volatile state paths, such as `order.updatedAt` or `order.items.*.id`, out of trace diffs and baselines. It doesn't count toward the config hash.
+- `Evaluator.identity` (`{ provider, model }`, type `EvaluatorIdentity`): which model gives an evaluator's verdicts, known before it runs. Provider evaluators and judges set it.
+- Workspaces: with a root Vitest `projects` config, Circuit runs each package's Circuit tests in that package's project, under its own `vitest.config` (aliases, setup files, environment). A package exclude of exactly `**/*.circuit.test.*`, the way to keep Circuit files out of plain `vitest` under projects, is dropped for Circuit runs.
+
+### Changed
+
+- `parse` in `defineModelCall` now always receives `{ usage }` as a second argument. A parser with its own optional second parameter, such as `(text, strict = false) => ...`, gets that object instead of its default, so wrap it: `parse: (text) => myParse(text)`.
+- `circuit diff` now compares state, so two records with state that passed a diff under 0.6.0 fail when any state value differs, volatile fields such as timestamps included. List those fields in `state.ignore`.
+- A judge with an appeal folds the appeals judge (its provider and model, its name and instructions when it's a judge) and the sample rates into its hash. Changing only the appeals judge now shows as `evaluator_changed` in baseline comparisons, even in a run that appealed nothing. A custom appeals evaluator that isn't a judge or provider evaluator only counts when it sets `identity`. Judges without an appeal keep their hash; baselines of judges with one report `evaluator_changed` once.
+- Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Version 2 records with state, written by 0.6.0, still load.
+- Baselines are saved as version 3, with a `states` list per case. Versions 1 and 2 still load; they have no state to compare. Circuit 0.6.0 and older can't load version 3 baselines, so a branch that saves one with 0.7.0 can't be compared by 0.6.0.
+- `circuit init` no longer warns about package-level `vitest.config` files when the root Vitest config lists `projects`.
+- KNOWN_ISSUES.md: the four earlier entries are fixed and removed; it now lists this release's accepted limits.
+
 ## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20
 
 Tests can check the record an agent was meant to change, not just the trace, so a tool that reports success without writing anything gets caught. ([#26](https://github.com/BrianRHenderson/circuit-cli/pull/26))

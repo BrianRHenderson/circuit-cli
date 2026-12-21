@@ -143,10 +143,18 @@ defineModelCall<I, O = string>(options: {
   name: string;
   prompt?: (input: I) => unknown; // default: the input
   call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
-  parse?: (text: string) => MaybePromise<O>; // default: the text
+  parse?: (text: string, metadata: { usage: Readonly<Usage> }) => MaybePromise<O>; // default: the text; always called with both arguments
   metadata?: Partial<Metadata>;
-}): Adapter<I, O>
+}): ModelCallAdapter<I, O>
+
+interface ModelCallAdapter<I, O> extends Adapter<I, O> {
+  bind(context: ExecutionContext): (input: I) => Promise<O>;
+}
 ```
+
+`parse` is always called with `{ usage }` as its second argument. A function whose own optional second parameter means something else (a flag or a radix, say) gets that object instead of its default, so wrap it: `parse: (text) => myParse(text)`. `JSON.parse` is safe, since it ignores a reviver that isn't a function.
+
+`bind(ctx)` creates a provider function for the current execution. It runs the same prompt builder and parser as a standalone call. The outer adapter supplies metadata, capabilities and cost bounds. Circuit records usage in the trace. Both standalone and bound parsers receive the normalized usage for that specific reply. Missing fields are absent. The function returns only the parsed output, so include any usage fields your application needs there. See [Inject a provider method](/guide/wrapping-agents#inject-a-provider-method).
 
 An adapter for code that makes one model call and no tool calls. See [Single-call units](/guide/live-mode#single-call-units).
 
@@ -206,9 +214,9 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `parseCalibrationReport(json)` | Parse and validate a saved report |
 | `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `EvaluatorIdentity`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
 
-An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets).
+An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets). It may also set `identity: { provider, model }` (type `EvaluatorIdentity`), which provider evaluators and judges set for you. As an appeals judge, that identity is part of the first judge's hash, so [baselines](/guide/ci) notice when the appeals judge changes.
 
 ## `circuit-cli/ai`
 

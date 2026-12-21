@@ -48,6 +48,8 @@ For estimated costs, use `source: 'estimate'` and set `pricing` to a description
 
 ## Single-call units
 
+To use a model call inside a worker, [inject a provider method](/guide/wrapping-agents#inject-a-provider-method) with `unit.bind(ctx)`.
+
 Not every model call lives in an agent loop. For code that sends one prompt and parses the reply, with no tools, `defineModelCall` builds the adapter:
 
 ```ts
@@ -67,6 +69,36 @@ test('format: no numbers added', { mode: 'live', trials: 10, minPassRate: 0.9 },
 ```
 
 In mock mode, script the reply with `model.respondWithText(…)`. `call` may return the text alone or `{ text, usage }`. Put the app's own output validation in `parse`: if it throws, the trial fails and counts against the pass rate.
+
+### Pass usage to your application
+
+A parser can map Circuit's validated usage to your service's return type. For example, a service that stores total tokens can use this parser with `defineModelCall`:
+
+```ts
+parse: (text, { usage }) => ({
+  verdict: verdictSchema.parse(JSON.parse(text)),
+  usage: usage.tokens === undefined ? undefined : { total_tokens: usage.tokens },
+}),
+```
+
+Each reply has its own usage, including concurrent calls through `bind(ctx)`. A scripted reply can supply it with `model.respondWithText('{"supported":true}', { tokens: 7 })`. An unmetered reply supplies an empty usage object. A reported zero stays zero. Parsers that only read text still work. Wrap functions that interpret a second argument as options with `(text) => myParser(text)`.
+
+### Token breakdowns
+
+A provider or script can report any of four optional nonnegative integer counts.
+
+```ts
+model.respondWithText('{"supported":true}', {
+  inputTokens: 400,
+  outputTokens: 67,
+  cachedTokens: 100,
+  reasoningTokens: 12,
+});
+```
+
+The total is **467**. Cached reads are part of input and reasoning is part of output. Circuit preserves a provider's explicit `tokens` count. Otherwise it adds input and output when both are present. A missing count stays unknown. Use zero only when the provider reports zero. The existing input and output prices still apply to the full counts.
+
+For Chat Completions, Circuit reads prompt and completion counts and their cached and reasoning details. For Anthropic, input includes uncached input, cache creation and cache reads. Only reads contribute to `cachedTokens`. The AI SDK adapter reads the input and output totals, cache reads and reasoning counts. Custom providers can pass these same fields through `parse(text, { usage })`.
 
 ## When the provider is down
 

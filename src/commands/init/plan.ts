@@ -1,7 +1,7 @@
 // Works out what `circuit init` would do in a folder, without changing anything.
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { findConfigFile } from '../../config-file.js';
 import { manifest } from '../../package.js';
 import { readPackageJson } from './package-json.js';
@@ -22,7 +22,7 @@ export interface InitPlan {
   scope: InitScope;
   /** The packages that use Vitest, with what to do with each script that runs it. */
   scans: PackageScan[];
-  /** `vitest.config.*` files inside workspace packages, which a run from the root won't use. */
+  /** `vitest.config.*` files inside workspace packages, which a run from the root won't use without a root `projects` config. */
   packageConfigs: string[];
   /** At a workspace root: circuit-cli isn't installed there, so `circuit` can't run from it. */
   missingRootInstall: boolean;
@@ -57,8 +57,13 @@ export async function planInit(cwd: string): Promise<InitPlan> {
     if (scan) scans.push(scan);
   }
   const workspace = scope.kind === 'workspace';
+  // A root `projects` config runs each package's Circuit tests under its own config.
+  const projects = workspace ? await rootProjects(root) : undefined;
   const packageConfigs = workspace
-    ? dirs.slice(1).flatMap((dir) => vitestConfigNames.map((name) => join(dir, name)).filter((file) => existsSync(file)))
+    ? dirs
+        .slice(1)
+        .filter((dir) => !projects || !listsPackage(projects, relative(root, dir)))
+        .flatMap((dir) => vitestConfigNames.map((name) => join(dir, name)).filter((file) => existsSync(file)))
     : [];
   return {
     root,
@@ -68,6 +73,30 @@ export async function planInit(cwd: string): Promise<InitPlan> {
     packageConfigs,
     missingRootInstall: workspace && !existsSync(join(root, 'node_modules', manifest.name)),
   };
+}
+
+/** Removes `//` and block comments, so commented-out settings don't match a text check. A block comment starts only at a line start or after whitespace, so a glob's `/*` survives. */
+function stripComments(text: string) {
+  return text.replace(/(^|\s)\/\*[\s\S]*?\*\//g, '$1').replace(/^\s*\/\/.*$/gm, '');
+}
+
+/** The root Vitest config's text when it has a `projects` list, else undefined. A text check: init never runs the config. */
+async function rootProjects(root: string) {
+  const file = vitestConfigNames.map((name) => join(root, name)).find((path) => existsSync(path));
+  const text = file ? stripComments(await readFile(file, 'utf8').catch(() => '')) : '';
+  return /\bprojects\s*:/.test(text) ? text : undefined;
+}
+
+/** Whether the config text names a package folder, or a glob over its parent such as `packages/*`. */
+function listsPackage(text: string, folder: string) {
+  const path = folder.split(sep).join('/');
+  // A closing quote or `/` must follow, so `packages/api` doesn't match `packages/api-extra`.
+  const named = (prefix: string) => new RegExp(escapeRegExp(prefix) + `(?:['"\`/])`).test(text);
+  return named(path) || named(dirname(path) + '/*');
+}
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Which package folders init checks: every package at a workspace root, else only `root`. */
@@ -87,5 +116,5 @@ async function scopeOf(root: string): Promise<{ scope: InitScope; dirs: string[]
  * a commented-out `// include:` line doesn't count.
  */
 export function setsInclude(config: string) {
-  return /\binclude\s*:/.test(config.replace(/^\s*\/\/.*$/gm, ''));
+  return /\binclude\s*:/.test(stripComments(config));
 }

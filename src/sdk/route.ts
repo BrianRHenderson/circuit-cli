@@ -34,7 +34,6 @@ export function callOriginal(root: object, path: readonly string[], ...args: unk
   return owner[path.at(-1)!](...args);
 }
 
-/** Token usage, with an estimated cost when `pricing` is given. Unknown counts give no usage. */
 /** Circuit's signal, plus the caller's own request signal if it passed one. */
 export function withSignal<T extends { signal?: AbortSignal }>(options: T | undefined, signal: AbortSignal) {
   const own = options?.signal;
@@ -47,9 +46,13 @@ export function requireText(text: string, refusal?: string | null): string {
   throw new Error(refusal ? 'The model refused: ' + refusal : 'The model returned no text and no tool calls.');
 }
 
+/** Token usage from the known counts. The total, and an estimated cost when `pricing` is given, need both counts. */
 export function estimate(input: number | undefined, output: number | undefined, pricing?: Pricing): Usage {
-  if (input === undefined || output === undefined) return {};
-  const usage: Usage = { tokens: input + output };
+  const usage: Usage = {};
+  if (input !== undefined) usage.inputTokens = input;
+  if (output !== undefined) usage.outputTokens = output;
+  if (input === undefined || output === undefined) return usage;
+  usage.tokens = input + output;
   if (pricing) {
     usage.cost = (input * pricing.perMillionInput + output * pricing.perMillionOutput) / 1e6;
     usage.source = 'estimate';
@@ -67,15 +70,22 @@ export interface ProviderCall<Reply> {
   /** The provider reply in Circuit's normalized form, with usage. */
   normalize(reply: Reply): { result: ModelResponse; usage: Usage };
   /** A provider-shaped reply made from a scripted response, for mock mode. */
-  synthesize(response: ModelResponse): Reply;
+  synthesize(response: ModelResponse, usage: Readonly<Usage>): Reply;
 }
 
 /** Runs one model call through `ctx.callModel`: scripted in mock mode, the real client in live mode. */
 export async function routeModelCall<Reply>(ctx: ExecutionContext, call: ProviderCall<Reply>): Promise<Reply> {
   let original: Reply | undefined;
-  const response = await ctx.callModel(call.input, async (signal) => {
-    original = await call.send(signal);
-    return call.normalize(original);
-  });
-  return original ?? call.synthesize(response);
+  let usage: Readonly<Usage> = {};
+  const response = await ctx.callModel(
+    call.input,
+    async (signal) => {
+      original = await call.send(signal);
+      return call.normalize(original);
+    },
+    (value) => {
+      usage = value;
+    },
+  );
+  return original ?? call.synthesize(response, usage);
 }

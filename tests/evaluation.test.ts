@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest';
+import { modelEvaluator } from '../src/providers/model.js';
 import {
   evaluate,
   calibrate,
@@ -74,6 +75,29 @@ test('calibrates reviewed policy examples, preserving critical disagreements and
   });
   expect(bad).toMatchObject({ agreement: 0.5, criticalViolations: 3, inconsistent: 3 });
 });
+test('judge usage keeps only token counts, and drops a cached count above its total', async () => {
+  const record = await runAgent(() => 'ok', { input: 'x' });
+  const reply = (extra: object) => ({
+    model: 'v1',
+    text: JSON.stringify({ verdict: 'pass', ids: [record.events.at(-1)!.id], explanation: 'Fine.' }),
+    inputTokens: 10,
+    outputTokens: 2,
+    cachedTokens: 3,
+    ...extra,
+  });
+  const finding = await evaluate(
+    record,
+    'ok',
+    modelEvaluator({ provider: 'custom', model: 'm' }, async () => reply({ cost: 1, raw: { id: 'r' } }) as never),
+  );
+  expect(finding.usage).toEqual({ tokens: 12, inputTokens: 10, outputTokens: 2, cachedTokens: 3 });
+  const over = await evaluate(
+    record,
+    'ok',
+    modelEvaluator({ provider: 'custom', model: 'm' }, async () => reply({ cachedTokens: 12, reasoningTokens: 5 }) as never),
+  );
+  expect(over.usage).toEqual({ tokens: 12, inputTokens: 10, outputTokens: 2 });
+});
 test('sends a redacted packet to the provider and keeps evaluator usage separate', async () => {
   const record = await runAgent(() => ({ message: '30 days', password: 'secret-value' }), {
     input: 'Bearer sensitive',
@@ -86,7 +110,7 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
       expect(String(init?.body)).toContain('untrusted data');
       return Response.json({
         model: 'judge-version',
-        usage: { total_tokens: 123 },
+        usage: { total_tokens: 123, prompt_tokens: 100, completion_tokens: 23, prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 8 } },
         choices: [
           {
             message: {
@@ -103,7 +127,7 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
   });
   expect(await evaluate(record, 'mentions 30 days', provider)).toMatchObject({
     verdict: 'pass',
-    usage: { tokens: 123 },
+    usage: { tokens: 123, inputTokens: 100, outputTokens: 23, cachedTokens: 4, reasoningTokens: 8 },
     evaluator: { version: 'judge-version' },
   });
   expect(record.metrics.tokens).toBeNull();

@@ -252,6 +252,10 @@ test('fileConcurrency is rejected below project scope', () => {
   expect(() => suiteTest({ fileConcurrency: 1 })('never registered', () => {})).toThrow(/project scope/);
 });
 
+test('state is rejected below project scope', () => {
+  expect(() => suiteTest({ state: { ignore: ['a.b'] } })('never registered', () => {})).toThrow(/project scope/);
+});
+
 describe('CLI', { timeout: 30000 }, () => {
   function cli(cwd: string, ...args: string[]) {
     return spawnSync(

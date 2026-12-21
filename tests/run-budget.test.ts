@@ -472,6 +472,10 @@ it('makes a swallowed agent session loss fatal before provider invocation', asyn
     expect(error).toBeInstanceOf(ExecutionError);
     expect((error as InstanceType<typeof ExecutionError>).message).toMatch(/session lost/);
     expect(calls).toBe(0);
+    // The provider was never invoked, so the failed request is marked as not dispatched.
+    expect((error as { execution: { events: unknown[] } }).execution.events).toContainEqual(
+      expect.objectContaining({ type: 'model.failed', dispatched: false }),
+    );
     // A lost budget session is the harness's fault: it stays an error whatever the pass rate.
     expect((error as InstanceType<typeof ExecutionError>).origin).toBe('harness');
     expect(classify(error)).toBe('error');

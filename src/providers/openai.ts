@@ -1,6 +1,7 @@
 // Judges on OpenAI's Chat Completions API, and on servers that speak it (Ollama, gateways).
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
+import { partOf } from '../internal.js';
 import { postJSON } from './http.js';
 import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
@@ -17,29 +18,43 @@ export interface OpenAIEvaluatorOptions {
   maxModelCallCost?: number;
 }
 
+const count = z.int().nonnegative();
 const completionSchema = z.object({
   model: z.string().trim().min(1),
   choices: z
     .array(z.object({ message: z.object({ content: z.string().nullish(), refusal: z.string().nullish() }) }))
     .min(1),
-  usage: z.object({ total_tokens: z.int().nonnegative() }).optional(),
+  usage: z
+    .object({
+      total_tokens: count.nullish(),
+      prompt_tokens: count.nullish(),
+      completion_tokens: count.nullish(),
+      prompt_tokens_details: z.object({ cached_tokens: count.nullish() }).nullish(),
+      completion_tokens_details: z.object({ reasoning_tokens: count.nullish() }).nullish(),
+    })
+    .optional(),
 });
 
 function readCompletion(body: z.infer<typeof completionSchema>): TransportReply {
   const { message } = body.choices[0]!;
+  const cached = partOf(body.usage?.prompt_tokens_details?.cached_tokens, body.usage?.prompt_tokens);
+  const reasoning = partOf(body.usage?.completion_tokens_details?.reasoning_tokens, body.usage?.completion_tokens);
   return {
     model: body.model,
     ...(message.refusal
       ? { refusal: 'The judge model declined to answer: ' + message.refusal }
       : { text: message.content ?? undefined }),
-    ...(body.usage ? { tokens: body.usage.total_tokens } : {}),
+    ...(body.usage?.total_tokens != null && { tokens: body.usage.total_tokens }),
+    ...(body.usage?.prompt_tokens != null && { inputTokens: body.usage.prompt_tokens }),
+    ...(body.usage?.completion_tokens != null && { outputTokens: body.usage.completion_tokens }),
+    ...(cached !== undefined && { cachedTokens: cached }),
+    ...(reasoning !== undefined && { reasoningTokens: reasoning }),
   };
 }
 
 /** A client for OpenAI's Chat Completions API, or a compatible server, that asks for JSON in a given shape. */
 export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | 'maxModelCallCost'>): StructuredModel {
-  if (!options.model || (!options.apiKey && !options.baseURL))
-    throw Error('Configure a model and API key explicitly.');
+  if (!options.model || (!options.apiKey && !options.baseURL)) throw Error('Configure a model and API key explicitly.');
   const url = (options.baseURL ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
   return async (prompt) => {
     const reply = await postJSON({

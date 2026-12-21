@@ -1,16 +1,16 @@
 ---
-description: The full schema v2 execution record and every event type.
+description: The full schema v2 and v3 execution record and every event type.
 ---
 
 # Execution schema
 
-Execution records use **schema version 2**. Records are validated against this schema when created and when loaded. Unknown fields are rejected.
+Execution records use **schema version 2 or 3** (3 when the record has state). Records are validated against this schema when created and when loaded. Unknown fields are rejected.
 
 ## Record
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `schemaVersion` | `2` | |
+| `schemaVersion` | `2` or `3` | `3` when the record has `state`, `2` otherwise |
 | `id` | `string` | Unique execution ID |
 | `testId` | `string` | Stable test identity (`'standalone'` outside tests) |
 | `trialId` | `string` | Unique trial ID |
@@ -42,8 +42,12 @@ Each of `output`, `tools`, `models`, `memory`, `messages` and `usage` is `'compl
 | `toolCalls` | `number \| null` | Tool requests |
 | `modelCalls` | `number \| null` | Model requests |
 | `steps` | `number \| null` | Model requests including blocked attempts |
-| `tokens` | `number \| null` | Total tokens, if every model call reported them |
-| `cost` | `number \| null` | Total cost, if every model call reported it |
+| `inputTokens` | optional number | Input including cache reads and writes |
+| `outputTokens` | optional number | Output including reasoning |
+| `cachedTokens` | optional number | Input served from cache |
+| `reasoningTokens` | optional number | Output spent on reasoning |
+| `tokens` | `number \| null` | Total tokens, if every dispatched model call reported them |
+| `cost` | `number \| null` | Total cost, if every dispatched model call reported it |
 
 `null` means unknown, never zero.
 
@@ -109,7 +113,7 @@ Tool and model events add `operationId`, shared by every event of one call. Tool
 | --- | --- |
 | `model.requested` | `input` |
 | `model.responded` | `result: ModelResponse`, `usage` |
-| `model.failed` | `error`. Includes requests blocked by a budget. |
+| `model.failed` | `error`, plus `dispatched: false` when Circuit knows the provider was never invoked. Older failures have no dispatch marker. |
 
 ### Observations
 
@@ -133,7 +137,7 @@ Values the test read after the agent finished, through `run`'s [`state` option](
 | `observedAt` | ISO 8601 string | When it was read, no earlier than `finishedAt` |
 | `value` | JSON | The value read. `undefined` is stored as `null`. |
 
-Records with `state` can't be loaded by Circuit 0.5 or older.
+Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Older strict readers only load version 2 records that lack the token usage fields (`inputTokens`, `outputTokens`, `cachedTokens`, `reasoningTokens`) and the `dispatched: false` failure marker. Circuit 0.6.0 wrote state at version 2; newer versions still read those records.
 
 ## Types
 
@@ -145,6 +149,10 @@ type ModelResponse =
 
 type Usage = {
   tokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
+  reasoningTokens?: number;
   cost?: number;           // requires source
   source?: 'provider' | 'estimate';
   pricing?: string;        // required when source is 'estimate'

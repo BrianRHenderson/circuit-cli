@@ -57,6 +57,22 @@ function appealSettings(name: string, appeal: AppealOptions, instructions?: stri
   return Object.freeze({ judge, sample: Object.freeze(parsed.data), instructions });
 }
 
+/**
+ * What identifies an appeals judge before any appeal runs: its model, its name and instructions
+ * when it's a judge, and the sample rates. It's part of the first judge's hash, so a baseline
+ * notices a changed appeals judge whether or not a run happened to appeal anything. An appeals
+ * evaluator that is neither a judge nor a provider evaluator counts only through its `identity`,
+ * so a custom one without it can be replaced without changing the hash.
+ */
+function appealIdentity(appeal: AppealSettings) {
+  const judge = appeal.judge as Partial<Judge>;
+  return {
+    identity: appeal.judge.identity ?? null,
+    judge: isJudge(appeal.judge) ? { name: judge.name ?? null, instructions: judge.instructions ?? null } : null,
+    sample: appeal.sample,
+  };
+}
+
 function readInstructions(name: string, source: string | URL) {
   let content: string;
   if (typeof source === 'string') content = source;
@@ -88,6 +104,8 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
     options.instructions === undefined ? undefined : readInstructions(name, options.instructions);
   const appeal =
     options.appeal === undefined ? undefined : appealSettings(name, options.appeal, instructions);
+  // Without an appeal the hash is what it was before 0.7.0, so baselines of such judges still match.
+  const appealKey = appeal === undefined ? {} : { appeal: appealIdentity(appeal) };
   const rubric = Object.freeze(
     Object.fromEntries(
       Object.entries(options.rubric ?? {}).map(([key, entry]) => {
@@ -105,6 +123,7 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
     rubric,
     appeal: appeal && Object.freeze({ judge: appeal.judge, sample: appeal.sample }),
     budgetAware: inner.budgetAware,
+    identity: inner.identity,
     async evaluate(evidence: Execution, criterion: Criterion, context?: EvaluationContext) {
       const briefed: EvaluationContext = {
         ...(context ?? { modelCall: unbudgetedModelCall }),
@@ -113,7 +132,7 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
       const finding = await inner.evaluate(evidence, criterion, briefed);
       // A malformed finding is rejected by evaluate(); null keeps the hash from failing first.
       const { provider = null, model = null } = finding.evaluator ?? {};
-      const hash = fingerprint({ instructions: instructions ?? null, criterion, provider, model });
+      const hash = fingerprint({ instructions: instructions ?? null, criterion, provider, model, ...appealKey });
       return { ...finding, judge: { name, hash } } satisfies EvaluationFinding;
     },
   });

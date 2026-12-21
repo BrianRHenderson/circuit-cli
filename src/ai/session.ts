@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { asSchema, type ToolSet } from 'ai';
 import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { toolCalls } from '../internal.js';
+import { partOf, toolCalls } from '../internal.js';
 import { estimate, type Pricing } from '../sdk/route.js';
 
 export type { Pricing } from '../sdk/route.js';
@@ -37,10 +37,14 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
           .join(''),
       };
   const usage: Usage = estimate(reply.usage.inputTokens.total, reply.usage.outputTokens.total, pricing);
+  const cacheRead = partOf(reply.usage.inputTokens.cacheRead, reply.usage.inputTokens.total);
+  const reasoning = partOf(reply.usage.outputTokens.reasoning, reply.usage.outputTokens.total);
+  if (cacheRead !== undefined) usage.cachedTokens = cacheRead;
+  if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   if (reply.response?.modelId) usage.model = reply.response.modelId;
   return { result, usage };
 }
-function scripted(response: ModelResponse): LanguageModelV3GenerateResult {
+function scripted(response: ModelResponse, usage: Readonly<Usage>): LanguageModelV3GenerateResult {
   const calls = toolCalls(response);
   return {
     content:
@@ -55,8 +59,8 @@ function scripted(response: ModelResponse): LanguageModelV3GenerateResult {
     finishReason: { unified: calls.length ? 'tool-calls' : 'stop', raw: undefined },
     warnings: [],
     usage: {
-      inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
-      outputTokens: { total: undefined, text: undefined, reasoning: undefined },
+      inputTokens: { total: usage.inputTokens, noCache: undefined, cacheRead: usage.cachedTokens, cacheWrite: undefined },
+      outputTokens: { total: usage.outputTokens, text: undefined, reasoning: usage.reasoningTokens },
     },
   };
 }
@@ -130,6 +134,7 @@ export class AiSession {
       doGenerate: async (request) => {
         this.rethrow();
         let original: LanguageModelV3GenerateResult | undefined;
+        let usage: Readonly<Usage> = {};
         const response = await ctx.callModel(
           {
             messages: request.prompt.map((m) => ({
@@ -145,6 +150,7 @@ export class AiSession {
             original = await live.doGenerate({ ...request, abortSignal: signal });
             return normalized(original, options.pricing);
           },
+          value => { usage = value; },
         );
         for (const call of toolCalls(response)) {
           if (!this.known.has(call.name))
@@ -152,7 +158,7 @@ export class AiSession {
           const validate = this.known.get(call.name);
           if (validate && !(await validate(call.input))) throw Error('Invalid arguments for tool ' + call.name);
         }
-        return original ?? scripted(response);
+        return original ?? scripted(response, usage);
       },
     };
   }

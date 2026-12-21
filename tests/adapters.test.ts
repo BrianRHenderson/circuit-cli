@@ -183,7 +183,7 @@ test('intercepts SDK provider calls, captures usage and preserves requested and 
     promptHash: expect.any(String),
     toolDefinitions: { read: { type: 'object' } },
   });
-  expect(record.metrics).toMatchObject({ tokens: 30, cost: 0.00004 });
+  expect(record.metrics).toMatchObject({ tokens: 30, inputTokens: 20, outputTokens: 10, cachedTokens: 0, reasoningTokens: 0, cost: 0.00004 });
   expect(record.events.find((e) => e.type === 'model.responded')?.usage).toMatchObject({
     model: 'provider-version',
     source: 'estimate',

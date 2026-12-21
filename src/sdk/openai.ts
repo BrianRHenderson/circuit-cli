@@ -1,7 +1,7 @@
 // OpenAI Chat Completions: client.chat.completions.create, through Circuit.
 import { randomUUID } from 'node:crypto';
-import type { ExecutionContext, ModelResponse } from '../core.js';
-import { toolCalls } from '../internal.js';
+import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
+import { partOf, toolCalls } from '../internal.js';
 import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
 
 /** The parts of an OpenAI chat completion Circuit reads and writes. */
@@ -20,7 +20,13 @@ export interface OpenAIChatCompletion {
       tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
     };
   }[];
-  usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    prompt_tokens_details?: { cached_tokens?: number | null } | null;
+    completion_tokens_details?: { reasoning_tokens?: number | null } | null;
+  };
 }
 interface OpenAIParams {
   model: string;
@@ -52,18 +58,28 @@ function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
     ? { type: 'tool_calls', calls }
     : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
   const usage = reply.usage ? estimate(reply.usage.prompt_tokens, reply.usage.completion_tokens, pricing) : {};
+  const cached = partOf(reply.usage?.prompt_tokens_details?.cached_tokens, reply.usage?.prompt_tokens);
+  const reasoning = partOf(reply.usage?.completion_tokens_details?.reasoning_tokens, reply.usage?.completion_tokens);
+  if (reply.usage?.total_tokens != null) usage.tokens = reply.usage.total_tokens;
+  if (cached !== undefined) usage.cachedTokens = cached;
+  if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   if (reply.model) usage.model = reply.model;
   return { result, usage };
 }
-function synthesize(response: ModelResponse, model: string): OpenAIChatCompletion {
+function synthesize(response: ModelResponse, model: string, usage: Readonly<Usage>): OpenAIChatCompletion {
   const calls = toolCalls(response);
   return {
     id: 'chatcmpl-circuit-' + randomUUID(),
     object: 'chat.completion',
     created: Math.floor(Date.now() / 1000),
     model,
-    // Scripted replies report no tokens; zero keeps code that reads usage working in mock mode.
-    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    usage: {
+      prompt_tokens: usage.inputTokens ?? 0,
+      completion_tokens: usage.outputTokens ?? 0,
+      total_tokens: usage.tokens ?? 0,
+      ...(usage.cachedTokens !== undefined && { prompt_tokens_details: { cached_tokens: usage.cachedTokens } }),
+      ...(usage.reasoningTokens !== undefined && { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } }),
+    },
     choices: [
       {
         index: 0,
@@ -103,7 +119,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContex
       send: (signal) =>
         callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<OpenAIChatCompletion>,
       normalize: (reply) => normalize(reply, options.pricing),
-      synthesize: (response) => synthesize(response, params.model),
+      synthesize: (response, usage) => synthesize(response, params.model, usage),
     });
   });
 }
