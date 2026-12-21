@@ -118,3 +118,19 @@ test('state.ignore takes dot paths', async () => {
   expect(defineConfig({ state: { ignore: ['order.items.*.id'] } }).state?.ignore).toEqual(['order.items.*.id']);
   expect(() => defineConfig({ state: { ignore: ['order..id'] } })).toThrow(/dot path/);
 });
+
+test('a state entry or key named __proto__ is compared as data', async () => {
+  const one = JSON.parse('{"__proto__": 1, "cart": {"__proto__": {"n": 1}, "updatedAt": "t1"}}');
+  const two = JSON.parse('{"__proto__": 2, "cart": {"__proto__": {"n": 2}, "updatedAt": "t1"}}');
+  const [left, right] = await Promise.all([withState(one), withState(two)]);
+  expect(Object.keys(comparableState(left, ['cart.updatedAt'])!)).toEqual(['__proto__', 'cart']);
+  expect(compareTraces(left, right, { ignoreState: ['cart.updatedAt'] }).verdict).toBe('fail');
+  const dir = await mkdtemp(join(tmpdir(), 'state-baselines-'));
+  try {
+    await saveBaseline(dir, 'proto', await runOf(one), ['cart.updatedAt']);
+    const changed = await compareBaseline(dir, 'proto', await runOf(two), undefined, ['cart.updatedAt']);
+    expect(changed[0]!.stateChanged).toBe(true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

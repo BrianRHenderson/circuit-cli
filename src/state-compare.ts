@@ -13,7 +13,8 @@ export type StateIgnore = readonly string[];
 export function comparableState(record: Execution, ignore: StateIgnore = []): Record<string, unknown> | undefined {
   if (!record.state) return undefined;
   const patterns = ignore.map((path) => path.split('.'));
-  const values: Record<string, unknown> = {};
+  // Null-prototype objects, so an entry or key named `__proto__` is stored as data, not a prototype change.
+  const values: Record<string, unknown> = Object.create(null);
   for (const entry of record.state) {
     const value = without(entry.value, [entry.name], patterns);
     if (value !== OMITTED) values[entry.name] = value;
@@ -44,7 +45,7 @@ function without(value: unknown, path: string[], patterns: readonly (readonly st
       const kept = without(item, [...path, String(i)], deeper);
       return kept === OMITTED ? null : kept;
     });
-  const kept: Record<string, unknown> = {};
+  const kept: Record<string, unknown> = Object.create(null);
   for (const [key, item] of Object.entries(value)) {
     const next = without(item, [...path, key], deeper);
     if (next !== OMITTED) kept[key] = next;
