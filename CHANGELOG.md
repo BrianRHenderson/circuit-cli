@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
+### Added
+
+- Compare saved JSON reports offline with `circuit compare left.json right.json`. See per-case and per-agent metrics, input changes, uncertain matches and trial evidence in terminal or JSON output.
+- Use `circuit review --blind` to decide before seeing the generator's proposal. Save an optional note and revisit ambiguous cases with `--ambiguous`.
+
+### Fixed
+
+- Strict JSON capture failures now report `EVIDENCE_SERIALIZATION` with a path, reason and remediation hint. They count as errors and stay out of conclusive verdicts.
 - Live tests now check adapter capabilities before dispatch and group blocked trials under one configuration diagnostic. Mock mode and unrelated tests continue to run.
 
 ## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21

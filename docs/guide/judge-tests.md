@@ -217,6 +217,17 @@ It shows each unreviewed case with its criterion, input, tool calls, output, wha
 
 The file is saved when the session ends. Lines you didn't touch keep their exact text. Use `--cases <path>` for a case file outside `judges/<name>/`. Answers can also be piped on stdin, one per line; the end of input counts as `q`. `circuit review --help` lists the keys.
 
+### Blind review
+
+```sh
+npx circuit review --judge refund-tone --blind
+npx circuit review --judge refund-tone --blind --ambiguous
+```
+
+In blind mode, choose `p` (pass), `f` (fail), `a` (ambiguous) or `q` (quit). Circuit reveals the proposal after your decision, then asks for an optional note. Leave the note blank to keep an existing one. To confirm an inconclusive proposal, use normal review. Supply `--judge` for named rubric criteria even when using `--cases`.
+
+Circuit stores the original verdict in `proposal`, your decision in `reviewDecision` and your note in `reviewNote`. A pass or fail updates `expected` and marks the case reviewed. Ambiguous cases remain unreviewed and excluded from scoring. The second command revisits only those cases.
+
 ## Guidance
 
 - Start from real recordings. Variants of real outputs are closer to what the judge will meet than invented ones.
