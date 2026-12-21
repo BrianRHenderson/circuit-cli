@@ -66,6 +66,17 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
 });
 ```
 
+## Compare saved reports offline
+
+```sh
+npx circuit compare left.json right.json
+npx circuit compare left.json right.json --reporter json
+```
+
+Compare two version 1 JSON test reports without loading project configuration or contacting a provider. Circuit uses stable case IDs and checks inputs separately from model identity. It flags uncertain matches, unmatched cases and known changes to fixtures, configuration, trial counts, judges and rubrics.
+
+The comparison shows pass counts, denominators, errors, median execution times and pass-rate changes in percentage points. Agent summaries group by adapter, with a separate group for unknown or multiple adapters. Available trial artifact paths appear even when scores tie.
+
 ## What's included
 
 New to Circuit? The docs have a [learning path](https://brianrhenderson.github.io/circuit-cli/#learn-circuit-in-order). Start with the core rows.
