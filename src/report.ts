@@ -411,6 +411,7 @@ export async function compareBaseline(
       !!before?.agents && !!after?.agents && !isDeepStrictEqual(before.agents, after.agents);
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
+    // Unlike the other rules, `minSamples` here counts executions with state (retries included), not completed trials.
     const { stateChanged, stateIgnoreChanged } = compareStates(before, after, {
       minSamples: checks?.minSamples,
       ignore: { before: prior.version === 4 ? prior.stateIgnore : undefined, after: current.stateIgnore },
