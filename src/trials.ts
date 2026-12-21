@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   createEnvironment,
+  EvidenceError,
   ExecutionError,
   serializeError,
   type Environment,
@@ -34,6 +35,7 @@ export interface Attempt {
   verdict: Verdict;
   critical: boolean;
   error?: string;
+  evidenceError?: EvidenceError['diagnostic'];
   cleanupErrors: string[];
   records: Execution[];
   findings: Finding[];
@@ -333,6 +335,9 @@ export async function runTrials(
       } catch (error) {
         result.verdict = classify(error);
         result.error = serializeError(error).message;
+        if (error instanceof ExecutionError && error.evidenceError)
+          result.evidenceError = error.evidenceError;
+        else if (error instanceof EvidenceError) result.evidenceError = error.diagnostic;
         retryable = isInfrastructureError(error) && !result.critical;
       } finally {
         clearTimeout(timer);

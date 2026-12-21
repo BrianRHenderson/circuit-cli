@@ -3,11 +3,24 @@ import { isDeepStrictEqual, types } from 'node:util';
 import { z } from 'zod';
 import { tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
 
+export class EvidenceError extends Error {
+  readonly diagnostic;
+
+  constructor(path: string, reason: string) {
+    const hint = reason === 'undefined'
+      ? 'Omit undefined optional properties or use null.'
+      : 'Use plain JSON data with finite numbers and no circular references.';
+    super('Unsupported evidence at ' + path + ': ' + reason + '. ' + hint);
+    this.name = 'EvidenceError';
+    this.diagnostic = { code: 'EVIDENCE_SERIALIZATION', path, reason, hint } as const;
+  }
+}
+
 export function snapshot<T>(value: T): T {
   const active = new WeakSet<object>();
   function copy(v: unknown, path: string): unknown {
     const invalid = (reason: string): never => {
-      throw new Error('Unsupported evidence at ' + path + ': ' + reason);
+      throw new EvidenceError(path, reason);
     };
     if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
     if (typeof v === 'number' && Number.isFinite(v) && !Object.is(v, -0)) return v;

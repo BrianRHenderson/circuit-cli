@@ -19,6 +19,7 @@ import {
   messageSchema,
   metrics,
   errorMessage,
+  EvidenceError,
   serializeError,
   snapshot,
   unknownMetadata,
@@ -91,9 +92,9 @@ export interface RunOptions<I> {
  * exhausted its budget. `infrastructure` means the failure was an `InfrastructureError` or a
  * transport failure (see `isTransportFailure`), anywhere in its `cause` chain. `harness` means
  * Circuit or the run around the agent failed: invalid run options, cancellation from outside, or a
- * run budget the agent didn't own.
+ * run budget the agent didn't own. `evidence` means strict JSON capture failed.
  */
-export type FailureOrigin = 'agent' | 'infrastructure' | 'harness';
+export type FailureOrigin = 'agent' | 'infrastructure' | 'harness' | 'evidence';
 const transportCodes = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
@@ -131,6 +132,7 @@ export class ExecutionError extends Error {
     message: string,
     readonly execution: Execution,
     readonly origin: FailureOrigin = 'agent',
+    readonly evidenceError?: EvidenceError['diagnostic'],
   ) {
     super(message);
     this.name = 'ExecutionError';
@@ -242,7 +244,8 @@ export async function runAgent<I, O>(
     inputAvailable = false,
     input: I | undefined,
     output: O | undefined,
-    failure: ReturnType<typeof serializeError> | undefined;
+    failure: ReturnType<typeof serializeError> | undefined,
+    evidenceError: EvidenceError['diagnostic'] | undefined;
   let timer: NodeJS.Timeout | undefined,
     timedOut = false,
     external: AbortSignal | undefined;
@@ -301,7 +304,7 @@ export async function runAgent<I, O>(
       eventIds.add(eventId);
       return eventId;
     } catch (error) {
-      fatal = Error(serializeError(error).message);
+      fatal = error instanceof EvidenceError ? error : Error(serializeError(error).message);
       throw fatal;
     }
   }
@@ -548,6 +551,7 @@ export async function runAgent<I, O>(
   } catch (error) {
     status = timedOut ? 'timed_out' : signal.aborted ? 'cancelled' : 'failed';
     failure = serializeError(error);
+    if (error instanceof EvidenceError) evidenceError = error.diagnostic;
     transport = isTransportFailure(error);
     finishPending(error);
     record({ type: 'agent.failed', error: failure });
@@ -612,10 +616,12 @@ export async function runAgent<I, O>(
     throw new ExecutionError('Reading state after the run failed: ' + stateFailure, execution, 'harness');
   if (failure)
     throw new ExecutionError(
-      'Agent ' + status + ': ' + failure.message +
+      (evidenceError ? 'Evidence error: ' : 'Agent ' + status + ': ') + failure.message +
         (stateFailure ? '; reading state also failed: ' + stateFailure : ''),
       execution,
-      !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
+      evidenceError ? 'evidence' :
+        !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
+      evidenceError,
     );
   return execution as CompletedExecution<I, O>;
 }

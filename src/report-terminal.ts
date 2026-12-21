@@ -159,7 +159,7 @@ function trialLines(report: Report, verbose: boolean): string[] {
       if (a.verdict !== 'pass') {
         const findings = a.findings.filter((f) => f.verdict !== 'pass');
         // A failed matcher's error repeats its finding, so compact mode prints only the finding.
-        const cause = verbose || !findings.length ? a.error ?? '' : '';
+        const cause = verbose || a.evidenceError || !findings.length ? a.error ?? '' : '';
         const label = single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
         if (label || cause) lines.push((label + cause).trimEnd());
         const indent = label ? '  ' : '';
