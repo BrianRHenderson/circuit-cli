@@ -32,7 +32,7 @@ beforeAll(() => {
     import { appendFileSync } from 'node:fs';
     const record = (s) => appendFileSync(${JSON.stringify(calls)}, s + '\\n');
     describe('outer', () => describe('inner', () => {
-      test('same', { caseId:'a', fixture:{value:1}, artifacts:'never', setup: () => record('setup') }, () => { record('a'); expect(1).toBe(2) });
+      test('same', { caseId:'a', trials:1, timeout:5000, fixture:{value:1}, artifacts:'never', setup: () => record('setup') }, () => { record('a'); expect(1).toBe(2) });
       test('same', { caseId:'b', fixture:{value:2}, artifacts:'never' }, () => { record('b') });
       test('error', { artifacts:'never' }, () => { record('error'); throw Error('error') });
       test('uncertain', { artifacts:'never' }, () => { record('uncertain'); throw new InconclusiveError('uncertain') });
@@ -58,10 +58,15 @@ test('rejects mixed fallback selection before any callback and emits JSON', () =
 
 test('runs exact matches with fallback override and additive verdicts', () => {
   clear();
-  const result = run('--rerun', reportFile, '--allow-fallback-ids', '--include-errors', '--include-inconclusive', '--trials', '2');
+  const result = run('--rerun', reportFile, '--allow-fallback-ids', '--include-errors', '--include-inconclusive', '--timeout', '6000', '--trials', '2');
   expect(result.status).toBe(2);
   expect(recorded()).toEqual(['a', 'a', 'error', 'error', 'native', 'setup', 'setup', 'uncertain', 'uncertain']);
   expect(result.json.rerun.selectedIds).toHaveLength(4);
+  const rerun = result.json.cases.find((c: { id: string }) => c.id === original.cases[0].id);
+  expect(rerun.report.cliOverrides).toEqual([
+    { setting: 'trials', test: 1, cli: 2 },
+    { setting: 'timeout', test: 5000, cli: 6000 },
+  ]);
   expect(result.json.rerun.warnings.join(' ')).toContain('less reliable');
   expect(result.json.rerun.warnings.join(' ')).toContain('unverifiable');
 }, 30000);

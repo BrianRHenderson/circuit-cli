@@ -151,6 +151,34 @@ describe('directory replay', { timeout: 30000 }, () => {
       ['z.json', 1, 'pass'],
     ]);
   });
+  test('file and directory checks share verdicts, counts and continuation after bad results', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circuit-verdicts-'));
+    const file = join(dir, 'cases.jsonl');
+    const check = join(dir, 'check.mjs');
+    const verdicts = ['fail', 'pass', 'pass', 'inconclusive', 'error', 'error', 'pass'];
+    const records = [];
+    for (const input of verdicts) records.push(JSON.stringify(await runAgent(() => 'ok', { input })));
+    await writeFile(file, records.join('\n\n'));
+    await writeFile(check, [
+      "const values = [false, null, undefined, { verdict: 'inconclusive' }, { verdict: 'bad' }, 1n, true];",
+      'export default () => values.shift();',
+    ].join('\n'));
+
+    for (const path of [file, dir]) {
+      const result = cli(path, check, '--reporter', 'json');
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toBe('');
+      const report = JSON.parse(result.stdout);
+      expect(report.counts).toEqual({ pass: 3, fail: 1, inconclusive: 1, error: 2 });
+      expect(report.exitCode).toBe(2);
+      expect(report.results).toMatchObject(verdicts.map((verdict, index) => ({
+        verdict, line: 2 * index + 1, source: path === file ? file : 'cases.jsonl',
+      })));
+      expect(report.results[4].error).toBe('Invalid replay verdict.');
+      expect(report.results[5].error).toMatch(/BigInt/i);
+    }
+  });
+
   test('preserves ordinary single-file output and supports explicit JSON reporting', async () => {
     const { dir } = await fixture();
     const check = join(dir, 'check.mjs');
