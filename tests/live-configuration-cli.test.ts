@@ -19,6 +19,10 @@ beforeAll(() => {
     test('unrelated', { mode: 'live' }, async ({ run }) => { await run(good, { input: null }); });
     test('mock', { mode: 'mock' }, async ({ run }) => { await run(bad, { input: null }); });
   `);
+}, 60000);
+afterAll(() => sandbox?.remove());
+
+test('keeps evidence a trial collected before a configuration error', { timeout: 60000 }, () => {
   // A separate file, so its diagnostic does not change the counts asserted for scenario.test.js.
   writeFileSync(join(sandbox.dir, 'partial.test.js'), `
     import { test, expect, defineAdapter } from './dist/index.js';
@@ -31,8 +35,31 @@ beforeAll(() => {
       await run(bad, { input: first.output });
     });
   `);
-}, 60000);
-afterAll(() => sandbox?.remove());
+  const cli = (...args: string[]) => spawnSync(process.execPath, [sandbox.cli, 'test', 'partial.test.js', ...args], {
+    cwd: sandbox.dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' },
+  });
+  const verbose = cli('--verbose');
+  expect(verbose.status).toBe(2);
+  expect(verbose.stdout).toContain('Trial 1 blocked after 1 execution');
+  expect(verbose.stdout).toMatch(/agent\.started → \d+ agent\.completed/);
+  expect(verbose.stdout.match(/requires capabilities\.live/g)).toHaveLength(1);
+  expect(verbose.stdout).toContain('2 blocked trials');
+  expect(verbose.stdout).not.toContain('private-value');
+  const json = JSON.parse(cli('--reporter', 'json').stdout);
+  const report = json.cases[0].report;
+  expect(report.planned).toBe(2);
+  expect(report.trials.map((t: { configurationError: boolean }) => t.configurationError)).toEqual([true, true]);
+  // The trial that ran keeps its record and finding; the synthetic blocked trial has none.
+  expect(report.trials[0].records).toHaveLength(1);
+  expect(report.trials[0].findings.some((f: { verdict: string }) => f.verdict === 'pass')).toBe(true);
+  expect(report.trials[1].records).toHaveLength(0);
+  expect(report.configurationErrors).toEqual([{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 2 }]);
+  expect(JSON.stringify(json)).not.toContain('private-value');
+  const junit = cli('--reporter', 'junit').stdout;
+  expect(junit).toMatch(/<error type="error">[^<]*requires capabilities\.live/);
+  expect(junit).toContain('agent.completed');
+  expect(junit).not.toContain('private-value');
+});
 
 function run(...args: string[]) {
   return spawnSync(process.execPath, [sandbox.cli, 'test', 'scenario.test.js', ...args], {
@@ -64,31 +91,4 @@ test('groups live configuration errors and accounts for blocked trials', { timeo
   expect(blocked.report.trials.every((t: { configurationError: boolean; records: unknown[] }) => t.configurationError && !t.records.length)).toBe(true);
   expect(report.cases.find((c: { name: string }) => c.name === 'unrelated').verdict).toBe('pass');
   expect(report.cases.find((c: { name: string }) => c.name === 'mock').verdict).toBe('pass');
-});
-
-test('keeps evidence a trial collected before a configuration error', { timeout: 60000 }, () => {
-  const cli = (...args: string[]) => spawnSync(process.execPath, [sandbox.cli, 'test', 'partial.test.js', ...args], {
-    cwd: sandbox.dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' },
-  });
-  const verbose = cli('--verbose');
-  expect(verbose.status).toBe(2);
-  expect(verbose.stdout).toContain('Trial 1 blocked after 1 execution');
-  expect(verbose.stdout).toMatch(/agent\.started → \d+ agent\.completed/);
-  expect(verbose.stdout.match(/requires capabilities\.live/g)).toHaveLength(1);
-  expect(verbose.stdout).toContain('2 blocked trials');
-  expect(verbose.stdout).not.toContain('private-value');
-  const json = JSON.parse(cli('--reporter', 'json').stdout);
-  const report = json.cases[0].report;
-  expect(report.planned).toBe(2);
-  expect(report.trials.map((t: { configurationError: boolean }) => t.configurationError)).toEqual([true, true]);
-  // The trial that ran keeps its record and finding; the synthetic blocked trial has none.
-  expect(report.trials[0].records).toHaveLength(1);
-  expect(report.trials[0].findings.some((f: { verdict: string }) => f.verdict === 'pass')).toBe(true);
-  expect(report.trials[1].records).toHaveLength(0);
-  expect(report.configurationErrors).toEqual([{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 2 }]);
-  expect(JSON.stringify(json)).not.toContain('private-value');
-  const junit = cli('--reporter', 'junit').stdout;
-  expect(junit).toMatch(/<error type="error">[^<]*requires capabilities\.live/);
-  expect(junit).toContain('agent.completed');
-  expect(junit).not.toContain('private-value');
 });
