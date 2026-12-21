@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { fingerprint } from '../records.js';
-import type { CaseReport, RunReport } from '../report.js';
 
 const attemptSchema = z.object({
   artifacts: z.array(z.string()),
@@ -12,13 +11,22 @@ const attemptSchema = z.object({
 const trialSchema = z.object({ trial: z.number(), verdict: z.string(), attempts: z.array(attemptSchema) });
 const caseSchema = z.object({ id: z.string().min(1), name: z.string(), verdict: z.string(), idSource: z.string().optional(), report: z.object({ planned: z.number().positive(), passed: z.number().nonnegative(), errors: z.number().nonnegative(), fixtureHash: z.string().nullable().optional(), configHash: z.string().optional(), trials: z.array(trialSchema), metrics: z.object({ median: z.number().nullable() }) }).optional() });
 const reportSchema = z.object({ version: z.literal(1), cases: z.array(caseSchema), errors: z.array(z.string()), exitCode: z.number() });
-async function read(path: string): Promise<RunReport> {
-  const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
+export type ComparisonReport = z.infer<typeof reportSchema>;
+type CaseReport = z.infer<typeof caseSchema>;
+
+async function read(path: string): Promise<ComparisonReport> {
+  const source = await readFile(path, 'utf8');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(source);
+  } catch {
+    throw Error(`${path}: malformed JSON. Supply a saved Circuit JSON test report.`);
+  }
   if (!raw || typeof raw !== 'object' || !('version' in raw) || raw.version !== 1)
     throw Error(`${path}: incompatible report version; expected a Circuit JSON test report with version 1.`);
   const parsed = reportSchema.safeParse(raw);
   if (!parsed.success) throw Error(`${path}: invalid Circuit JSON test report: ${parsed.error.message}`);
-  return parsed.data as RunReport;
+  return parsed.data;
 }
 type Status = 'match' | 'changed' | 'unknown';
 function status(a: unknown, b: unknown): Status {
@@ -43,16 +51,16 @@ function data(c: CaseReport) {
     durations: records.map(x => x.metrics.durationMs), inputs, fixture: r?.fixtureHash ?? null, config: r?.configHash ?? null, judges: judges.length ? [...new Set(judges)] : null, rubrics: rubrics.length ? [...new Set(rubrics)] : null,
   };
 }
-export function compareReports(left: RunReport, right: RunReport) {
-  const index = (run: RunReport) => {
+export function compareReports(left: ComparisonReport, right: ComparisonReport) {
+  const index = (run: ComparisonReport, side: 'left' | 'right') => {
     const m = new Map<string, CaseReport>();
     for (const c of run.cases) {
-      if (m.has(c.id)) throw Error('Duplicate case ID: ' + c.id);
+      if (m.has(c.id)) throw Error('Duplicate case ID: ' + c.id + ' in ' + side + ' report');
       m.set(c.id, c);
     }
     return m;
   };
-  const a = index(left), b = index(right);
+  const a = index(left, 'left'), b = index(right, 'right');
   const cases = [...new Set([...a.keys(), ...b.keys()])].sort().map(id => {
     const l = a.get(id), r = b.get(id);
     const before = l && data(l), after = r && data(r);
@@ -112,12 +120,3 @@ export async function compareCommand(left: string, right: string, format: string
   for (const error of result.leftErrors) console.log('  left run error: ' + error);
   for (const error of result.rightErrors) console.log('  right run error: ' + error);
 }
-
-
-
-
-
-
-
-
-

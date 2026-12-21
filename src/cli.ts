@@ -58,7 +58,7 @@ Commands:
   inspect <file>             Print a saved execution, with redaction applied
   replay <file|dir> --check <module.mjs> [--reporter json]
                              Re-check saved executions without calling the agent
-  compare <left> <right>     Compare saved JSON test reports offline
+  compare <left> <right> [--reporter terminal|json]  Compare saved JSON test reports offline
   diff <left> <right>        Compare two saved executions
   generate --judge <name>    Write unreviewed judge cases with a generator model
   review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
@@ -93,6 +93,7 @@ Options:
   --circuit-config <path>        Config file (default circuit.config.ts)
 
 Review the new cases with circuit review --judge <name>.`;
+const compareUsage = 'Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]';
 const reviewUsage = `Usage: circuit review --judge <name> [--cases <path>]
 
 Shows each unreviewed case in a judge's case file with its proposed verdict, then asks:
@@ -166,7 +167,7 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage, compare: 'Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]' };
+    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage, compare: compareUsage };
     console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
@@ -181,11 +182,13 @@ async function main() {
   }
   if (command === 'compare') {
     if (args.includes('--help') || args.includes('-h')) {
-      console.log('Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]');
+      console.log(compareUsage);
       return;
     }
     const reporter = take('--reporter') ?? 'terminal';
-    if (args.length !== 2 || args.some(a => a.startsWith('-'))) throw Error('Specify exactly two JSON test reports.');
+    const unknown = args.find(a => a.startsWith('-'));
+    if (unknown) throw Error('Unknown option ' + unknown + '. Run circuit compare --help.');
+    if (args.length !== 2) throw Error('Specify exactly two JSON test reports.');
     const { compareCommand } = await import('./commands/compare.js');
     await compareCommand(args[0]!, args[1]!, reporter);
     return;
@@ -420,5 +423,3 @@ main().catch((error) => {
   console.error(redact(serializeError(error).message, redaction));
   process.exitCode = 2;
 });
-
-
