@@ -16,6 +16,26 @@ export class EvidenceError extends Error {
   }
 }
 
+/**
+ * The `EvidenceError` that `error` is or was caused by, following `cause` links. Stops at cycles,
+ * non-objects and throwing getters, so it never fails on malformed errors.
+ */
+export function evidenceErrorOf(error: unknown): EvidenceError | undefined {
+  const seen = new Set<unknown>();
+  for (let current = error; current && typeof current === 'object' && !seen.has(current); ) {
+    if (current instanceof EvidenceError) return current;
+    seen.add(current);
+    try {
+      current = (current as { cause?: unknown }).cause;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+// `$.name` for identifier-like keys, otherwise `$["a.b"]`, so distinct keys never share a path.
+const plainKey = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 export function snapshot<T>(value: T): T {
   const active = new WeakSet<object>();
   function copy(v: unknown, path: string): unknown {
@@ -45,7 +65,8 @@ export function snapshot<T>(value: T): T {
       const descriptor = Object.getOwnPropertyDescriptor(v, key)!;
       if (!descriptor.enumerable || !('value' in descriptor))
         return invalid('hidden property or accessor ' + key);
-      entries.push([key, copy(descriptor.value, path + '.' + key)]);
+      const child = array || plainKey.test(key) ? path + '.' + key : path + '[' + JSON.stringify(key) + ']';
+      entries.push([key, copy(descriptor.value, child)]);
     }
     active.delete(v);
     return Object.freeze(array ? entries.map((e) => e[1]) : Object.fromEntries(entries));
