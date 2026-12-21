@@ -1,13 +1,18 @@
 // circuit review: walks a judge's unreviewed cases in the terminal and saves the answers.
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { findJudge } from '../judge-discovery.js';
+import type { Config } from '../config.js';
 import { reviewCases, type ReviewIO } from '../case-review.js';
-import { defaultCaseFile, readJudgeCaseLines, writeJudgeCaseLines } from '../judge-cases.js';
+import { caseRecord, defaultCaseFile, readJudgeCaseLines, writeJudgeCaseLines } from '../judge-cases.js';
 
 export interface ReviewCommand {
   judge?: string;
   /** The case file. Default `judges/<judge>/cases.jsonl`. */
   cases?: string;
+  project?: Pick<Partial<Config>, 'judges'>;
+  blind?: boolean;
+  ambiguous?: boolean;
   root?: string;
   io?: ReviewIO;
 }
@@ -34,11 +39,12 @@ export async function reviewCommand(command: ReviewCommand) {
   const terminal = command.io ? undefined : terminalIO();
   const io = command.io ?? terminal!;
   try {
-    if (!lines.some((line) => !line.case.reviewed)) {
+    if (!lines.some((line) => !line.case.reviewed && (!command.ambiguous || line.case.reviewDecision === 'ambiguous'))) {
       io.print(lines.length ? `Every case in ${path} is reviewed.` : `No cases in ${path}.`);
       return;
     }
-    const { lines: updated, summary } = await reviewCases(lines, io);
+    const rubric = command.blind && command.judge ? (await findJudge(command.judge, { root, pattern: command.project?.judges })).judge.rubric : undefined;
+    const { lines: updated, summary } = await reviewCases(lines, io, { ...command, rubric, resolveRecord: (item) => caseRecord(item, path) });
     await writeJudgeCaseLines(path, updated);
     io.print(
       `\nSaved ${path}: ${summary.accepted} accepted, ${summary.flipped} flipped, ${summary.deleted} deleted, ` +
