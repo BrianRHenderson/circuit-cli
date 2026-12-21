@@ -26,6 +26,12 @@ try {
 
 Strict JSON capture failures have origin `'evidence'`. The `evidenceError` diagnostic carries code `EVIDENCE_SERIALIZATION`, the field path, reason and remediation hint. These errors count toward the trial total and are excluded from conclusive verdicts.
 
+Circuit finds a capture failure through the error's `cause` chain too, so an adapter that wraps it (`throw new Error('…', { cause })`) still gets origin `'evidence'` with the original diagnostic. Capture failures while the agent runs (its output, observed events, tool results and model replies) are recorded when they happen: an agent that catches one and returns a valid answer still gets an `ExecutionError`, and a Circuit test that catches that error still records the trial as an `error`. These faults are deterministic, so they are never retried. Invalid caller data found before the agent starts (`input`, `metadata`, `history`, run options or the adapter's capabilities) has origin `'harness'`; when it is a capture problem the message starts `Invalid run options:` and `evidenceError` still gives the field path and hint.
+
+Field paths name simple keys with dots and array items by index (`$.items.0.tag`). Any other key is bracket-quoted with JSON escaping, so `{ "user.name": … }` is `$["user.name"]` and `{ user: { name: … } }` is `$.user.name`.
+
+When faults coincide, the first one decides. The first fault recorded during an execution stays its diagnostic; later faults don't replace it. A capture failure recorded before a timeout or cancellation keeps the execution `failed` with origin `'evidence'` (the message notes that the execution then timed out or was cancelled). A timeout or cancellation that came first stays the outcome, `timed_out` (origin `'agent'`) or `cancelled` (origin `'harness'`), and a capture failure after it is ignored. Either way the trial is excluded from conclusive verdicts except a plain agent timeout, which is a `fail`.
+
 ### `InconclusiveError`
 
 Thrown by a matcher when the evidence can't decide. A trial that throws it is **inconclusive**, not failed. Throw it yourself from a [replay check](/guide/replay) or custom logic when you can't decide.
@@ -50,6 +56,7 @@ What the agent receives when it calls a tool blocked with `tools.forbid`. The tr
 | `ExecutionError` with `origin: 'agent'`: the agent threw, timed out or exhausted its budget | `fail` |
 | `InconclusiveError` | `inconclusive` |
 | `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'harness'` or `origin: 'evidence'` | `error` |
+| `ConfigurationError`, also when the test caught it | `error`; the remaining trials are blocked |
 | Anything else, including `InfrastructureError` | `error` |
 
 ::: tip Expected failures
@@ -71,7 +78,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Invalid modelCalls limit.` (and other metrics) | A metric matcher such as `toHaveModelCallsAtMost` got a negative or fractional count | Pass a whole number. `toCostAtMost` and `toCompleteWithin` accept decimals |
 | `Step or model call budget exhausted.` | A `steps` or `modelCalls` limit was hit | Raise the limit or fix the loop |
 | `Cost budget exhausted or usage unknown.` | Cost limit hit, or usage not reported | Report usage from your provider |
-| `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false` | Intended in locked-down environments |
+| `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `baselineChecks requires --compare.` | Checks are configured but no baseline named | Add `--compare <name>` |

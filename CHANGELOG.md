@@ -11,6 +11,11 @@
 
 - Strict JSON capture failures now report `EVIDENCE_SERIALIZATION` with a path, reason and remediation hint. They count as errors and stay out of conclusive verdicts.
 - Live tests now check adapter capabilities before dispatch and group blocked trials under one configuration diagnostic. Mock mode and unrelated tests continue to run.
+- A capture failure an agent catches, or wraps in its own error's `cause`, still fails the execution with origin `evidence` and its original diagnostic, and a test that catches the resulting `ExecutionError` still records the trial as an error. Runs that used to pass this way now exit 2. These faults are not retried.
+- The first fault of an execution stays its diagnostic. A capture failure before a timeout or cancellation stays primary; one after it no longer replaces the timeout or cancellation.
+- Invalid `input`, `metadata` or `history` passed to `run` is a `harness` error (message `Invalid run options:`), not an `evidence` error. The field path and hint are kept.
+- Evidence paths bracket-quote keys that aren't simple identifiers, so `$["user.name"]` and `$.user.name` no longer look the same.
+- A `ConfigurationError` that the test catches still blocks the test's remaining trials. `allowLive: false` with live mode now throws a `ConfigurationError`, so it blocks the remaining trials instead of failing each one. `TrialEnvironment` has a new `fault(error)` method that records such faults.
 
 ## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21
 
