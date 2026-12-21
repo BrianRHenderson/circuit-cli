@@ -158,6 +158,30 @@ async function provenance() {
     lockHash: lock ? fingerprint(await readFile(lock, 'utf8')) : null,
   };
 }
+interface ReplayResult {
+  source: string;
+  line: number | null;
+  verdict: Verdict;
+  id?: string;
+  mode?: string;
+  value?: unknown;
+  error?: string;
+}
+
+function replayVerdict(value: unknown): Verdict {
+  if (value === false) return 'fail';
+  const verdict = (value as { verdict?: unknown } | null)?.verdict ?? 'pass';
+  if (verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' || verdict === 'error')
+    return verdict;
+  throw Error('Invalid replay verdict.');
+}
+
+function printReplayReport(results: ReplayResult[], code: number) {
+  const counts = { pass: 0, fail: 0, inconclusive: 0, error: 0 };
+  for (const result of results) counts[result.verdict]++;
+  console.log(JSON.stringify({ results, counts, exitCode: code }));
+}
+
 async function main() {
   if (command === 'init') {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
@@ -238,15 +262,7 @@ async function main() {
     if (command === 'replay' && info.isSymbolicLink() && (await stat(file)).isDirectory())
       throw Error('Replay does not follow symbolic links to directories.');
     if (command === 'replay' && info.isDirectory()) {
-      const results: {
-        source: string;
-        line: number | null;
-        verdict: Verdict;
-        id?: string;
-        mode?: string;
-        value?: unknown;
-        error?: string;
-      }[] = [];
+      const results: ReplayResult[] = [];
       for await (const row of iterateExecutions(file)) {
         const source = String(redact(row.source, redaction));
         if ('error' in row) {
@@ -263,14 +279,12 @@ async function main() {
           const record = safeEvidence(row.record, redaction);
           id = record.id;
           const value = await callback(replayExecution(record));
-          const verdict = value === false ? 'fail' : (value?.verdict ?? 'pass');
-          if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
-            throw Error('Invalid replay verdict.');
+          const verdict = replayVerdict(value);
           // Redact and ensure callback values can be serialized before retaining this row.
           const result = redactRecord(
             { source, line: row.line, id, mode: 'replay', verdict, value },
             redaction,
-          ) as (typeof results)[number];
+          ) as ReplayResult;
           result.verdict = verdict;
           JSON.stringify(result);
           results.push(result);
@@ -286,9 +300,7 @@ async function main() {
       }
       const code = exitCode(results.map((r) => r.verdict));
       if (reporter === 'json') {
-        const counts = { pass: 0, fail: 0, inconclusive: 0, error: 0 };
-        for (const result of results) counts[result.verdict]++;
-        console.log(JSON.stringify({ results, counts, exitCode: code }));
+        printReplayReport(results, code);
       } else {
         for (const result of results) console.log(JSON.stringify(result));
       }
@@ -297,15 +309,7 @@ async function main() {
     }
     const records = await loadExecutions(file);
     const outcomes: Verdict[] = [];
-    const fileResults: {
-      source: string;
-      line: number;
-      id: string;
-      mode: string;
-      verdict: Verdict;
-      value?: unknown;
-      error?: string;
-    }[] = [];
+    const fileResults: ReplayResult[] = [];
     const lines =
       reporter && file.endsWith('.jsonl')
         ? (await readFile(file, 'utf8'))
@@ -318,13 +322,11 @@ async function main() {
       else {
         try {
           const value = await callback(replayExecution(record));
-          const verdict = value === false ? 'fail' : (value?.verdict ?? 'pass');
-          if (!['pass', 'fail', 'inconclusive', 'error'].includes(verdict))
-            throw Error('Invalid replay verdict.');
+          const verdict = replayVerdict(value);
           const result = redactRecord(
             { id: record.id, mode: 'replay', verdict, value },
             redaction,
-          ) as (typeof fileResults)[number];
+          ) as Omit<ReplayResult, 'source' | 'line'>;
           result.verdict = verdict;
           const serialized = JSON.stringify(result);
           outcomes.push(verdict);
@@ -355,9 +357,7 @@ async function main() {
     if (command === 'replay') {
       const code = exitCode(outcomes);
       if (reporter) {
-        const counts = { pass: 0, fail: 0, inconclusive: 0, error: 0 };
-        for (const result of fileResults) counts[result.verdict]++;
-        console.log(JSON.stringify({ results: fileResults, counts, exitCode: code }));
+        printReplayReport(fileResults, code);
       }
       process.exitCode = code;
     }
