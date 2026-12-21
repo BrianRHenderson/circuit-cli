@@ -7,7 +7,8 @@ import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
 import { circuitInclude, type BaselineChecks } from './config.js';
-import { fingerprint } from './records.js';
+import type { Attempt } from './trials.js';
+import { fingerprint, type Execution } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
 import { type StateIgnore } from './state-compare.js';
@@ -240,6 +241,41 @@ export interface Comparison {
   after?: BaselineRow;
   rules?: RuleDecision[];
 }
+
+function evaluatorFingerprints(attempts: Attempt[]) {
+  const hashes = new Set<string>();
+  for (const attempt of attempts) {
+    for (const finding of attempt.findings) {
+      const evaluation = finding.evaluation;
+      if (!evaluation) continue;
+      // Appeals are sampled, so keep the first evaluator's identity. The judge hash
+      // already covers both its instructions and the appeals judge.
+      const { appeal, judge } = evaluation;
+      const evaluator = appeal && 'original' in appeal ? appeal.original.evaluator : evaluation.evaluator;
+      hashes.add(fingerprint([evaluator, finding.expected, ...(judge ? [judge.hash] : [])]));
+    }
+  }
+  return [...hashes].sort();
+}
+
+function agentFingerprints(records: Execution[]) {
+  const hashes = new Set<string>();
+  for (const { provenance } of records) {
+    hashes.add(fingerprint({
+      adapter: provenance.adapter,
+      agentHash: provenance.agentHash,
+      promptHash: provenance.promptHash,
+      requestedModel: provenance.requestedModel,
+      modelVersion: provenance.modelVersion,
+      sampling: provenance.sampling,
+      tools: provenance.tools,
+      toolDefinitions: provenance.toolDefinitions,
+      seed: provenance.seed,
+    }));
+  }
+  return [...hashes].sort();
+}
+
 export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
@@ -259,45 +295,8 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
         name: c.name,
         fixture: r?.fixtureHash ?? null,
         config: r?.configHash ?? null,
-        evaluators: [
-          ...new Set(
-            attempts.flatMap((a) =>
-              a.findings.flatMap((f) =>
-                f.evaluation
-                  ? [
-                      // A judge's hash covers its instructions too, so editing them shows as a new evaluator.
-                      // Appeals are sampled, so an appealed finding counts under its first judge. The judge
-                      // hash covers the appeals judge, so changing that still shows as a new evaluator.
-                      fingerprint([
-                        f.evaluation.appeal && 'original' in f.evaluation.appeal
-                          ? f.evaluation.appeal.original.evaluator
-                          : f.evaluation.evaluator,
-                        f.expected,
-                        ...(f.evaluation.judge ? [f.evaluation.judge.hash] : []),
-                      ]),
-                    ]
-                  : [],
-              ),
-            ),
-          ),
-        ].sort(),
-        agents: [
-          ...new Set(
-            records.map((record) =>
-              fingerprint({
-                adapter: record.provenance.adapter,
-                agentHash: record.provenance.agentHash,
-                promptHash: record.provenance.promptHash,
-                requestedModel: record.provenance.requestedModel,
-                modelVersion: record.provenance.modelVersion,
-                sampling: record.provenance.sampling,
-                tools: record.provenance.tools,
-                toolDefinitions: record.provenance.toolDefinitions,
-                seed: record.provenance.seed,
-              }),
-            ),
-          ),
-        ].sort(),
+        evaluators: evaluatorFingerprints(attempts),
+        agents: agentFingerprints(records),
         stateCounts: countStates(records, ignoreState),
         sample: r?.planned ?? 1,
         completed: r?.trials.length ?? 0,
