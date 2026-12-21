@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21
+
+Baseline state checks no longer flap on agents whose state varies between trials, and editing `state.ignore` is reported instead of flagging every case.
+
+### Changed
+
+- `stateChanged` compares the state most of a case's executions left (more than half), not the set of distinct states. A state seen in only some trials no longer warns from one run to the next with nothing changed. With no majority state on either side, there is no warning.
+- Baselines are saved as version 4: each case has `stateCounts` (how many executions left each state fingerprint) in place of `states`, and the baseline stores the `state.ignore` list it was saved with. Versions 1 to 3 still load. A version 3 baseline has a typical state only when every execution left the same one. Circuit 0.7.0 and older can't load version 4 baselines.
+
+### Added
+
+- `stateIgnoreChanged` on baseline comparisons, and a terminal note, when `state.ignore` differs from the list the baseline was saved with. State isn't compared then, so a config edit no longer shows as a state change on every case.
+
+### Fixed
+
+- KNOWN_ISSUES.md: both `stateChanged` entries (flapping across trials, editing `state.ignore`) are fixed and removed.
+
 ## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
 
 Token usage is tracked per reply, execution and case; state now shows in reports, trace diffs and baselines; typed providers can be bound into an existing service; and workspace packages run under their own Vitest configs. ([#27](https://github.com/BrianRHenderson/circuit-cli/pull/27), [#28](https://github.com/BrianRHenderson/circuit-cli/pull/28))

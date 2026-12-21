@@ -2,7 +2,7 @@ import { test, expect } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { defineAdapter, runAgent, runTrials, type Execution } from '../src/index.js';
+import { defineAdapter, runAgent, runTrials } from '../src/index.js';
 import { comparableState } from '../src/state-compare.js';
 import { compareTraces } from '../src/trace-diff.js';
 import { compareBaseline, saveBaseline, terminal, type RunReport } from '../src/report.js';
@@ -49,12 +49,11 @@ test('trace diffs compare state, minus ignored paths', async () => {
   expect(compareTraces(paid, later, { keys: ['updatedAt'] })).toMatchObject({ verdict: 'inconclusive' });
 });
 
-async function runOf(state: Record<string, unknown>): Promise<RunReport> {
-  let record: Execution | undefined;
+async function runOf(...states: Record<string, unknown>[]): Promise<RunReport> {
+  let trial = 0;
   const report = await runTrials(async (env) => {
-    record = await withState(state);
-    env.records.push(record);
-  }, { trials: 1 });
+    env.records.push(await withState(states[trial++ % states.length]!));
+  }, { trials: states.length });
   return {
     version: 1,
     errors: [],
@@ -72,8 +71,11 @@ test('baselines flag a change in the state the agent left, minus ignored paths',
     const changed = await runOf({ order: order('refunded', 't1') });
     changed.comparison = await compareBaseline(dir, 'before', changed, undefined, ['order.updatedAt']);
     expect(changed.comparison[0]!.stateChanged).toBe(true);
-    // Without ignore paths the timestamp counts too.
-    expect((await compareBaseline(dir, 'before', await runOf({ order: order('paid', 't2') })))[0]!.stateChanged).toBe(true);
+    // Comparing without the baseline's ignore list is reported, not flagged as a state change.
+    expect((await compareBaseline(dir, 'before', await runOf({ order: order('paid', 't2') })))[0]).toMatchObject({
+      stateChanged: false,
+      stateIgnoreChanged: true,
+    });
     changed.comparison[0]!.rules = [];
     expect(terminal(changed)).toContain('WARNING the state the agent left changed');
   } finally {
@@ -92,7 +94,7 @@ test('a baseline saved without state does not report a state change once there i
       cases: [{ id: 'a', name: 'case', location: 'file', verdict: 'pass', message: '', report: { ...bare, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
     };
     const saved = JSON.parse(await readFile(await saveBaseline(dir, 'bare', run), 'utf8'));
-    expect(saved.cases[0].states).toEqual([]);
+    expect(saved.cases[0].stateCounts).toEqual({});
     const stateful = await runOf({ order: order('paid', 't1') });
     stateful.cases[0]!.report!.testId = 'a';
     expect((await compareBaseline(dir, 'bare', stateful))[0]).toMatchObject({ state: 'matched', stateChanged: false });
@@ -130,6 +132,47 @@ test('a state entry or key named __proto__ is compared as data', async () => {
     await saveBaseline(dir, 'proto', await runOf(one), ['cart.updatedAt']);
     const changed = await compareBaseline(dir, 'proto', await runOf(two), undefined, ['cart.updatedAt']);
     expect(changed[0]!.stateChanged).toBe(true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('stateChanged follows the state most trials leave, not which states show up', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'state-baselines-'));
+  const ignore = ['order.updatedAt'];
+  const state = (status: string) => ({ order: order(status, 't1') });
+  const [paid, pending, refunded] = [state('paid'), state('pending'), state('refunded')];
+  try {
+    await saveBaseline(dir, 'mostly-paid', await runOf(paid, paid, pending), ignore);
+    // A different occasional state, or none, is not a change while most trials still leave "paid".
+    for (const run of [[paid, paid, refunded], [paid, paid, paid]])
+      expect((await compareBaseline(dir, 'mostly-paid', await runOf(...run), undefined, ignore))[0]!.stateChanged).toBe(false);
+    expect((await compareBaseline(dir, 'mostly-paid', await runOf(refunded, refunded, paid), undefined, ignore))[0]!.stateChanged).toBe(true);
+    // With no majority on one side there is no typical state to compare.
+    expect((await compareBaseline(dir, 'mostly-paid', await runOf(paid, pending, refunded, refunded), undefined, ignore))[0]!.stateChanged).toBe(false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('baselines store state.ignore, and a version 3 baseline compares only a single shared state', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'state-baselines-'));
+  const paid = { order: order('paid', 't1') };
+  try {
+    const path = await saveBaseline(dir, 'v4', await runOf(paid), ['order.updatedAt', 'order.items.*.id']);
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    expect(saved).toMatchObject({ version: 4, stateIgnore: ['order.updatedAt', 'order.items.*.id'] });
+    // Order doesn't matter.
+    expect((await compareBaseline(dir, 'v4', await runOf(paid), undefined, ['order.items.*.id', 'order.updatedAt']))[0]!.stateIgnoreChanged).toBe(false);
+    const [fp] = Object.keys(saved.cases[0].stateCounts);
+    const v3 = { version: 3, cases: saved.cases.map(({ stateCounts, ...rest }: Record<string, unknown>) => ({ ...rest, states: [fp!] })) };
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(dir, 'baselines', 'v3.json'), JSON.stringify(v3));
+    const refunded = await runOf({ order: order('refunded', 't1') });
+    expect((await compareBaseline(dir, 'v3', refunded, undefined, ['order.updatedAt', 'order.items.*.id']))[0]).toMatchObject({ stateChanged: true, stateIgnoreChanged: false });
+    v3.cases[0].states = [fp, 'other'];
+    await writeFile(join(dir, 'baselines', 'v3.json'), JSON.stringify(v3));
+    expect((await compareBaseline(dir, 'v3', refunded, undefined, ['order.updatedAt', 'order.items.*.id']))[0]!.stateChanged).toBe(false);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
