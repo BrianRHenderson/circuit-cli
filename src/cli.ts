@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { redactRecord } from './redaction.js';
+import type { WorkerSettings } from './worker-settings.js';
 import { startBudgetCoordinator } from './run-budget-ipc.js';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -28,7 +29,7 @@ import {
 } from './report.js';
 import { classify } from './trials.js';
 import type { Verdict } from './matchers.js';
-import { parseRerun, selectRerun, stableCaseId } from './rerun.js';
+import { parseRerun, rerunSelectionMetadata, selectRerun } from './rerun.js';
 import { createVitestRunner, printVitestHelp } from './runner/vitest.js';
 import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
@@ -399,7 +400,7 @@ async function main() {
   const coordinator =
     command === 'test' && needsBudgetCoordinator(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
   // Test workers read their settings from here; rerun adds its selection before the run.
-  const settings: Record<string, unknown> = {
+  const settings: WorkerSettings = {
     runBudgetEndpoint: coordinator?.endpoint,
     project,
     cli,
@@ -496,10 +497,7 @@ async function main() {
       for (const warning of result.warnings) console.error(redact('WARNING ' + warning, redaction));
       if (result.diagnostics.length) throw Error(result.diagnostics.join('\n'));
       rerunInfo = redactRecord({ selectedIds: result.selected.map((s) => s.row.id), warnings: result.warnings }, redaction) as typeof rerunInfo;
-      settings.selection = Object.fromEntries(result.selected.flatMap(({ test, fixtureHash }) => {
-        const id = stableCaseId(test);
-        return id ? [[test.id, { id, fixtureHash }]] : [];
-      }));
+      settings.selection = rerunSelectionMetadata(result.selected);
       process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
       await selection.runCases(result.selected.map((s) => s.test), listener);
     } catch (error) {

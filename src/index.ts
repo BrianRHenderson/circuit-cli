@@ -1,5 +1,6 @@
 import { redactRecord } from './redaction.js';
-import { startBudgetSession, type BudgetEndpoint } from './run-budget-ipc.js';
+import type { WorkerSettings } from './worker-settings.js';
+import { startBudgetSession } from './run-budget-ipc.js';
 import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { afterAll, describe, test as base, type TestContext, type TestAPI } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
@@ -91,14 +92,9 @@ export interface CircuitTest {
    */
   judge(judge: AnyJudge, options?: JudgeTestOptions): void;
 }
-function settings() {
-  return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}') as {
-    project?: CircuitConfig;
-    cli?: CircuitConfig;
-    metadata?: Partial<Metadata>;
-    runBudgetEndpoint?: BudgetEndpoint;
-    selection?: Record<string, { id: string; fixtureHash: string | null }>;
-  };
+// Rerun publishes its selection after collection, so read the current payload each time.
+function settings(): WorkerSettings {
+  return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}');
 }
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
