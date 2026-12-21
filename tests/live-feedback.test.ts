@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { sourceCliArgs } from './support/source-cli.js';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -260,13 +260,7 @@ describe('CLI', { timeout: 30000 }, () => {
   function cli(cwd: string, ...args: string[]) {
     return spawnSync(
       process.execPath,
-      [
-        '--no-warnings',
-        '--experimental-loader',
-        pathToFileURL(join(root, 'tests/replay-loader.mjs')).href,
-        join(root, 'src/cli.ts'),
-        ...args,
-      ],
+      sourceCliArgs(...args),
       { cwd, encoding: 'utf8' },
     );
   }

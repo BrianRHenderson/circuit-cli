@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { sourceCliArgs } from './support/source-cli.js';
 import { spawnSync } from 'node:child_process';
 import { runAgent } from '../src/core.js';
 import { loadExecutions } from '../src/evidence.js';
@@ -21,17 +21,7 @@ async function fixture() {
 function cli(dir: string, check: string, ...flags: string[]) {
   return spawnSync(
     process.execPath,
-    [
-      '--no-warnings',
-      '--experimental-loader',
-      pathToFileURL(join(root, 'tests/replay-loader.mjs')).href,
-      join(root, 'src/cli.ts'),
-      'replay',
-      dir,
-      '--check',
-      check,
-      ...flags,
-    ],
+    sourceCliArgs('replay', dir, '--check', check, ...flags),
     { cwd: root, encoding: 'utf8' },
   );
 }

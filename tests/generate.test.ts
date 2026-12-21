@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { sourceCliArgs } from './support/source-cli.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { batchWarnings, countGeneratorCalls, generateCases, plannedCriteria } from '../src/case-generation.js';
 import { reviewCases, type ReviewIO } from '../src/case-review.js';
@@ -290,13 +291,7 @@ describe('CLI', { timeout: 60000 }, () => {
     return new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
       const child = spawn(
         process.execPath,
-        [
-          '--no-warnings',
-          '--experimental-loader',
-          pathToFileURL(join(root, 'tests/replay-loader.mjs')).href,
-          join(root, 'src/cli.ts'),
-          ...args,
-        ],
+        sourceCliArgs(...args),
         { cwd, env: { ...process.env, GATEWAY_KEY: undefined, OPENAI_API_KEY: 'provider-dummy' } },
       );
       let stdout = '';
