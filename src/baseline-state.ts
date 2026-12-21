@@ -13,13 +13,14 @@ export const STATE_CHANGE_TVD = 0.5;
 
 /** Counts every execution, retries included, that left state. Executions without state aren't counted. */
 export function countStates(records: readonly Execution[], ignore?: StateIgnore): StateCounts {
-  const counts: StateCounts = Object.create(null);
+  // Fingerprints are hex, so a plain object is safe here.
+  const counts: StateCounts = {};
   for (const record of records) {
     const id = stateFingerprint(record, ignore);
     if (id) counts[id] = (counts[id] ?? 0) + 1;
   }
   // Sorted keys keep saved baselines stable from run to run.
-  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
+  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** `state.ignore` as baselines store and compare it: deduplicated and sorted, so order and repeats don't matter. */

@@ -85,11 +85,12 @@ test('countStates counts per execution', async () => {
     withState({ x: 1 }),
     withState({ x: 1 }),
     withState({ x: 2 }),
-    runAgent(agent, { input: 'go' }),
-    withState({}),
+    runAgent(agent, { input: 'go' }), // no state: not counted
+    withState({}), // empty state: leaves no state, not counted
   ]);
   const counts = countStates(records);
   expect(Object.values(counts).sort()).toEqual([1, 2]);
+  // Fully ignored state still counts as one (empty) fingerprint, the same as any other state left after ignoring.
   const ignored = await withState({ session: { t: 1 } });
   const empty = countStates([ignored], ['session']);
   expect(Object.values(empty)).toEqual([1]);
