@@ -4,15 +4,16 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-21: `stateChanged` compares state frequencies (0.8.0)
 
-Context: KNOWN_ISSUES had two `stateChanged` problems. Comparing the set of distinct state fingerprints flapped on agents whose state varies between trials, and editing `state.ignore` flagged every case. Plan: `/mnt/project-files/release-0.8.0/plan.md`, approved by Brian. Handoff: `docs/plans/state-changed-frequency.md`.
+Context: KNOWN_ISSUES had two `stateChanged` problems. Comparing the set of distinct state fingerprints flapped on agents whose state varies between trials, and editing `state.ignore` flagged every case. The design was approved by Brian.
 
 ### Decision: total variation distance with a fixed 0.5 threshold
 
 Baselines count how many executions left each state fingerprint. With at least `minSamples` executions on both sides, `stateChanged` is true when the total variation distance between the two distributions is 0.5 or more.
 
-**Why:** TVD uses every state's share, not just which states appear, so an occasional state doesn't flap the warning. At 0.5 a warning needs a large shift (for example a state going from every execution to under half), which is rare from sampling noise at the trial counts people run. It is one number, bounded 0 to 1, and simple to explain.
+**Why:** TVD uses every state's share, not just which states appear, so an occasional state doesn't flap the warning. At 0.5 a warning needs a large shift (for example a state going from every execution to under half), which sampling noise alone can cross at small trial counts. For a state at 50% on both sides with nothing changed, the exact chance of a warning per case per run is about 22% at 3 executions, 29% at 4, 11% at 5, 4% at 10 and 0.2% at 20. That is still far below the old set rule (about 41% at 3). It is one number, bounded 0 to 1, and simple to explain.
 
 **Rejected:**
+- **TVD only at `max(minSamples, 10)` executions.** It would remove the small-n false alarms, but Brian chose to keep the rule and document the rates (KNOWN_ISSUES) rather than require 10 or more executions.
 - **Majority (typical) state, from the branch's first pass.** Compares only the state left by more than half the executions. It goes silent when no state has a majority, misses a new state that rises to 49%, and still flaps when a state hovers near 50%.
 - **Common-set hysteresis.** Compare the set of states seen in at least some share of trials, with separate enter and exit thresholds. Two thresholds to explain and tune, and it still reasons about membership rather than frequency.
 - **Fisher's exact test (or another significance test).** Correct in principle, but at typical trial counts (3 to 10) it has little power, its p-value is hard to explain in a CI warning, and it multiplies across many cases without a correction.
@@ -47,6 +48,30 @@ Version 4 baselines store `state.ignore` (sorted, deduplicated). When it differs
 **Why:** an ignore-list edit is a config change that only affects state, and callers need to tell it apart from a real state change and from the config hash.
 
 **Rejected:** folding it into `configChanged`. That flag means the case's config hash changed and drives the "agent or configuration changed" warning; mixing in a project-wide state setting would make it ambiguous and could hide real config changes behind a routine ignore edit.
+
+### Decision: executions without state are not counted
+
+An execution that leaves no state adds nothing to the counts, so losing state entirely (state in every baseline execution, none now) does not warn.
+
+**Why:** a missing state is not a fingerprint, and the rule for a both-sides comparison needs state on both sides.
+
+**Rejected:** a "no state" bucket. It needs a schema change to the baseline and conflicts with the both-sides rule.
+
+### Decision: `minSamples` counts executions with state
+
+For the state check, `minSamples` is compared with the number of executions that left state, retries included, not with completed trials as in the other rules.
+
+**Why:** the counts are per execution, so the sample size for the distribution is the number of counted executions. Documented in `docs/guide/ci.md`.
+
+### Decision: the state check is not gated on complete samples
+
+Partial runs still compare state.
+
+**Rejected:** skipping the state check when samples are incomplete. State is a warning only, and the counts carry their own sample size.
+
+### Decision: version 3 baselines keep both 0.7.0 limits until re-saved
+
+A version 3 baseline uses the set rule and stores no `state.ignore`, so the flapping and the ignore-edit false alarm both still apply to it until a new baseline is saved. Listed in KNOWN_ISSUES.
 
 ### Deferred (not in 0.8.0)
 
