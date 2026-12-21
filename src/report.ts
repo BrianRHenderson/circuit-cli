@@ -65,7 +65,10 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
         name: test.fullName,
         location: test.file + (test.line ? ':' + test.line : ''),
         verdict: classifyTestOutcome(test.state, test.errors.map((e) => e.name), report?.verdict),
-        message: test.errors.map((e) => e.message).join('\n'),
+        message: test.errors.map((e) => (report?.configurationErrors ?? []).reduce(
+          (message, diagnostic) => message.replaceAll(diagnostic.message, 'Adapter configuration error (see configurationErrors).'),
+          e.message,
+        )).join('\n'),
         ...(report ? { report } : {}),
       };
     });
