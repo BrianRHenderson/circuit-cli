@@ -83,6 +83,7 @@ function isTransportFailureCause(error: unknown) {
  */
 export function classify(error: unknown): Verdict {
   if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
+  if (error instanceof EvidenceError) return 'error';
   if (error instanceof ExecutionError) return error.origin === 'agent' ? 'fail' : 'error';
   return verdictForName(serializeError(error).name);
 }

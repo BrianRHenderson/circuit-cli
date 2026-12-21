@@ -2,6 +2,7 @@ import { test as unit, expect } from 'vitest';
 import {
   test,
   runTrials,
+  snapshot,
   wilsonInterval,
   aggregate,
   InfrastructureError,
@@ -19,9 +20,11 @@ import { tmpdir } from 'node:os';
 import { exitCode, terminal, type RunReport } from '../src/report.js';
 
 unit.each([
-  [{ answer: 'private sibling', metadata: undefined }, '$.metadata'],
-  [{ items: [{ secret: 'private sibling', tag: undefined }] }, '$.items.0.tag'],
-] as const)('reports invalid evidence separately at %j', async (output, path) => {
+  [{ answer: 'private sibling', metadata: undefined }, '$.metadata', 'undefined'],
+  [{ score: NaN }, '$.score', 'non-finite number'],
+  [{ score: Infinity }, '$.score', 'non-finite number'],
+  [{ items: [{ secret: 'private sibling', tag: undefined }] }, '$.items.0.tag', 'undefined'],
+] as const)('reports invalid evidence separately at %j', async (output, path, reason) => {
   const report = await runTrials(async () => {
     await runAgent(async () => output, { input: null });
   }, { trials: 1, retries: 2 });
@@ -39,13 +42,23 @@ unit.each([
   expect(run.exitCode).toBe(2);
   const json = JSON.stringify(run);
   expect(JSON.parse(json).cases[0].report.trials[0].evidenceError).toMatchObject({
-    code: 'EVIDENCE_SERIALIZATION', path, reason: 'undefined', hint: expect.stringContaining('Omit'),
+    code: 'EVIDENCE_SERIALIZATION', path, reason, hint: expect.stringContaining(reason === 'undefined' ? 'Omit' : 'finite'),
   });
   for (const text of [terminal(run), json]) {
-    expect(text).toContain(path + ': undefined');
+    expect(text).toContain(path + ': ' + reason);
     expect(text).not.toContain('private sibling');
     expect(text).not.toContain('Agent failed');
   }
+});
+
+unit('counts a bare snapshot error without retrying', async () => {
+  const report = await runTrials(async () => {
+    snapshot({ score: -Infinity });
+  }, { trials: 1, retries: 1 });
+  expect(report.trials[0]).toMatchObject({
+    verdict: 'error', evidenceError: { path: '$.score', reason: 'non-finite number' },
+  });
+  expect(report.trials[0]!.attempts).toHaveLength(1);
 });
 
 unit('preserves evidence errors when recording adapter events', async () => {

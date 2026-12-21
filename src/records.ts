@@ -23,7 +23,10 @@ export function snapshot<T>(value: T): T {
       throw new EvidenceError(path, reason);
     };
     if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
-    if (typeof v === 'number' && Number.isFinite(v) && !Object.is(v, -0)) return v;
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return invalid('non-finite number');
+      if (!Object.is(v, -0)) return v;
+    }
     if (!v || typeof v !== 'object') return invalid(typeof v);
     if (types.isProxy(v)) return invalid('proxy');
     if (active.has(v)) return invalid('circular reference');
