@@ -96,12 +96,31 @@ export interface CircuitTest {
 function settings(): WorkerSettings {
   return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}');
 }
+
+type PinnedSettings = Pick<Config, 'trials' | 'minPassRate'>;
+
+function collectCliOverrides(
+  suite: CircuitConfig,
+  local: CircuitConfig,
+  cli: CircuitConfig | undefined,
+  pinned: PinnedSettings | undefined,
+): CliOverride[] {
+  const cliOverrides: CliOverride[] = [];
+  for (const setting of ['trials', 'minPassRate', 'concurrency', 'retries', 'timeout', 'mode'] as const) {
+    if (pinned && setting in pinned) continue;
+    const chosen = local[setting] ?? suite[setting];
+    if (chosen !== undefined && cli?.[setting] !== undefined && cli[setting] !== chosen)
+      cliOverrides.push({ setting, test: chosen, cli: cli[setting] });
+  }
+  return cliOverrides;
+}
+
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
   function prepare(
     options: CircuitTestOptions,
     datasetSelection?: DatasetSelectionManifest,
-    pinned?: Pick<Config, 'trials' | 'minPassRate'>,
+    pinned?: PinnedSettings,
   ) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
@@ -111,13 +130,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
     const { fileConcurrency: _scheduling, state: _comparison, ...hashedConfig } = config;
-    const cliOverrides: CliOverride[] = [];
-    for (const setting of ['trials', 'minPassRate', 'concurrency', 'retries', 'timeout', 'mode'] as const) {
-      if (pinned && setting in pinned) continue;
-      const chosen = local[setting] ?? suite[setting];
-      if (chosen !== undefined && cli?.[setting] !== undefined && cli[setting] !== chosen)
-        cliOverrides.push({ setting, test: chosen, cli: cli[setting] });
-    }
+    const cliOverrides = collectCliOverrides(suite, local, cli, pinned);
     if (!runBudgetEndpoint && needsBudgetCoordinator(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
