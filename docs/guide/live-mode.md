@@ -17,6 +17,8 @@ A run is live only when **all** of these hold:
 
 Missing handlers are blocked before dispatch, just like unmocked tools in mock mode. `tools.forbid` still applies.
 
+When an adapter fails requirement 1, the test stops scheduling trials and reports one grouped diagnostic with the number of blocked trials. A trial that ran other executions before reaching that adapter still counts as blocked, but keeps what it collected: the terminal report prints it as `Trial N blocked after M executions` with its traces and evidence files, and the JSON and JUnit reports keep its records, findings and metrics. Trials that never started have no records.
+
 ## Example
 
 ```ts
