@@ -101,7 +101,8 @@ Circuit sees only what goes through the adapter context. Direct SDK calls, netwo
 
 ## Development
 
-- `pnpm check` typechecks the library, tests and examples, runs the offline suite and builds the declarations.
+- `pnpm check` typechecks the library, tests and examples (including unused locals), runs the offline suite and builds the declarations.
+- Run `pnpm exec vitest run tests examples` to target the repository suites if a local project under `.circuit/` contains its own test files.
 - `npm run test:package` packs the project, installs it in a temporary consumer and exercises the CLI. It needs npm registry access. CI runs both checks on Windows and Linux.
 - To try a local checkout in another project, run `pnpm build && npm pack` and install the printed tarball.
 - The documentation site is in [`docs/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/docs). Run `pnpm install && pnpm dev` there to preview it.

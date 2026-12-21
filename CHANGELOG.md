@@ -2,11 +2,11 @@
 
 ## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21
 
-Baseline state checks no longer flap on agents whose state varies between trials, and editing `state.ignore` is reported instead of flagging every case.
+Baseline checks now account for how often each state occurs. Editing `state.ignore` is reported separately when comparing against a version 4 baseline.
 
 ### Changed
 
-- `stateChanged` compares how often each state appears across a case's executions, not the set of distinct states. With at least `minSamples` executions on both sides it warns when the total variation distance between the two is 0.5 or more; below that, or with no `baselineChecks`, it warns only when no state is shared. A state seen in only some trials no longer warns from one run to the next with nothing changed.
+- `stateChanged` compares how often each state appears across a case's executions, not the set of distinct states. With at least `minSamples` executions on both sides it warns when the total variation distance between the two is 0.5 or more; below that, or with no `baselineChecks`, it warns only when no state is shared. Small samples can still produce warnings through sampling variation.
 - Baselines are saved as version 4: each case has `stateCounts` (how many executions, retries included, left each state fingerprint) in place of `states`, and the baseline stores the sorted `state.ignore` list it was saved with. Versions 1 to 3 still load; a version 3 baseline keeps the 0.7.0 rule (the set of distinct states). Circuit 0.7.0 and older can't load version 4 baselines. In `--reporter json`, each `comparison[]` entry embeds the `before`/`after` rows, so `after.states` is now `after.stateCounts`; anything reading `states` from the JSON report needs updating.
 
 ### Added
@@ -15,11 +15,16 @@ Baseline state checks no longer flap on agents whose state varies between trials
 
 ### Fixed
 
-- `stateChanged` no longer flaps on agents whose state varies between trials, and editing `state.ignore` no longer flags every case.
+- A difference in the set of observed states alone no longer triggers a version 4 warning when the two runs share a state and the frequency shift is below the threshold.
 
 ### Docs
 
+- Clarified replay error output, JSONL line numbers and the migration from `after.states` to `after.stateCounts` in CI reports.
 - KNOWN_ISSUES.md: the two old `stateChanged` entries are removed, and new entries cover the limits of the frequency check and version 3 baselines.
+
+### Maintenance
+
+- Shared replay verdict and reporting rules, typed CLI worker settings and rerun selection, and isolated baseline fingerprints, test overrides and artifact handling. Added replay and rerun regression coverage and enabled TypeScript's unused-local check.
 
 ## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
 
