@@ -32,9 +32,10 @@ export interface TrialEnvironment extends Environment {
 export interface Attempt {
   trialId: string;
   verdict: Verdict;
+  /** Live dispatch was blocked by the adapter configuration. */
+  configurationError?: boolean;
   critical: boolean;
   error?: string;
-  configurationError?: boolean;
   cleanupErrors: string[];
   records: Execution[];
   findings: Finding[];
