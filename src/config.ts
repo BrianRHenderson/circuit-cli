@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { budgetSchema } from './internal.js';
+import { budgetSchema, ConfigurationError } from './internal.js';
 import { providerSchema } from './providers/names.js';
 const positive = z.int().positive();
 /**
@@ -129,6 +129,6 @@ export function resolveConfig(...layers: CircuitConfig[]): Config {
     config = merged;
   }
   if (!config.allowLive && config.mode === 'live')
-    throw Error('Live dependencies are disabled by configuration.');
+    throw new ConfigurationError('Live dependencies are disabled by configuration.');
   return schema.parse(config);
 }

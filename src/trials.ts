@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   createEnvironment,
   EvidenceError,
+  evidenceErrorOf,
   ExecutionError,
   serializeError,
   type Environment,
@@ -11,6 +12,7 @@ import {
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import {
+  ConfigurationError,
   MAX_TIMER_MS,
   raceAbort,
   verdictForName,
@@ -26,6 +28,13 @@ export interface TrialEnvironment extends Environment {
   signal: AbortSignal;
   onCleanup(fn: Cleanup): void;
   critical(fn: () => MaybePromise<void>): Promise<void>;
+  /**
+   * Records a fault that invalidates this attempt even if the test callback catches the error: an
+   * evidence capture failure or a `ConfigurationError`. The first fault is the attempt's diagnostic;
+   * a `ConfigurationError` also stops further trials from being scheduled, whenever it arrives.
+   * Circuit's `run` calls this itself.
+   */
+  fault(error: unknown): void;
   records: Execution[];
   findings: Finding[];
   artifacts: string[];
@@ -57,12 +66,7 @@ export interface TrialOptions {
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
   finalize?: (result: Attempt) => MaybePromise<void>;
 }
-export class ConfigurationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ConfigurationError';
-  }
-}
+export { ConfigurationError };
 export class InfrastructureError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -91,8 +95,9 @@ function isTransportFailureCause(error: unknown) {
  */
 export function classify(error: unknown): Verdict {
   if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
-  if (error instanceof EvidenceError) return 'error';
   if (error instanceof ExecutionError) return error.origin === 'agent' ? 'fail' : 'error';
+  // Also when an adapter or test wrapped the capture failure in its own error's `cause`.
+  if (evidenceErrorOf(error)) return 'error';
   return verdictForName(serializeError(error).name);
 }
 type Appealed = { appealed: number; overturned: number; overturnRate: number | null };
@@ -301,6 +306,8 @@ export async function runTrials(
         findings: [],
         artifacts: [],
       };
+      // First fault of this attempt; it outlives a callback that catches it (see `fault`).
+      let fault: unknown;
       const env: TrialEnvironment = {
         ...createEnvironment(),
         trialId: result.trialId,
@@ -312,6 +319,11 @@ export async function runTrials(
         onCleanup(fn) {
           signal.throwIfAborted();
           cleanups.push(fn);
+        },
+        fault(error) {
+          if (error instanceof ConfigurationError) blocked ??= error.message;
+          // After a timeout or cancellation, a late fault doesn't replace that outcome.
+          if (!signal.aborted) fault ??= error;
         },
         async critical(fn) {
           try {
@@ -341,18 +353,19 @@ export async function runTrials(
           })(),
           signal,
         );
+        if (fault !== undefined) throw fault;
         if (result.critical) result.verdict = 'fail';
-      } catch (error) {
+      } catch (thrown) {
+        const error = fault ?? thrown;
         result.verdict = classify(error);
         if (error instanceof ConfigurationError) {
           result.configurationError = true;
           blocked ??= error.message;
         }
         result.error = serializeError(error).message;
-        if (error instanceof ExecutionError && error.evidenceError)
-          result.evidenceError = error.evidenceError;
-        else if (error instanceof EvidenceError) result.evidenceError = error.diagnostic;
-        retryable = isInfrastructureError(error) && !result.critical;
+        const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
+        if (evidence) result.evidenceError = evidence;
+        retryable = isInfrastructureError(error) && !result.critical && !blocked;
       } finally {
         clearTimeout(timer);
         abort.abort();

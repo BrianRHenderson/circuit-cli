@@ -197,13 +197,20 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
               };
             const softErrors: unknown[] = [];
             const run: Run = async (agent, opts) => {
-              const limits = resolveConfig(
-                config,
-                { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
-                cli ?? {},
-              );
-              if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live)) {
-                throw new ConfigurationError(liveCapabilityMessage(agent));
+              let limits: Config;
+              try {
+                limits = resolveConfig(
+                  config,
+                  { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
+                  cli ?? {},
+                );
+                if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live))
+                  throw new ConfigurationError(liveCapabilityMessage(agent));
+              } catch (error) {
+                // Registered before it propagates, so a test that catches it still can't pass and the
+                // remaining trials aren't scheduled (36-1, 36-3).
+                if (error instanceof ConfigurationError) env.fault(error);
+                throw error;
               }
               const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
               try {
@@ -231,7 +238,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 await capture(env, result);
                 return result;
               } catch (error) {
-                if (error instanceof ExecutionError) await capture(env, error.execution);
+                if (error instanceof ExecutionError) {
+                  await capture(env, error.execution);
+                  // A capture failure invalidates the attempt even if the test catches this error.
+                  if (error.origin === 'evidence') env.fault(error);
+                }
                 throw error;
               }
             };
