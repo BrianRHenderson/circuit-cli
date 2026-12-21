@@ -33,6 +33,8 @@ test('a single-execution change warns', () => {
 test('below minSamples only disjoint distributions warn', () => {
   expect(distributionChanged({ [A]: 2, [B]: 1 }, { [B]: 3 }, 5)).toBe(false);
   expect(distributionChanged({ [A]: 3 }, { [B]: 3 }, 5)).toBe(true);
+  expect(distributionChanged({ [A]: 10 }, { [A]: 1, [B]: 2 }, 5)).toBe(false);
+  expect(distributionChanged({ [A]: 1, [B]: 2 }, { [A]: 10 }, 5)).toBe(false);
 });
 
 test('with no checks only disjoint distributions warn', () => {
@@ -57,6 +59,14 @@ test('compareStates reports ignore list changes and skips the state check', () =
     stateChanged: true,
     stateIgnoreChanged: false,
   });
+});
+
+test('a changed ignore list does not flag added or missing cases', () => {
+  const row = { stateCounts: { [A]: 1 } };
+  const options = { ignore: { before: ['a'], after: ['b'] } };
+  const unchanged = { stateChanged: false, stateIgnoreChanged: false };
+  expect(compareStates(undefined, row, options)).toEqual(unchanged);
+  expect(compareStates(row, undefined, options)).toEqual(unchanged);
 });
 
 test('compareStates keeps the set rule for version 3 baselines', () => {

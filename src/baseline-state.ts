@@ -11,7 +11,7 @@ export type StateCounts = Record<string, number>;
  */
 export const STATE_CHANGE_TVD = 0.5;
 
-/** Counts every execution, retries included, that left state. Executions without state aren't counted. */
+/** Count executions with recorded state, including retries. Fully ignored state counts toward the empty state. */
 export function countStates(records: readonly Execution[], ignore?: StateIgnore): StateCounts {
   // Fingerprints are hex, so a plain object is safe here.
   const counts: StateCounts = {};
@@ -72,10 +72,12 @@ export function compareStates(
   after: StateEvidence | undefined,
   options: { minSamples?: number; ignore: { before?: StateIgnore; after?: StateIgnore } },
 ): StateComparison {
+  if (!before || !after?.stateCounts) return { stateChanged: false, stateIgnoreChanged: false };
   const stateIgnoreChanged =
+    before.stateCounts !== undefined &&
     options.ignore.before !== undefined &&
     !isDeepStrictEqual(normalizeStateIgnore(options.ignore.before), normalizeStateIgnore(options.ignore.after));
-  if (stateIgnoreChanged || !before || !after?.stateCounts) return { stateChanged: false, stateIgnoreChanged };
+  if (stateIgnoreChanged) return { stateChanged: false, stateIgnoreChanged };
   if (before.stateCounts)
     return { stateChanged: distributionChanged(before.stateCounts, after.stateCounts, options.minSamples), stateIgnoreChanged };
   // Version 3 only stored which states appeared: keep 0.7.0's set rule.

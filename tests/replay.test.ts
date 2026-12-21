@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { sourceCliArgs } from './support/source-cli.js';
 import { spawnSync } from 'node:child_process';
 import { runAgent } from '../src/core.js';
-import { loadExecutions } from '../src/evidence.js';
+import { loadExecutions, safeEvidence } from '../src/evidence.js';
 
 const root = resolve(import.meta.dirname, '..');
 async function fixture() {
@@ -25,6 +25,37 @@ function cli(dir: string, check: string, ...flags: string[]) {
     { cwd: root, encoding: 'utf8' },
   );
 }
+describe('single-file replay and inspect', { timeout: 30000 }, () => {
+  test('replay validates the whole file before calling the check', async () => {
+    const { dir, json } = await fixture();
+    const file = join(dir, 'duplicate.jsonl');
+    const check = join(dir, 'check.mjs');
+    await writeFile(file, json + '\n' + json);
+    await writeFile(check, "export default () => console.error('check called');");
+    const result = cli(file, check);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('record 2: Duplicate execution ID');
+    expect(result.stderr).not.toContain('check called');
+    expect(result.stdout).toBe('');
+  });
+
+  test('inspect prints each redacted JSONL record in order with indentation', async () => {
+    const { dir } = await fixture();
+    const file = join(dir, 'records.jsonl');
+    const config = join(dir, 'redaction.config.ts');
+    const records = await Promise.all(['first', 'second'].map(input => runAgent(() => 'private-value', { input })));
+    await writeFile(file, records.map(record => JSON.stringify(record)).join('\n'));
+    await writeFile(config, "export default { redaction: { secrets: ['private-value'] } }");
+    const result = spawnSync(process.execPath, sourceCliArgs('inspect', file, '--circuit-config', config), {
+      cwd: root, encoding: 'utf8',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain('private-value');
+    const expected = records.map(record => JSON.stringify(safeEvidence(record, { secrets: ['private-value'] }), null, 2));
+    expect(result.stdout).toBe(expected.join('\n') + '\n');
+  });
+});
+
 describe('directory replay', { timeout: 30000 }, () => {
   test('keeps valid neighbors and source locations around invalid lines', async () => {
     const { dir, record } = await fixture();

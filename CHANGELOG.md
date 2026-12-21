@@ -15,7 +15,8 @@ Baseline checks now account for how often each state occurs. Editing `state.igno
 
 ### Fixed
 
-- A difference in the set of observed states alone no longer triggers a version 4 warning when the two runs share a state and the frequency shift is below the threshold.
+- When comparing against a version 4 baseline, an occasional state can appear or disappear without triggering `stateChanged` if the runs share a state and the shift is below the threshold.
+- Added and missing cases no longer show a `stateIgnoreChanged` notice when the ignore list changes.
 
 ### Docs
 

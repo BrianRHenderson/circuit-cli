@@ -307,16 +307,18 @@ test('baselines round-trip as version 4, load as v2 and v1, and reject bad state
     }
     const caseJson = (counts: string) => JSON.stringify({ ...saved.cases[0], stateCounts: 0 }).replace('"stateCounts":0', '"stateCounts":' + counts);
     const file = (counts: string, stateIgnore = '"stateIgnore":[],') => '{"version":4,' + stateIgnore + '"cases":[' + caseJson(counts) + ']}';
-    const bad: Record<string, string> = {
-      proto: file('{"__proto__":1}'),
-      short: file('{"abc":1}'),
-      zero: file('{"' + A + '":0}'),
-      fraction: file('{"' + A + '":1.5}'),
-      noIgnore: file('{}', ''),
+    await writeFile(join(dir, 'baselines', 'valid.json'), file('{"' + A + '":2}'));
+    expect((await compareBaseline(dir, 'valid', run))[0]?.before?.stateCounts).toEqual({ [A]: 2 });
+    const bad: Record<string, [string, RegExp]> = {
+      proto: [file('{"__proto__":1}'), /state fingerprints/],
+      short: [file('{"abc":1}'), /state fingerprints/],
+      zero: [file('{"' + A + '":0}'), /too_small/],
+      fraction: [file('{"' + A + '":1.5}'), /expected int/],
+      noIgnore: [file('{}', ''), /stateIgnore/],
     };
-    for (const [name, text] of Object.entries(bad)) {
+    for (const [name, [text, reason]] of Object.entries(bad)) {
       await writeFile(join(dir, 'baselines', name + '.json'), text);
-      await expect(compareBaseline(dir, name, run).then(() => name), name).rejects.toThrow();
+      await expect(compareBaseline(dir, name, run), name).rejects.toThrow(reason);
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

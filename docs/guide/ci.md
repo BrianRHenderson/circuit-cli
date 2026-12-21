@@ -167,18 +167,29 @@ A missing fixture fingerprint, or a baseline saved by an older version (v1), is 
 ### Changes between runs
 
 - An **agent or configuration** change produces a warning, and the comparison continues.
-- A change in the **state** the agent left (from `run`'s [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace)) produces a warning too, `stateChanged` in the JSON report. Circuit counts how many executions of a case (retries included) left each state, and compares how often each state appears rather than which states appear. When both runs have at least `minSamples` executions with state, it warns when the share of executions has moved by half or more in total (total variation distance of at least 0.5): for example, a state left by every execution in the baseline and by 40% of them now, with a different state in the rest. Executions that leave no state are not counted, so state disappearing entirely is not reported. For this check `minSamples` counts executions with state (retries included), not completed trials, so a case with retries can reach it with fewer trials, and one with stateless executions can miss it with more. Below `minSamples`, or with no `baselineChecks` configured, it warns only when the two runs share no state at all, as a single trial does when its state changes. Small samples can still cross the threshold by chance. Use an explicit state assertion for outcomes that must hold on every execution. Volatile fields listed in `state.ignore` don't count. The baseline stores the `state.ignore` list it was saved with (order and repeats don't matter); when the list has changed, Circuit skips the state check and reports `stateIgnoreChanged` instead, so save a new baseline after editing it. A baseline saved before version 3 of the baseline format has no state to compare. A version 3 baseline only knows which states appeared, so it warns when the set of distinct states differs, as 0.7.0 did; save a new baseline to get the frequency check.
 - An **evaluator** change makes pass-rate and critical-violation checks inconclusive, since the judge itself changed. Latency and cost checks still run.
 
 ::: warning Observations, not proof
 Different fixtures, settings and sample sizes can move results. Use enough trials for the differences you care about.
 :::
 
+### Comparing the state an agent leaves
+
+Circuit compares [recorded state](/guide/fixtures#checking-the-record-not-just-the-trace) and reports a warning as `stateChanged` in JSON. With a version 4 baseline, each execution with recorded state counts once, including retries. Executions without state don't count. If `state.ignore` removes all recorded entries, the execution still counts toward a shared empty state. If either run has no recorded state for a case, Circuit cannot compare it, so neither the first appearance nor the disappearance of state triggers a warning.
+
+- When **both runs** have at least `minSamples` executions with state, Circuit warns at a total variation distance of 0.5 or more. For example, a state left by every execution in the baseline and exactly half of them now reaches the threshold.
+- If either run falls short, or `baselineChecks` is absent, Circuit warns only when the runs share no state. Retries can bring a case to `minSamples` with fewer completed trials. Stateless executions can leave it below the threshold.
+- Versions 1 and 2 have no state to compare. Version 3 warns when the distinct sets differ, provided both are nonempty. Save a new baseline to use the frequency check.
+
+Small samples can cross the threshold by chance. Use an explicit state assertion for outcomes that must hold on every execution.
+
+A version 4 baseline stores `state.ignore`. Order and duplicate paths don't matter. If the list changes, Circuit sets `stateIgnoreChanged` for cases present in both runs and skips their state comparison. This can hide a simultaneous regression. Compare with the old list first, then save a new baseline with the new list.
+
 ### Reading baseline rows in JSON reports
 
-Circuit 0.8.0 writes version 4 baselines. In each `comparison` entry, the current row (`after`) uses `stateCounts`, an object mapping fingerprints to execution counts. The saved row (`before`) follows the version of the baseline you loaded. Version 3 has a `states` array, and versions 1 and 2 have neither field. A missing or newly added case can have only one row.
+Circuit 0.8.0 writes version 4 baselines. In each `comparison` entry, the current row (`after`) uses `stateCounts`, an object mapping fingerprints to execution counts. Only a version 4 saved row (`before`) has `stateCounts`. Version 3 has a `states` array, and versions 1 and 2 have neither field. A missing or newly added case can have only one row.
 
-If your CI script reads `after.states`, switch to `after.stateCounts`. Use `Object.keys(after.stateCounts)` if you only need the distinct fingerprints. Check `stateIgnoreChanged` before interpreting `stateChanged`. Circuit 0.7.0 and earlier cannot read version 4 baselines.
+If your CI script reads `after.states`, switch to `after.stateCounts`. Use `Object.keys(after?.stateCounts ?? {})` if you only need the distinct fingerprints. Check `stateIgnoreChanged` before interpreting `stateChanged`. Circuit 0.7.0 and earlier cannot read version 4 baselines.
 
 ## Where to keep baselines
 

@@ -19,7 +19,7 @@ npx circuit replay .circuit/4f0c….json --check checks/policy.mjs
 
 `inspect` prints the redacted record. For a single file, `replay` validates all records before running any checks. A malformed record or duplicate execution ID stops the file. Blank JSONL lines are skipped.
 
-By default, each check that returns a valid, serializable result prints one JSON line to stdout. If a check throws or returns an invalid result, Circuit writes the error to stderr and continues with the next record. A passing check that returns nothing produces this line:
+For a single file without `--reporter json`, Circuit prints one JSON line to stdout for each valid, serializable result. If a check throws or returns an invalid result, Circuit writes the error to stderr and continues with the next record. A passing check that returns nothing produces this line:
 
 ```json
 {"id":"4f0c…","mode":"replay","verdict":"pass"}
@@ -39,6 +39,7 @@ npx circuit replay .circuit --check checks/policy.mjs --reporter json
 - Symbolic links and files that aren't `.json` or `.jsonl` are skipped.
 - A malformed file or line becomes an `error` result for that row. Every other valid record is still checked.
 - An empty directory is an error.
+- Without `--reporter json`, Circuit prints each row as one JSON line on stdout, including errors from malformed records and failed checks.
 
 With `--reporter json`, the command prints one envelope instead of one line per record:
 
