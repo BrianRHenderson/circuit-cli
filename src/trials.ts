@@ -371,6 +371,7 @@ export async function runTrials(
     while (next <= trials && !blocked && !options.signal?.aborted) await execute(next++);
   }
   await Promise.all(Array.from({ length: Math.min(trials, concurrency) }, worker));
+  // Unscheduled trials have no environment, so they skip setup, cleanup and finalization.
   if (blocked && !options.signal?.aborted) {
     while (next <= trials) {
       const attempt: Attempt = { trialId: randomUUID(), verdict: 'error', critical: false,

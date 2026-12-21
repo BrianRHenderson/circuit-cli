@@ -21,7 +21,7 @@ import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
-import { MAX_TIMER_MS } from './internal.js';
+import { liveCapabilityMessage, MAX_TIMER_MS } from './internal.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
 import type { AnyJudge } from './judge-shape.js';
@@ -203,8 +203,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 cli ?? {},
               );
               if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live)) {
-                const name = typeof agent === 'function' ? 'function' : agent.name;
-                throw new ConfigurationError(`Adapter "${name}" requires capabilities.live: true for live mode.`);
+                throw new ConfigurationError(liveCapabilityMessage(agent));
               }
               const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
               try {
@@ -306,11 +305,16 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           circuit: redactRecord(summary, config.redaction),
         });
         if (report.verdict === 'pass') return;
-        const details = report.trials
-          .filter((t) => t.verdict !== 'pass')
-          .filter((t, i, all) => !t.configurationError || all.findIndex((other) => other.configurationError && other.error === t.error) === i)
-          .map((t) => (t.configurationError ? '' : 'Trial ' + t.trial + ' ') + [t.error, ...t.cleanupErrors].filter(Boolean).join(' | '))
-          .join('\n');
+        // CLI reporters read grouped diagnostics from the report. Standalone Vitest needs them in the error.
+        const details = [
+          ...(cli ? [] : configurationErrors.keys()),
+          ...report.trials
+            .filter(t => t.verdict !== 'pass')
+            .map(t => {
+              const errors = [t.configurationError ? undefined : t.error, ...t.cleanupErrors].filter(Boolean);
+              return errors.length ? 'Trial ' + t.trial + ' ' + errors.join(' | ') : '';
+            }),
+        ].filter(Boolean).join('\n');
         const message = String(
           redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
         );

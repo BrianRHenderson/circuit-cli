@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Live tests now check adapter capabilities before dispatch and group blocked trials under one configuration diagnostic. Mock mode and unrelated tests continue to run.
+
 ## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21
 
 Baseline checks now account for how often each state occurs. Editing `state.ignore` is reported separately when comparing against a version 4 baseline.

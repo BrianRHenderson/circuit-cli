@@ -15,6 +15,7 @@ beforeAll(() => {
     const good = defineAdapter({ name: 'online', capabilities: { tools: 'unavailable', models: 'unavailable', live: true },
       execute: () => { writeFileSync('good-called', 'yes'); return 'ok'; } });
     test('blocked', { mode: 'live', trials: 5 }, async ({ run }) => { await run(bad, { input: null }); });
+    test('plain', { mode: 'live' }, async ({ run }) => { await run(() => 'ok', { input: null }); });
     test('unrelated', { mode: 'live' }, async ({ run }) => { await run(good, { input: null }); });
     test('mock', { mode: 'mock' }, async ({ run }) => { await run(bad, { input: null }); });
   `);
@@ -37,6 +38,10 @@ test('groups live configuration errors and accounts for blocked trials', { timeo
   // The mock test calls the same adapter; its marker confirms mock execution remains available.
   expect(existsSync(join(sandbox.dir, 'bad-called'))).toBe(true);
   expect(existsSync(join(sandbox.dir, 'bad-live-called'))).toBe(false);
+  expect(terminal.stdout).toContain('Wrap the function in defineAdapter');
+  const junit = run('--reporter', 'junit');
+  expect(junit.status).toBe(2);
+  expect(junit.stdout).toMatch(/<error type="error">[^<]*Adapter &quot;offline&quot; requires capabilities\.live: true/);
   const json = run('--reporter', 'json');
   expect(json.status).toBe(2);
   const report = JSON.parse(json.stdout);
@@ -48,5 +53,3 @@ test('groups live configuration errors and accounts for blocked trials', { timeo
   expect(report.cases.find((c: { name: string }) => c.name === 'unrelated').verdict).toBe('pass');
   expect(report.cases.find((c: { name: string }) => c.name === 'mock').verdict).toBe('pass');
 });
-
-

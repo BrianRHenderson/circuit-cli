@@ -3,6 +3,12 @@ import { z } from 'zod';
 import type { Coverage, ModelResponse } from './records.js';
 import type { Verdict } from './matchers.js';
 
+export function liveCapabilityMessage(agent: { name: string } | ((...args: never[]) => unknown)) {
+  return typeof agent === 'function'
+    ? 'Live mode requires an explicit live adapter. Wrap the function in defineAdapter with capabilities.live: true.'
+    : 'Adapter "' + agent.name + '" requires capabilities.live: true for live mode.';
+}
+
 /** Largest delay setTimeout accepts. */
 export const MAX_TIMER_MS = 2147483647;
 

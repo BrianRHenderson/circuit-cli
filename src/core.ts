@@ -34,7 +34,7 @@ import {
   type StateEntry,
   type Usage,
 } from './records.js';
-import { MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
+import { liveCapabilityMessage, MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
 import { readState, type StateReader } from './state.js';
 export type { StateReader } from './state.js';
 export * from './records.js';
@@ -522,7 +522,7 @@ export async function runAgent<I, O>(
       throw Error('Timeout must be a positive number of milliseconds no greater than ' + MAX_TIMER_MS + '.');
     if (options.budget) ledgers.push(new BudgetLedger(options.budget));
     const declared = capabilitySchema.parse(snapshot(adapter.capabilities));
-    if (mode === 'live' && !declared.live) throw Error('Live mode requires an explicit live adapter.');
+    if (mode === 'live' && !declared.live) throw Error(liveCapabilityMessage(agent));
     if (typeof adapter.execute !== 'function') throw Error('Adapter requires execute().');
     external = options.signal;
     external?.addEventListener('abort', cancel, { once: true });
