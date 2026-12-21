@@ -452,6 +452,18 @@ describe('createEvaluator', () => {
     expect(local.evaluator.provider).toBe('ollama');
   });
 
+  it('removes only trailing slashes when appending provider endpoints', async () => {
+    const gateway = 'https://gateway.test/team//models';
+    for (const provider of ['openai', 'anthropic', 'ollama'] as const) {
+      const endpoint = provider === 'anthropic' ? '/v1/messages' : '/chat/completions';
+      for (const suffix of ['', '/', '///']) {
+        const { fetch, requests } = fakeFetch(provider === 'anthropic' ? claudeReply() : openAIReply);
+        await evaluate(record, 'Answers', createEvaluator({ provider, model: 'm', baseURL: gateway + suffix, fetch }));
+        expect(requests[0]!.url).toBe(gateway + endpoint);
+      }
+    }
+  });
+
   it('asks for a key unless a baseURL points at a server that needs none', () => {
     vi.stubEnv('OPENAI_API_KEY', '');
     expect(() => createEvaluator({ provider: 'openai', model: 'gpt' })).toThrow(

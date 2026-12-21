@@ -4,6 +4,12 @@ import { errorMessage } from '../records.js';
 import { isTransportFailure } from '../core.js';
 import { InfrastructureError } from '../trials.js';
 
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end--;
+  return value.slice(0, end);
+}
+
 export interface JSONRequest {
   url: string;
   headers: Record<string, string>;

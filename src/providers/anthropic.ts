@@ -1,7 +1,7 @@
 // Judges on Anthropic's Messages API (Claude).
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
-import { postJSON } from './http.js';
+import { postJSON, trimTrailingSlashes } from './http.js';
 import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -80,7 +80,7 @@ export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxMode
     .positive()
     .parse(options.maxTokens ?? 16000);
   const effort = z.enum(efforts).optional().parse(options.effort);
-  const url = (options.baseURL ?? 'https://api.anthropic.com').replace(/\/+$/, '') + '/v1/messages';
+  const url = trimTrailingSlashes(options.baseURL ?? 'https://api.anthropic.com') + '/v1/messages';
   return async (prompt) => {
     const reply = await postJSON({
       url,
