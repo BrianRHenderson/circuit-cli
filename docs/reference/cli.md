@@ -105,7 +105,7 @@ Circuit checks stable case IDs, input fingerprints and fixture hashes separately
 
 ### `circuit review --judge <name>`
 
-Use `--blind` for an independent decision before revealing the proposal. Use `--ambiguous` to select unresolved ambiguous cases. The flags can be combined.
+Use `--blind` for an independent decision before revealing the proposal. Use `--ambiguous` to select unresolved ambiguous cases. The flags can be combined. The first blind decision is kept in `firstReviewDecision` when a case is later resolved.
 
 By default, Circuit shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. Answers can be piped on stdin. `circuit review --help` lists the keys. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
 
