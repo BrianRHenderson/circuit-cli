@@ -11,7 +11,7 @@ import { fingerprint, serializeError } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
 import { type StateIgnore } from './state-compare.js';
-import { countStates, stateDrift } from './baseline-state.js';
+import { compareStates, countStates, normalizeStateIgnore } from './baseline-state.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
@@ -182,11 +182,22 @@ const rowV2 = row.extend({
 });
 /** Version 3 adds `states`: fingerprints of the state each execution left, without ignored paths. */
 const rowV3 = rowV2.extend({ states: z.array(z.string()) });
+/** A state fingerprint: a sha256 hex digest from `fingerprint()`. Rejects `__proto__` and other non-fingerprint keys. */
+const stateKey = z.string().regex(/^[0-9a-f]{64}$/);
+/** Checks the raw keys first: zod's `record` silently drops an own `__proto__` key instead of rejecting it. */
+const stateCountsSchema = z
+  .custom<Record<string, unknown>>(
+    (value) =>
+      typeof value === 'object' && value !== null && !Array.isArray(value) &&
+      Object.keys(value).every((key) => stateKey.safeParse(key).success),
+    'stateCounts keys must be state fingerprints',
+  )
+  .pipe(z.record(stateKey, z.int().positive()));
 /**
- * Version 4 counts how many executions left each state, so a state seen in only some trials
- * doesn't flap `stateChanged`, and stores `state.ignore` so editing it is reported, not flagged.
+ * Version 4 counts how many executions left each state, so `stateChanged` can compare how often
+ * each state appears, and stores `state.ignore` (sorted, deduplicated) so editing it is reported, not flagged.
  */
-const rowV4 = rowV2.extend({ stateCounts: z.record(z.string(), z.int().positive()) });
+const rowV4 = rowV2.extend({ stateCounts: stateCountsSchema });
 const baselineV4 = z.strictObject({
   version: z.literal(4),
   stateIgnore: z.array(z.string()),
@@ -217,8 +228,10 @@ export interface Comparison {
   agentChanged: boolean;
   evaluatorChanged: boolean;
   /**
-   * The state most of the case's executions left differs. False when either side has no state,
-   * no single state left by more than half the executions, or `stateIgnoreChanged` is true.
+   * How often each state appears changed: total variation distance >= 0.5 when both sides have at
+   * least `minSamples` executions with state; otherwise only when they share no state. A version 3
+   * baseline uses the set of distinct states. False when either side has no state or
+   * `stateIgnoreChanged` is true.
    */
   stateChanged: boolean;
   /** The baseline was saved with a different `state.ignore`, so state wasn't compared. */
@@ -306,7 +319,7 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
     });
   if (new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error('Duplicate case ID. Supply distinct caseId values.');
-  return baselineV4.parse({ version: 4, stateIgnore: [...(ignoreState ?? [])], cases: rows });
+  return baselineV4.parse({ version: 4, stateIgnore: normalizeStateIgnore(ignoreState), cases: rows });
 }
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid baseline name.');
@@ -398,9 +411,9 @@ export async function compareBaseline(
       !!before?.agents && !!after?.agents && !isDeepStrictEqual(before.agents, after.agents);
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
-    const { stateChanged, stateIgnoreChanged } = stateDrift(before, after, {
-      before: prior.version === 4 ? prior.stateIgnore : undefined,
-      after: current.stateIgnore,
+    const { stateChanged, stateIgnoreChanged } = compareStates(before, after, {
+      minSamples: checks?.minSamples,
+      ignore: { before: prior.version === 4 ? prior.stateIgnore : undefined, after: current.stateIgnore },
     });
     const decisions =
       checks &&

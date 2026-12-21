@@ -283,6 +283,46 @@ test('enforces per-case thresholds and preserves exit precedence and format agre
   }
 });
 
+test('baselines round-trip as version 4, load as v2 and v1, and reject bad state keys', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'v4-baseline-'));
+  const A = 'a'.repeat(64);
+  try {
+    const trial = await runTrials(async (env) => void env.records.push(await runAgent(() => 'ok', { input: 'go' })), { trials: 2 });
+    const run: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 0,
+      cases: [{ id: 'a', name: 'a', location: 'x', verdict: 'pass', message: '', report: { ...trial, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
+    };
+    const path = await saveBaseline(dir, 'v4', run);
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    expect(saved).toMatchObject({ version: 4, stateIgnore: [] });
+    for (const c of saved.cases) expect(typeof c.stateCounts).toBe('object');
+    for (const c of await compareBaseline(dir, 'v4', run)) expect(c).toMatchObject({ stateChanged: false, stateIgnoreChanged: false });
+    const v2 = { version: 2, cases: saved.cases.map(({ stateCounts, ...rest }: Record<string, unknown>) => rest) };
+    const v1 = { version: 1, cases: saved.cases.map(({ stateCounts, completed, coverage, agents, ...rest }: Record<string, unknown>) => rest) };
+    for (const [name, data] of [['v2', v2], ['v1', v1]] as const) {
+      await writeFile(join(dir, 'baselines', name + '.json'), JSON.stringify(data));
+      for (const c of await compareBaseline(dir, name, run)) expect(c).toMatchObject({ stateChanged: false, stateIgnoreChanged: false });
+    }
+    const caseJson = (counts: string) => JSON.stringify({ ...saved.cases[0], stateCounts: 0 }).replace('"stateCounts":0', '"stateCounts":' + counts);
+    const file = (counts: string, stateIgnore = '"stateIgnore":[],') => '{"version":4,' + stateIgnore + '"cases":[' + caseJson(counts) + ']}';
+    const bad: Record<string, string> = {
+      proto: file('{"__proto__":1}'),
+      short: file('{"abc":1}'),
+      zero: file('{"' + A + '":0}'),
+      fraction: file('{"' + A + '":1.5}'),
+      noIgnore: file('{}', ''),
+    };
+    for (const [name, text] of Object.entries(bad)) {
+      await writeFile(join(dir, 'baselines', name + '.json'), text);
+      await expect(compareBaseline(dir, name, run).then(() => name), name).rejects.toThrow();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('marks unknown, missing and incomplete evidence incomparable, including v1 baselines', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'coverage-'));
   try {

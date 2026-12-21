@@ -6,8 +6,8 @@ Baseline state checks no longer flap on agents whose state varies between trials
 
 ### Changed
 
-- `stateChanged` compares the state most of a case's executions left (more than half), not the set of distinct states. A state seen in only some trials no longer warns from one run to the next with nothing changed. With no majority state on either side, there is no warning.
-- Baselines are saved as version 4: each case has `stateCounts` (how many executions left each state fingerprint) in place of `states`, and the baseline stores the `state.ignore` list it was saved with. Versions 1 to 3 still load. A version 3 baseline has a typical state only when every execution left the same one. Circuit 0.7.0 and older can't load version 4 baselines.
+- `stateChanged` compares how often each state appears across a case's executions, not the set of distinct states. With at least `minSamples` executions on both sides it warns when the total variation distance between the two is 0.5 or more; below that, or with no `baselineChecks`, it warns only when no state is shared. A state seen in only some trials no longer warns from one run to the next with nothing changed.
+- Baselines are saved as version 4: each case has `stateCounts` (how many executions, retries included, left each state fingerprint) in place of `states`, and the baseline stores the sorted `state.ignore` list it was saved with. Versions 1 to 3 still load; a version 3 baseline keeps the 0.7.0 rule (the set of distinct states). Circuit 0.7.0 and older can't load version 4 baselines.
 
 ### Added
 
@@ -16,6 +16,7 @@ Baseline state checks no longer flap on agents whose state varies between trials
 ### Fixed
 
 - KNOWN_ISSUES.md: both `stateChanged` entries (flapping across trials, editing `state.ignore`) are fixed and removed.
+- `KNOWN_ISSUES.md` has a new entry on the limits of the frequency check.
 
 ## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
 
