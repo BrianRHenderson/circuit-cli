@@ -5,7 +5,7 @@ import type { JudgeCase, JudgeCaseLine } from './judge-cases.js';
 
 export interface ReviewIO {
   /** Asks one question and returns the answer. */
-  ask(question: string): Promise<string>;
+  ask(question: string, optional?: boolean): Promise<string>;
   print(text: string): void;
 }
 
@@ -18,7 +18,13 @@ export interface ReviewSummary {
   remaining: number;
 }
 
-const actions = { a: 'accept', f: 'flip', s: 'skip', d: 'delete', q: 'quit' } as const;
+const actions = {
+  a: 'accept',
+  f: 'flip',
+  s: 'skip',
+  d: 'delete',
+  q: 'quit',
+} as const;
 type Action = (typeof actions)[keyof typeof actions];
 
 function show(value: unknown) {
@@ -60,10 +66,26 @@ async function choose(io: ReviewIO, canFlip: boolean): Promise<Action> {
  * and marks it reviewed; delete removes it; skip leaves it unreviewed; quit stops and keeps the
  * answers given so far. Returns the new lines; untouched ones keep their original text.
  */
-export async function reviewCases(lines: readonly JudgeCaseLine[], io: ReviewIO, options: { blind?: boolean; ambiguous?: boolean; rubric?: Record<string, unknown>; resolveRecord?: (item: JudgeCase) => Promise<{ input?: unknown; output?: unknown }> } = {}) {
-  const eligible = (line: JudgeCaseLine) => !line.case.reviewed && (!options.ambiguous || line.case.reviewDecision === 'ambiguous');
+export async function reviewCases(
+  lines: readonly JudgeCaseLine[],
+  io: ReviewIO,
+  options: {
+    blind?: boolean;
+    ambiguous?: boolean;
+    rubric?: Record<string, unknown>;
+    resolveRecord?: (item: JudgeCase) => Promise<{ input?: unknown; output?: unknown }>;
+  } = {},
+) {
+  const eligible = (line: JudgeCaseLine) =>
+    !line.case.reviewed && (!options.ambiguous || line.case.reviewDecision === 'ambiguous');
   const pending = lines.filter(eligible);
-  const summary: ReviewSummary = { accepted: 0, flipped: 0, deleted: 0, skipped: 0, remaining: 0 };
+  const summary: ReviewSummary = {
+    accepted: 0,
+    flipped: 0,
+    deleted: 0,
+    skipped: 0,
+    remaining: 0,
+  };
   const result: JudgeCaseLine[] = [];
   let quit = false;
   let index = 0;
@@ -73,25 +95,59 @@ export async function reviewCases(lines: readonly JudgeCaseLine[], io: ReviewIO,
       continue;
     }
     index++;
-    const display = options.blind && line.case.record && options.resolveRecord ? { ...line.case, record: undefined, ...await options.resolveRecord(line.case) } : line.case;
+    const display =
+      options.blind && line.case.record && options.resolveRecord
+        ? {
+            ...line.case,
+            record: undefined,
+            ...(await options.resolveRecord(line.case)),
+          }
+        : line.case;
     io.print('\n' + describeCase(display, `${index} of ${pending.length}`, options.blind, options.rubric));
     if (options.blind) {
       let decision: 'pass' | 'fail' | 'ambiguous' | 'quit';
       for (;;) {
         const answer = (await io.ask('[p]ass, [f]ail, [a]mbiguous, [q]uit? ')).trim().toLowerCase();
-        if (answer === 'p' || answer === 'pass') { decision = 'pass'; break; }
-        if (answer === 'f' || answer === 'fail') { decision = 'fail'; break; }
-        if (answer === 'a' || answer === 'ambiguous') { decision = 'ambiguous'; break; }
-        if (answer === 'q' || answer === 'quit') { decision = 'quit'; break; }
+        if (answer === 'p' || answer === 'pass') {
+          decision = 'pass';
+          break;
+        }
+        if (answer === 'f' || answer === 'fail') {
+          decision = 'fail';
+          break;
+        }
+        if (answer === 'a' || answer === 'ambiguous') {
+          decision = 'ambiguous';
+          break;
+        }
+        if (answer === 'q' || answer === 'quit') {
+          decision = 'quit';
+          break;
+        }
         io.print('Type p, f, a or q.');
       }
-      if (decision === 'quit') { quit = true; result.push(line); continue; }
+      if (decision === 'quit') {
+        quit = true;
+        result.push(line);
+        continue;
+      }
       const proposal = line.case.proposal ?? line.case.expected;
       io.print(`Proposed verdict: ${proposal}`);
       if (line.case.note) io.print(`Change: ${line.case.note}`);
-      const note = (await io.ask('Reviewer note (optional): ')).trim();
-      result.push({ case: { ...line.case, proposal, reviewDecision: decision, ...(note ? { reviewNote: note } : { reviewNote: undefined }), expected: decision === 'ambiguous' ? line.case.expected : decision, reviewed: decision !== 'ambiguous' } });
-      if (decision !== 'ambiguous') summary.accepted++;
+      const note = (await io.ask('Reviewer note (optional): ', true)).trim();
+      result.push({
+        case: {
+          ...line.case,
+          proposal,
+          reviewDecision: decision,
+          ...(note ? { reviewNote: note } : { reviewNote: undefined }),
+          expected: decision === 'ambiguous' ? line.case.expected : decision,
+          reviewed: decision !== 'ambiguous',
+        },
+      });
+      if (decision === 'ambiguous') summary.skipped++;
+      else if (decision === proposal) summary.accepted++;
+      else summary.flipped++;
       continue;
     }
     const action = await choose(io, line.case.expected !== 'inconclusive');
@@ -103,10 +159,20 @@ export async function reviewCases(lines: readonly JudgeCaseLine[], io: ReviewIO,
       summary.skipped++;
       result.push(line);
     } else {
-      const expected =
-        action === 'flip' ? (line.case.expected === 'pass' ? 'fail' : 'pass') : line.case.expected;
+      const expected = action === 'flip' ? (line.case.expected === 'pass' ? 'fail' : 'pass') : line.case.expected;
       summary[action === 'flip' ? 'flipped' : 'accepted']++;
-      result.push({ case: { ...line.case, expected, reviewed: true, ...(line.case.reviewDecision === 'ambiguous' ? { reviewDecision: expected === 'inconclusive' ? undefined : expected } : {}) } });
+      result.push({
+        case: {
+          ...line.case,
+          expected,
+          reviewed: true,
+          ...(line.case.reviewDecision === 'ambiguous'
+            ? {
+                reviewDecision: expected === 'inconclusive' ? undefined : expected,
+              }
+            : {}),
+        },
+      });
     }
   }
   summary.remaining = result.filter((line) => !line.case.reviewed).length;

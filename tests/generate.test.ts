@@ -435,6 +435,63 @@ export default defineJudge({
     );
   });
 
+  it('reviews blind through piped input, persists ambiguity, and resolves it later', async () => {
+    const project = await createProject();
+    const file = join(project, 'judges', 'returns-desk', 'cases.jsonl');
+    await writeFile(file, JSON.stringify({ id: 'fail-hint', criterion: 'window', input: 'Question', output: 'Answer', expected: 'fail', note: 'generator clue' }) + '\n');
+    const first = await cli(project, ['review', '--judge', 'returns-desk', '--blind'], 'a\n');
+    expect(first.status).toBe(0);
+    const beforeDecision = first.stdout.split('[p]ass')[0]!;
+    expect(beforeDecision).toContain('States the 30-day return window');
+    expect(beforeDecision).not.toMatch(/fail-hint|generator clue|Proposed verdict/);
+    expect(readJudgeCases(file)[0]).toMatchObject({ proposal: 'fail', reviewDecision: 'ambiguous', reviewed: false });
+    expect(readJudgeCases(file)[0]!.reviewNote).toBeUndefined();
+    const second = await cli(project, ['review', '--judge', 'returns-desk', '--blind', '--ambiguous'], 'p\nindependent note\n');
+    expect(second.status).toBe(0);
+    expect(readJudgeCases(file)[0]).toMatchObject({ proposal: 'fail', reviewDecision: 'pass', expected: 'pass', reviewNote: 'independent note', reviewed: true });
+    expect(second.stdout).toContain('0 accepted, 1 flipped');
+    const empty = await cli(project, ['review', '--judge', 'returns-desk', '--ambiguous']);
+    expect(empty.stdout).toContain('No ambiguous cases');
+  });
+
+  it('waits for an interactive decision before revealing the proposal', async () => {
+    const project = await createProject();
+    const file = join(project, 'judges', 'returns-desk', 'cases.jsonl');
+    await writeFile(file, JSON.stringify({ id: 'fail-hint', criterion: 'window', input: 'Question', output: 'Answer', expected: 'fail', note: 'generator clue' }) + '\n');
+    const child = spawn(process.execPath, sourceCliArgs('review', '--judge', 'returns-desk', '--blind'), { cwd: project });
+    const closed = once(child, 'close');
+    onTestFinished(async () => { if (child.exitCode === null && child.signalCode === null) child.kill(); await closed; });
+    let stdout = '';
+    await new Promise<void>((resolve, reject) => {
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+        if (stdout.includes('[p]ass')) resolve();
+      });
+      child.once('error', reject);
+      child.once('exit', () => reject(Error('Review exited before prompting')));
+    });
+    expect(stdout).not.toMatch(/fail-hint|generator clue|Proposed verdict/);
+    child.stdin.write('p\n');
+    await new Promise<void>((resolve) => {
+      if (stdout.includes('Reviewer note')) return resolve();
+      child.stdout.on('data', () => { if (stdout.includes('Reviewer note')) resolve(); });
+    });
+    expect(stdout).toContain('Proposed verdict: fail');
+    child.stdin.end('my note\n');
+    expect((await closed)[0]).toBe(0);
+    expect(readJudgeCases(file)[0]).toMatchObject({ proposal: 'fail', reviewDecision: 'pass', reviewNote: 'my note' });
+  });
+
+  it('requires a judge to resolve named rubric entries for blind review of an arbitrary file', async () => {
+    const project = await createProject();
+    const file = join(project, 'custom.jsonl');
+    await writeFile(file, JSON.stringify({ id: 'x', criterion: 'window', input: 'q', output: 'a', expected: 'pass' }) + '\n');
+    const missing = await cli(project, ['review', '--cases', file, '--blind'], 'p\n\n');
+    expect(missing.stderr).toContain('Specify --judge <name>');
+    const resolved = await cli(project, ['review', '--cases', file, '--judge', 'returns-desk', '--blind'], 'p\n\n');
+    expect(resolved.stdout).toContain('States the 30-day return window');
+  });
+
   it('shows generate and review help', async () => {
     const project = await createProject();
     const help = await cli(project, ['generate', '--help']);

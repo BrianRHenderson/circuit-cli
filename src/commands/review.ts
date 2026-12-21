@@ -21,10 +21,10 @@ export interface ReviewCommand {
 function terminalIO(): ReviewIO & { close(): void } {
   const lines = createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
   return {
-    async ask(question) {
+    async ask(question, optional) {
       process.stdout.write(question);
       const next = await lines.next();
-      return next.done ? 'q' : String(next.value);
+      return next.done ? (optional ? '' : 'q') : String(next.value);
     },
     print: (text) => console.log(text),
     close: () => void lines.return?.(),
@@ -39,12 +39,43 @@ export async function reviewCommand(command: ReviewCommand) {
   const terminal = command.io ? undefined : terminalIO();
   const io = command.io ?? terminal!;
   try {
-    if (!lines.some((line) => !line.case.reviewed && (!command.ambiguous || line.case.reviewDecision === 'ambiguous'))) {
-      io.print(lines.length ? `Every case in ${path} is reviewed.` : `No cases in ${path}.`);
+    if (
+      !lines.some((line) => !line.case.reviewed && (!command.ambiguous || line.case.reviewDecision === 'ambiguous'))
+    ) {
+      io.print(
+        !lines.length
+          ? `No cases in ${path}.`
+          : command.ambiguous
+            ? `No ambiguous cases in ${path}.`
+            : `Every case in ${path} is reviewed.`,
+      );
       return;
     }
-    const rubric = command.blind && command.judge ? (await findJudge(command.judge, { root, pattern: command.project?.judges })).judge.rubric : undefined;
-    const { lines: updated, summary } = await reviewCases(lines, io, { ...command, rubric, resolveRecord: (item) => caseRecord(item, path) });
+    if (
+      command.blind &&
+      !command.judge &&
+      lines.some((line) =>
+        !line.case.reviewed &&
+        (!command.ambiguous || line.case.reviewDecision === 'ambiguous') &&
+        typeof line.case.criterion === 'string'
+      )
+    ) {
+      throw Error('Specify --judge <name> to resolve named rubric entries for blind review.');
+    }
+    const rubric =
+      command.blind && command.judge
+        ? (
+            await findJudge(command.judge, {
+              root,
+              pattern: command.project?.judges,
+            })
+          ).judge.rubric
+        : undefined;
+    const { lines: updated, summary } = await reviewCases(lines, io, {
+      ...command,
+      rubric,
+      resolveRecord: (item) => caseRecord(item, path),
+    });
     await writeJudgeCaseLines(path, updated);
     io.print(
       `\nSaved ${path}: ${summary.accepted} accepted, ${summary.flipped} flipped, ${summary.deleted} deleted, ` +
