@@ -13,7 +13,6 @@ import {
   InconclusiveError,
   findingsFor,
   defineMatcher,
-  snapshot,
   saveExecution,
   loadExecution,
   replay,

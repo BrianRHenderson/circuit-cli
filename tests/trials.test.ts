@@ -12,7 +12,6 @@ import {
   runAgent,
   loadDataset,
   dataset,
-  ExecutionError,
 } from '../src/index.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

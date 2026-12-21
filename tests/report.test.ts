@@ -14,7 +14,7 @@ import {
   saveBaseline,
   type RunReport,
 } from '../src/report.js';
-import { runTrials, runAgent, defineAdapter, createEnvironment, defineConfig } from '../src/index.js';
+import { runTrials, runAgent, defineAdapter, defineConfig } from '../src/index.js';
 test('preserves exit precedence including infrastructure and no tests', () => {
   expect(exitCode([])).toBe(2);
   expect(exitCode(['skip', 'pass'])).toBe(0);
