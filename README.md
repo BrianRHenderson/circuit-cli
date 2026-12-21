@@ -14,7 +14,7 @@ npm install --save-dev circuit-cli
 
 The package is `circuit-cli` and the command is `circuit`.
 
-**Upgrading to 0.8.0?** Circuit writes version 4 baselines, which older releases cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
+**Upgrading from before 0.8.0 to 0.8.1?** Circuit writes version 4 baselines, which releases before 0.8.0 cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
 
 ## First test
 
@@ -61,6 +61,17 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
   expect(result).not.toHaveCalledTool('issueRefund');
 });
 ```
+
+## Compare saved reports offline
+
+```sh
+npx circuit compare left.json right.json
+npx circuit compare left.json right.json --reporter json
+```
+
+Compare two version 1 JSON test reports without loading project configuration or contacting a provider. Circuit uses stable case IDs and checks inputs separately from model identity. It flags uncertain matches, unmatched cases and known changes to fixtures, configuration, trial counts, judges and rubrics.
+
+The comparison shows pass counts, denominators, errors, median execution times and pass-rate changes in percentage points. Agent summaries group by adapter, with a separate group for unknown or multiple adapters. Available trial artifact paths appear even when scores tie.
 
 ## What's included
 
@@ -114,7 +125,3 @@ When you add fields to execution evidence in `src/records.ts`, mark any new arbi
 ## License
 
 [MIT](https://github.com/BrianRHenderson/circuit-cli/blob/main/LICENSE)
-
-### Comparing saved reports
-
-Run `circuit compare left.json right.json` to compare two version 1 JSON test reports without loading project configuration or contacting a provider. Use `--reporter json` for machine-readable output. Cases are identified by their stable IDs; fallback IDs and missing or redacted inputs are marked uncertain. The comparison reports fixture, configuration, trial-count, judge and rubric changes when metadata is available, along with trial artifact paths. Agent summaries group executions by adapter; cases with multiple or unknown adapters are grouped separately. Pass-rate changes are in percentage points, and execution medians include retries.
