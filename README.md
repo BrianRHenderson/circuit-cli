@@ -14,7 +14,7 @@ npm install --save-dev circuit-cli
 
 The package is `circuit-cli` and the command is `circuit`.
 
-**Upgrading to 0.8.0?** Circuit writes version 4 baselines, which older releases cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
+**Upgrading from before 0.8.0 to 0.8.1?** Circuit writes version 4 baselines, which releases before 0.8.0 cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
 
 ## First test
 
@@ -38,6 +38,8 @@ Circuit uses Vitest's discovery and TypeScript support, so your existing Vitest 
 ## Control what the agent touches
 
 Wrap an agent in an adapter and route its tool and model calls through the context. In mock mode, tools and models answer only from your mocks and scripts.
+
+Live mode requires `capabilities.live: true` on the adapter. Circuit checks this before dispatch. If the declaration is missing, Circuit groups blocked trials under one configuration error for that adapter and test. Other tests continue, and mock mode needs no live opt-in.
 
 ```ts
 import { defineAdapter, test, expect } from 'circuit-cli';
