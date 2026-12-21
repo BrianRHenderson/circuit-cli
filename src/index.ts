@@ -20,7 +20,7 @@ import { conversations, type Run } from './conversation.js';
 import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
-import { classify, runTrials, type TrialEnvironment, type TrialReport } from './trials.js';
+import { classify, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
 import { MAX_TIMER_MS } from './internal.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
@@ -115,6 +115,38 @@ function collectCliOverrides(
   return cliOverrides;
 }
 
+/** One test owns the deferred records across its trials and retries. */
+function testArtifacts(config: Config) {
+  const unsaved = new WeakSet<Execution>();
+
+  async function capture(env: TrialEnvironment, record: Execution) {
+    env.records.push(record);
+    // In on-failure mode, records are written in finalize once the verdict is known.
+    if (config.artifacts === 'on-failure') unsaved.add(record);
+    else if (config.artifacts === 'always')
+      env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
+  }
+
+  async function finalize(result: Attempt) {
+    if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
+      // Circuit's own records are never written for a passing attempt; this only
+      // removes files that test code added to `artifacts` itself.
+      await Promise.all(result.artifacts.map((file) => unlink(file)));
+      result.artifacts.length = 0;
+    } else if (config.artifacts === 'on-failure') {
+      const pending = result.records.filter((record) => unsaved.has(record));
+      result.artifacts.push(
+        ...(await Promise.all(
+          pending.map((record) => storeExecution(record, config.directory, config.redaction)),
+        )),
+      );
+    }
+    result.records = result.records.map((record) => safeEvidence(record, config.redaction));
+  }
+
+  return { capture, finalize };
+}
+
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
   function prepare(
@@ -148,7 +180,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           throw Error('Rerun identity changed after preflight.');
       }
       const session = runBudgetEndpoint ? await startBudgetSession(runBudgetEndpoint) : undefined;
-      const unsaved = new WeakSet<Execution>();
+      const { capture, finalize } = testArtifacts(config);
       try {
         const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
         const report = await runTrials(
@@ -163,13 +195,6 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 enforcement: config.runBudget.enforcement ?? 'hard',
               };
             const softErrors: unknown[] = [];
-            async function capture(record: Execution) {
-              env.records.push(record);
-              // In on-failure mode, records are written in finalize once the verdict is known.
-              if (config.artifacts === 'on-failure') unsaved.add(record);
-              else if (config.artifacts === 'always')
-                env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
-            }
             const run: Run = async (agent, opts) => {
               const limits = resolveConfig(
                 config,
@@ -199,10 +224,10 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                   },
                   env,
                 );
-                await capture(result);
+                await capture(env, result);
                 return result;
               } catch (error) {
-                if (error instanceof ExecutionError) await capture(error.execution);
+                if (error instanceof ExecutionError) await capture(env, error.execution);
                 throw error;
               }
             };
@@ -242,22 +267,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             timeout: Math.min(MAX_TIMER_MS, config.timeout + 500),
             signal: ctx.signal,
             setup,
-            async finalize(result) {
-              if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
-                // Circuit's own records are never written for a passing attempt; this only
-                // removes files that test code added to `artifacts` itself.
-                await Promise.all(result.artifacts.map((file) => unlink(file)));
-                result.artifacts.length = 0;
-              } else if (config.artifacts === 'on-failure') {
-                const pending = result.records.filter((record) => unsaved.has(record));
-                result.artifacts.push(
-                  ...(await Promise.all(
-                    pending.map((record) => storeExecution(record, config.directory, config.redaction)),
-                  )),
-                );
-              }
-              result.records = result.records.map((record) => safeEvidence(record, config.redaction));
-            },
+            finalize,
           },
         );
         const summary: TestReport = {
