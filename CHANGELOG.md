@@ -17,11 +17,13 @@ Token usage is tracked per reply, execution and case; state now shows in reports
 
 ### Changed
 
+- `parse` in `defineModelCall` now always receives `{ usage }` as a second argument. A parser with its own optional second parameter, such as `(text, strict = false) => ...`, gets that object instead of its default, so wrap it: `parse: (text) => myParse(text)`.
+- `circuit diff` now compares state, so two records with state that passed a diff under 0.6.0 fail when any state value differs, volatile fields such as timestamps included. List those fields in `state.ignore`.
 - A judge with an appeal folds the appeals judge (its provider and model, its name and instructions when it's a judge) and the sample rates into its hash. Changing only the appeals judge now shows as `evaluator_changed` in baseline comparisons, even in a run that appealed nothing. A custom appeals evaluator that isn't a judge or provider evaluator only counts when it sets `identity`. Judges without an appeal keep their hash; baselines of judges with one report `evaluator_changed` once.
 - Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Version 2 records with state, written by 0.6.0, still load.
 - Baselines are saved as version 3, with a `states` list per case. Versions 1 and 2 still load; they have no state to compare. Circuit 0.6.0 and older can't load version 3 baselines, so a branch that saves one with 0.7.0 can't be compared by 0.6.0.
 - `circuit init` no longer warns about package-level `vitest.config` files when the root Vitest config lists `projects`.
-- KNOWN_ISSUES.md: all four entries are fixed and removed.
+- KNOWN_ISSUES.md: the four earlier entries are fixed and removed; it now lists this release's accepted limits.
 
 ## [0.6.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.6.0) - 2026-12-20
 

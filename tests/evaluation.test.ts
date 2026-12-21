@@ -91,6 +91,12 @@ test('judge usage keeps only token counts, and drops a cached count above its to
     modelEvaluator({ provider: 'custom', model: 'm' }, async () => reply({ cost: 1, raw: { id: 'r' } }) as never),
   );
   expect(finding.usage).toEqual({ tokens: 12, inputTokens: 10, outputTokens: 2, cachedTokens: 3 });
+  const over = await evaluate(
+    record,
+    'ok',
+    modelEvaluator({ provider: 'custom', model: 'm' }, async () => reply({ cachedTokens: 12, reasoningTokens: 5 }) as never),
+  );
+  expect(over.usage).toEqual({ tokens: 12, inputTokens: 10, outputTokens: 2 });
 });
 test('sends a redacted packet to the provider and keeps evaluator usage separate', async () => {
   const record = await runAgent(() => ({ message: '30 days', password: 'secret-value' }), {

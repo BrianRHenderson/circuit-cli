@@ -167,7 +167,7 @@ A missing fixture fingerprint, or a baseline saved by an older version (v1), is 
 ### Changes between runs
 
 - An **agent or configuration** change produces a warning, and the comparison continues.
-- A change in the **state** the agent left (from `run`'s [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace)) produces a warning too, `stateChanged` in the JSON report. Volatile fields listed in `state.ignore` don't count. Editing `state.ignore` changes every state fingerprint without a `configChanged` hint, so save a new baseline after changing it. A baseline saved before version 3 of the baseline format has no state to compare.
+- A change in the **state** the agent left (from `run`'s [`state` option](/guide/fixtures#checking-the-record-not-just-the-trace)) produces a warning too, `stateChanged` in the JSON report. Volatile fields listed in `state.ignore` don't count. Editing `state.ignore` changes every state fingerprint without a `configChanged` hint, so save a new baseline after changing it. A baseline saved before version 3 of the baseline format has no state to compare. The check compares the set of distinct states across a case's trials, so a case whose agent leaves a different state in only some trials (for example, a write that sometimes doesn't happen) can warn from one run to the next with nothing changed. Treat a lone `stateChanged` on such a case as a sign to look at the trials, not as proof of a regression.
 - An **evaluator** change makes pass-rate and critical-violation checks inconclusive, since the judge itself changed. Latency and cost checks still run.
 
 ::: warning Observations, not proof
