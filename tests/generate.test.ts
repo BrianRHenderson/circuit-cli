@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { sourceCliArgs } from './support/source-cli.js';
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { batchWarnings, countGeneratorCalls, generateCases, plannedCriteria } from '../src/case-generation.js';
 import { reviewCases, type ReviewIO } from '../src/case-review.js';
 import { loadSeeds } from '../src/generation-seeds.js';
@@ -286,30 +288,27 @@ describe('reviewCases', () => {
 });
 
 describe('CLI', { timeout: 60000 }, () => {
-  function cli(cwd: string, args: string[], stdin = '') {
-    return new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
-      const child = spawn(
-        process.execPath,
-        [
-          '--no-warnings',
-          '--experimental-loader',
-          pathToFileURL(join(root, 'tests/replay-loader.mjs')).href,
-          join(root, 'src/cli.ts'),
-          ...args,
-        ],
-        { cwd, env: { ...process.env, GATEWAY_KEY: undefined, OPENAI_API_KEY: 'provider-dummy' } },
-      );
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk) => (stdout += chunk));
-      child.stderr.on('data', (chunk) => (stderr += chunk));
-      child.on('close', (status) => done({ status, stdout, stderr }));
-      child.stdin.end(stdin);
+  async function cli(cwd: string, args: string[], stdin = '') {
+    const child = spawn(process.execPath, sourceCliArgs(...args), {
+      cwd, env: { ...process.env, GATEWAY_KEY: undefined, OPENAI_API_KEY: 'provider-dummy' },
     });
+    const closed = once(child, 'close');
+    // A timed-out child can keep the project directory locked on Windows.
+    onTestFinished(async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await closed;
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    child.stdin.end(stdin);
+    const [status] = await closed;
+    return { status, stdout, stderr };
   }
 
-  it('generate stops without a generator, then writes cases that review can accept', async () => {
-    const project = join(dir, 'cli');
+  async function createProject() {
+    const project = await mkdtemp(join(dir, 'cli-'));
     await mkdir(join(project, 'judges', 'returns-desk'), { recursive: true });
     await writeFile(join(project, 'package.json'), '{"type":"module"}');
     await writeFile(
@@ -326,16 +325,10 @@ export default defineJudge({
       JSON.stringify({ id: 'seed', criterion: 'window', input: 'Return window?', output: 'You have 30 days.', expected: 'pass', reviewed: true }) + '\n',
     );
 
-    await writeFile(
-      join(project, 'two-seeds.jsonl'),
-      ['a', 'b']
-        .map((id) => JSON.stringify({ id, criterion: 'window', input: id, output: 'Out ' + id, expected: 'pass', reviewed: true }))
-        .join('\n'),
-    );
-    const missing = await cli(project, ['generate', '--judge', 'returns-desk']);
-    expect(missing.status).toBe(2);
-    expect(missing.stderr).toContain('No generator model configured. Circuit has no default.');
+    return project;
+  }
 
+  async function configureGenerator(project: string) {
     const requests: { url?: string; authorization?: string; body: { model: string; response_format: { json_schema: { name: string } } } }[] = [];
     let rejectRequest = false;
     const server = createServer((request, response) => {
@@ -357,54 +350,72 @@ export default defineJudge({
       });
     });
     await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
-    try {
-      const { port } = server.address() as AddressInfo;
-      await writeFile(
-        join(project, 'circuit.config.ts'),
-        `export default { generator: { provider: 'chatgpt', model: 'gen-model', baseURL: 'http://127.0.0.1:${port}/v1', apiKeyEnv: 'GATEWAY_KEY', timeout: 60000 } };`,
-      );
-      const noKey = await cli(project, ['generate', '--judge', 'returns-desk']);
-      expect(noKey.stderr).toContain("generator.apiKeyEnv names GATEWAY_KEY, but it isn't set.");
-      expect(requests).toHaveLength(0);
-      await writeFile(join(project, '.env'), 'GATEWAY_KEY=gateway-secret\n');
-      const dryRun = await cli(project, ['generate', '--judge', 'returns-desk', '--max-calls', '0']);
-      expect(dryRun.status).toBe(0);
-      expect(dryRun.stdout).toContain('1 model call (1 seed × 1 criterion), 3 variants each.');
-      expect(dryRun.stdout).toContain('--max-calls 0: nothing was generated.');
-      const tooMany = await cli(project, ['generate', '--judge', 'returns-desk', '--criterion', 'window', '--from', 'two-seeds.jsonl', '--max-calls', '1']);
-      expect(tooMany.status).toBe(2);
-      expect(tooMany.stderr).toContain('more than --max-calls 1');
-      expect(requests).toHaveLength(0);
+    onTestFinished(() => new Promise<void>((done) => server.close(() => done())));
+    const { port } = server.address() as AddressInfo;
+    await writeFile(
+      join(project, 'circuit.config.ts'),
+      `export default { generator: { provider: 'chatgpt', model: 'gen-model', baseURL: 'http://127.0.0.1:${port}/v1', apiKeyEnv: 'GATEWAY_KEY', timeout: 60000 } };`,
+    );
+    return { requests, rejectRequests() { rejectRequest = true; } };
+  }
 
-      const generated = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--env-file', '.env']);
-      expect(generated.stderr).toBe('');
-      expect(generated.status).toBe(0);
-      expect(generated.stdout).toContain('1 model call (1 seed × 1 criterion), 2 variants each.');
-      expect(generated.stdout).toContain('Added 2 unreviewed cases');
-      expect(requests[0]!.url).toBe('/v1/chat/completions');
-      expect(requests[0]!.body.model).toBe('gen-model');
-      expect(requests[0]!.authorization).toBe('Bearer gateway-secret');
-      expect(requests[0]!.body.response_format.json_schema.name).toBe('judge_cases');
+  it('checks generator settings and call limits without making requests', async () => {
+    const project = await createProject();
+    await writeFile(
+      join(project, 'two-seeds.jsonl'),
+      ['a', 'b']
+        .map((id) => JSON.stringify({ id, criterion: 'window', input: id, output: 'Out ' + id, expected: 'pass', reviewed: true }))
+        .join('\n'),
+    );
+    const missing = await cli(project, ['generate', '--judge', 'returns-desk']);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain('No generator model configured. Circuit has no default.');
 
-      const again = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--env-file', '.env']);
-      expect(again.stdout).toContain('Added 0 unreviewed cases');
-      expect(again.stdout).toContain('2 duplicates skipped');
+    const { requests } = await configureGenerator(project);
+    const noKey = await cli(project, ['generate', '--judge', 'returns-desk']);
+    expect(noKey.stderr).toContain("generator.apiKeyEnv names GATEWAY_KEY, but it isn't set.");
+    expect(requests).toHaveLength(0);
+    await writeFile(join(project, '.env'), 'GATEWAY_KEY=gateway-secret\n');
+    const dryRun = await cli(project, ['generate', '--judge', 'returns-desk', '--max-calls', '0']);
+    expect(dryRun.status).toBe(0);
+    expect(dryRun.stdout).toContain('1 model call (1 seed × 1 criterion), 3 variants each.');
+    expect(dryRun.stdout).toContain('--max-calls 0: nothing was generated.');
+    const tooMany = await cli(project, ['generate', '--judge', 'returns-desk', '--criterion', 'window', '--from', 'two-seeds.jsonl', '--max-calls', '1']);
+    expect(tooMany.status).toBe(2);
+    expect(tooMany.stderr).toContain('more than --max-calls 1');
+    expect(requests).toHaveLength(0);
+  });
 
-      // --out alone still seeds from the judge's own case file.
-      const elsewhere = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--out', 'generated.jsonl', '--env-file', '.env']);
-      expect(elsewhere.stderr).toBe('');
-      expect(elsewhere.stdout).toContain('1 model call (1 seed × 1 criterion)');
-      expect(readJudgeCases(join(project, 'generated.jsonl'))).toHaveLength(2);
-      rejectRequest = true;
-      const rejected = await cli(project, ['generate', '--judge', 'returns-desk', '--env-file', '.env']);
-      expect(rejected.status).toBe(2);
-      expect(rejected.stderr).toContain('HTTP 401');
-      expect(rejected.stdout + rejected.stderr).not.toMatch(/gateway-secret|provider-dummy/);
-      const noSeeds = await cli(project, ['generate', '--judge', 'returns-desk', '--from', 'missing.jsonl']);
-      expect(noSeeds.stderr).toContain("No seeds: " + join(project, 'missing.jsonl') + " doesn't exist.");
-    } finally {
-      server.close();
-    }
+  it('generates cases, handles provider errors and reviews the saved cases', async () => {
+    const project = await createProject();
+    const { requests, rejectRequests } = await configureGenerator(project);
+    await writeFile(join(project, '.env'), 'GATEWAY_KEY=gateway-secret\n');
+    const generated = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--env-file', '.env']);
+    expect(generated.stderr).toBe('');
+    expect(generated.status).toBe(0);
+    expect(generated.stdout).toContain('1 model call (1 seed × 1 criterion), 2 variants each.');
+    expect(generated.stdout).toContain('Added 2 unreviewed cases');
+    expect(requests[0]!.url).toBe('/v1/chat/completions');
+    expect(requests[0]!.body.model).toBe('gen-model');
+    expect(requests[0]!.authorization).toBe('Bearer gateway-secret');
+    expect(requests[0]!.body.response_format.json_schema.name).toBe('judge_cases');
+
+    const again = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--env-file', '.env']);
+    expect(again.stdout).toContain('Added 0 unreviewed cases');
+    expect(again.stdout).toContain('2 duplicates skipped');
+
+    // --out alone still seeds from the judge's own case file.
+    const elsewhere = await cli(project, ['generate', '--judge', 'returns-desk', '--variants', '2', '--out', 'generated.jsonl', '--env-file', '.env']);
+    expect(elsewhere.stderr).toBe('');
+    expect(elsewhere.stdout).toContain('1 model call (1 seed × 1 criterion)');
+    expect(readJudgeCases(join(project, 'generated.jsonl'))).toHaveLength(2);
+    rejectRequests();
+    const rejected = await cli(project, ['generate', '--judge', 'returns-desk', '--env-file', '.env']);
+    expect(rejected.status).toBe(2);
+    expect(rejected.stderr).toContain('HTTP 401');
+    expect(rejected.stdout + rejected.stderr).not.toMatch(/gateway-secret|provider-dummy/);
+    const noSeeds = await cli(project, ['generate', '--judge', 'returns-desk', '--from', 'missing.jsonl']);
+    expect(noSeeds.stderr).toContain("No seeds: " + join(project, 'missing.jsonl') + " doesn't exist.");
 
     const caseFile = join(project, 'judges', 'returns-desk', 'cases.jsonl');
     const before = readJudgeCases(caseFile);
@@ -422,7 +433,10 @@ export default defineJudge({
     expect((await readFile(caseFile, 'utf8')).split('\n')[0]).toBe(
       JSON.stringify({ id: 'seed', criterion: 'window', input: 'Return window?', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
     );
+  });
 
+  it('shows generate and review help', async () => {
+    const project = await createProject();
     const help = await cli(project, ['generate', '--help']);
     expect(help.stdout).toContain('--generator <provider>:<model>');
     const reviewHelp = await cli(project, ['help', 'review']);

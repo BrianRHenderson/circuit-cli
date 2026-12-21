@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { collectReport } from '../src/report.js';
-import { selectRerun, stableCaseId } from '../src/rerun.js';
+import { rerunSelectionMetadata, selectRerun, stableCaseId } from '../src/rerun.js';
 import type { RunnerCase } from '../src/runner/types.js';
 
 // Reporting and rerun selection work from runner-neutral cases, with no Vitest objects.
@@ -52,5 +52,6 @@ test('selects rerun cases by stable ID', () => {
     false,
   );
   expect(diagnostics).toEqual([]);
+  expect(rerunSelectionMetadata(selected)).toEqual({ [registered.id]: { id, fixtureHash: 'abc' } });
   expect(selected.map((s) => s.test)).toEqual([registered]);
 });

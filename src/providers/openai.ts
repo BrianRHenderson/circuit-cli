@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
 import { partOf } from '../internal.js';
-import { postJSON } from './http.js';
+import { postJSON, trimTrailingSlashes } from './http.js';
 import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
 
 export interface OpenAIEvaluatorOptions {
@@ -55,7 +55,7 @@ function readCompletion(body: z.infer<typeof completionSchema>): TransportReply 
 /** A client for OpenAI's Chat Completions API, or a compatible server, that asks for JSON in a given shape. */
 export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | 'maxModelCallCost'>): StructuredModel {
   if (!options.model || (!options.apiKey && !options.baseURL)) throw Error('Configure a model and API key explicitly.');
-  const url = (options.baseURL ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
+  const url = trimTrailingSlashes(options.baseURL ?? 'https://api.openai.com/v1') + '/chat/completions';
   return async (prompt) => {
     const reply = await postJSON({
       url,

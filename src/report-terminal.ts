@@ -213,6 +213,7 @@ function baselineLines(run: RunReport): string[] {
     lines.push('  ' + c.id + ': ' + c.state);
     if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
     if (c.stateChanged) lines.push('    WARNING the state the agent left changed');
+    if (c.stateIgnoreChanged) lines.push('    NOTE state.ignore changed; state compared using the baseline list. Save a new baseline.');
     for (const rule of c.rules ?? [])
       lines.push(
         '    ' + rule.status.toUpperCase() + ' ' + rule.rule + ': baseline ' + (rule.baseline ?? '?') +

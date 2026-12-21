@@ -7,10 +7,12 @@ import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
 import { circuitInclude, type BaselineChecks } from './config.js';
-import { fingerprint, serializeError } from './records.js';
+import type { Attempt } from './trials.js';
+import { fingerprint, type Execution } from './records.js';
 import { type Redaction } from './evidence.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
-import { stateFingerprint, type StateIgnore } from './state-compare.js';
+import { type StateIgnore } from './state-compare.js';
+import { compareStates, countStates, normalizeStateIgnore, stateIgnoreDiffers } from './baseline-state.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
@@ -181,17 +183,36 @@ const rowV2 = row.extend({
 });
 /** Version 3 adds `states`: fingerprints of the state each execution left, without ignored paths. */
 const rowV3 = rowV2.extend({ states: z.array(z.string()) });
-const baselineV3 = z.strictObject({
-  version: z.literal(3),
-  cases: z.array(rowV3),
+/** A state fingerprint: a sha256 hex digest from `fingerprint()`. Rejects `__proto__` and other non-fingerprint keys. */
+const stateKey = z.string().regex(/^[0-9a-f]{64}$/);
+/** Checks the raw keys first: zod's `record` silently drops an own `__proto__` key instead of rejecting it. */
+const stateCountsSchema = z
+  .custom<Record<string, unknown>>(
+    (value) =>
+      typeof value === 'object' && value !== null && !Array.isArray(value) &&
+      Object.keys(value).every((key) => stateKey.safeParse(key).success),
+    'stateCounts keys must be state fingerprints',
+  )
+  .pipe(z.record(stateKey, z.int().positive()));
+/**
+ * Version 4 counts how many executions left each state, so `stateChanged` can compare how often
+ * each state appears, and stores `state.ignore` (sorted, deduplicated) so editing it is reported, not flagged.
+ */
+const rowV4 = rowV2.extend({ stateCounts: stateCountsSchema });
+const baselineV4 = z.strictObject({
+  version: z.literal(4),
+  stateIgnore: z.array(z.string()),
+  cases: z.array(rowV4),
 });
 const baseline = z.discriminatedUnion('version', [
   z.strictObject({ version: z.literal(1), cases: z.array(row) }),
   z.strictObject({ version: z.literal(2), cases: z.array(rowV2) }),
-  baselineV3,
+  z.strictObject({ version: z.literal(3), cases: z.array(rowV3) }),
+  baselineV4,
 ]);
 type BaselineRow = z.infer<typeof row> &
-  Partial<Pick<z.infer<typeof rowV3>, 'completed' | 'coverage' | 'agents' | 'states'>>;
+  Partial<Pick<z.infer<typeof rowV3>, 'completed' | 'coverage' | 'agents' | 'states'>> &
+  Partial<Pick<z.infer<typeof rowV4>, 'stateCounts'>>;
 export interface RuleDecision {
   rule: string;
   baseline: number | null;
@@ -207,19 +228,63 @@ export interface Comparison {
   configChanged: boolean;
   agentChanged: boolean;
   evaluatorChanged: boolean;
-  /** The state the agent left differs. False when either side has no state fingerprints to compare. */
+  /**
+   * How often each state appears changed: total variation distance >= 0.5 when both sides have at
+   * least `minSamples` executions with state; otherwise only when they share no state. A version 3
+   * baseline uses the set of distinct states. False when either side has no state. When
+   * `stateIgnoreChanged` is true, the current run is counted with the baseline's `state.ignore`.
+   */
   stateChanged: boolean;
+  /** The case is in both runs and the baseline was saved with a different `state.ignore`. */
+  stateIgnoreChanged: boolean;
   before?: BaselineRow;
   after?: BaselineRow;
   rules?: RuleDecision[];
 }
+
+function evaluatorFingerprints(attempts: Attempt[]) {
+  const hashes = new Set<string>();
+  for (const attempt of attempts) {
+    for (const finding of attempt.findings) {
+      const evaluation = finding.evaluation;
+      if (!evaluation) continue;
+      // Appeals are sampled, so keep the first evaluator's identity. The judge hash
+      // already covers both its instructions and the appeals judge.
+      const { appeal, judge } = evaluation;
+      const evaluator = appeal && 'original' in appeal ? appeal.original.evaluator : evaluation.evaluator;
+      hashes.add(fingerprint([evaluator, finding.expected, ...(judge ? [judge.hash] : [])]));
+    }
+  }
+  return [...hashes].sort();
+}
+
+function agentFingerprints(records: Execution[]) {
+  const hashes = new Set<string>();
+  for (const { provenance } of records) {
+    hashes.add(fingerprint({
+      adapter: provenance.adapter,
+      agentHash: provenance.agentHash,
+      promptHash: provenance.promptHash,
+      requestedModel: provenance.requestedModel,
+      modelVersion: provenance.modelVersion,
+      sampling: provenance.sampling,
+      tools: provenance.tools,
+      toolDefinitions: provenance.toolDefinitions,
+      seed: provenance.seed,
+    }));
+  }
+  return [...hashes].sort();
+}
+
+const caseAttempts = (c: RunReport['cases'][number]) => c.report?.trials.flatMap((t) => t.attempts) ?? [];
+
 export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
     .map((c) => {
       const r = c.report,
         m = r?.metrics;
-      const attempts = r?.trials.flatMap((t) => t.attempts) ?? [];
+      const attempts = caseAttempts(c);
       const records = attempts.flatMap((a) => a.records);
       const outcomesComplete =
         !!r &&
@@ -232,48 +297,9 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
         name: c.name,
         fixture: r?.fixtureHash ?? null,
         config: r?.configHash ?? null,
-        evaluators: [
-          ...new Set(
-            attempts.flatMap((a) =>
-              a.findings.flatMap((f) =>
-                f.evaluation
-                  ? [
-                      // A judge's hash covers its instructions too, so editing them shows as a new evaluator.
-                      // Appeals are sampled, so an appealed finding counts under its first judge. The judge
-                      // hash covers the appeals judge, so changing that still shows as a new evaluator.
-                      fingerprint([
-                        f.evaluation.appeal && 'original' in f.evaluation.appeal
-                          ? f.evaluation.appeal.original.evaluator
-                          : f.evaluation.evaluator,
-                        f.expected,
-                        ...(f.evaluation.judge ? [f.evaluation.judge.hash] : []),
-                      ]),
-                    ]
-                  : [],
-              ),
-            ),
-          ),
-        ].sort(),
-        agents: [
-          ...new Set(
-            records.map((record) =>
-              fingerprint({
-                adapter: record.provenance.adapter,
-                agentHash: record.provenance.agentHash,
-                promptHash: record.provenance.promptHash,
-                requestedModel: record.provenance.requestedModel,
-                modelVersion: record.provenance.modelVersion,
-                sampling: record.provenance.sampling,
-                tools: record.provenance.tools,
-                toolDefinitions: record.provenance.toolDefinitions,
-                seed: record.provenance.seed,
-              }),
-            ),
-          ),
-        ].sort(),
-        states: [
-          ...new Set(records.flatMap((record) => stateFingerprint(record, ignoreState) ?? [])),
-        ].sort(),
+        evaluators: evaluatorFingerprints(attempts),
+        agents: agentFingerprints(records),
+        stateCounts: countStates(records, ignoreState),
         sample: r?.planned ?? 1,
         completed: r?.trials.length ?? 0,
         passRate: r?.passRate ?? (c.verdict === 'pass' ? 1 : 0),
@@ -294,7 +320,7 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
     });
   if (new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error('Duplicate case ID. Supply distinct caseId values.');
-  return baselineV3.parse({ version: 3, cases: rows });
+  return baselineV4.parse({ version: 4, stateIgnore: normalizeStateIgnore(ignoreState), cases: rows });
 }
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid baseline name.');
@@ -370,6 +396,12 @@ export async function compareBaseline(
   const beforeById = new Map<string, BaselineRow>(prior.cases.map((row) => [row.id, row]));
   if (beforeById.size !== prior.cases.length) throw Error('Duplicate case ID in baseline.');
   const afterById = new Map<string, BaselineRow>(current.cases.map((row) => [row.id, row]));
+  // After a state.ignore edit, count the current run's state again with the baseline's list, so
+  // both sides ignore the same paths and a real change in the same run still warns.
+  const priorIgnore = prior.version === 4 ? prior.stateIgnore : undefined;
+  const stateById = stateIgnoreDiffers(priorIgnore, current.stateIgnore)
+    ? new Map(run.cases.map((c) => [c.id, { stateCounts: countStates(caseAttempts(c).flatMap((a) => a.records), priorIgnore) }]))
+    : afterById;
   const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
   return [...ids].map((id) => {
     const before = beforeById.get(id),
@@ -386,10 +418,11 @@ export async function compareBaseline(
       !!before?.agents && !!after?.agents && !isDeepStrictEqual(before.agents, after.agents);
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
-    // A baseline older than version 3 never recorded state, so it can't show a change.
-    const stateChanged = !!before?.states?.length &&
-      !!after?.states?.length &&
-      !isDeepStrictEqual(before.states, after.states);
+    // Unlike the other rules, `minSamples` here counts executions with state (retries included), not completed trials.
+    const { stateChanged, stateIgnoreChanged } = compareStates(before, after && stateById.get(id), {
+      minSamples: checks?.minSamples,
+      ignore: { before: priorIgnore, after: current.stateIgnore },
+    });
     const decisions =
       checks &&
       rules.flatMap((spec): RuleDecision[] => {
@@ -445,6 +478,7 @@ export async function compareBaseline(
       agentChanged,
       evaluatorChanged,
       stateChanged,
+      stateIgnoreChanged,
       before,
       after,
       ...(decisions ? { rules: decisions } : {}),

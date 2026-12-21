@@ -2,10 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { sourceCliArgs } from './support/source-cli.js';
 import { spawnSync } from 'node:child_process';
 import { runAgent } from '../src/core.js';
-import { loadExecutions } from '../src/evidence.js';
+import { loadExecutions, safeEvidence } from '../src/evidence.js';
 
 const root = resolve(import.meta.dirname, '..');
 async function fixture() {
@@ -21,20 +21,41 @@ async function fixture() {
 function cli(dir: string, check: string, ...flags: string[]) {
   return spawnSync(
     process.execPath,
-    [
-      '--no-warnings',
-      '--experimental-loader',
-      pathToFileURL(join(root, 'tests/replay-loader.mjs')).href,
-      join(root, 'src/cli.ts'),
-      'replay',
-      dir,
-      '--check',
-      check,
-      ...flags,
-    ],
+    sourceCliArgs('replay', dir, '--check', check, ...flags),
     { cwd: root, encoding: 'utf8' },
   );
 }
+describe('single-file replay and inspect', { timeout: 30000 }, () => {
+  test('replay validates the whole file before calling the check', async () => {
+    const { dir, json } = await fixture();
+    const file = join(dir, 'duplicate.jsonl');
+    const check = join(dir, 'check.mjs');
+    await writeFile(file, json + '\n' + json);
+    await writeFile(check, "export default () => console.error('check called');");
+    const result = cli(file, check);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('record 2: Duplicate execution ID');
+    expect(result.stderr).not.toContain('check called');
+    expect(result.stdout).toBe('');
+  });
+
+  test('inspect prints each redacted JSONL record in order with indentation', async () => {
+    const { dir } = await fixture();
+    const file = join(dir, 'records.jsonl');
+    const config = join(dir, 'redaction.config.ts');
+    const records = await Promise.all(['first', 'second'].map(input => runAgent(() => 'private-value', { input })));
+    await writeFile(file, records.map(record => JSON.stringify(record)).join('\n'));
+    await writeFile(config, "export default { redaction: { secrets: ['private-value'] } }");
+    const result = spawnSync(process.execPath, sourceCliArgs('inspect', file, '--circuit-config', config), {
+      cwd: root, encoding: 'utf8',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain('private-value');
+    const expected = records.map(record => JSON.stringify(safeEvidence(record, { secrets: ['private-value'] }), null, 2));
+    expect(result.stdout).toBe(expected.join('\n') + '\n');
+  });
+});
+
 describe('directory replay', { timeout: 30000 }, () => {
   test('keeps valid neighbors and source locations around invalid lines', async () => {
     const { dir, record } = await fixture();
@@ -136,11 +157,16 @@ describe('directory replay', { timeout: 30000 }, () => {
     const { dir, json } = await fixture();
     await writeFile(join(dir, 'z.json'), json);
     const check = join(dir, 'check.mjs');
-    const from = JSON.stringify(join(dir, 'nested', 'b.jsonl'));
-    const to = JSON.stringify(join(dir, 'nested', 'moved.txt'));
     await writeFile(
       check,
-      `import { rename } from 'node:fs/promises'; let n = 0; export default async () => { if (++n === 1) await rename(${from}, ${to}); return true; }`,
+      `import { rename } from 'node:fs/promises';
+      let calls = 0;
+      export default async function check() {
+        if (++calls === 1) {
+          await rename(new URL('./nested/b.jsonl', import.meta.url), new URL('./nested/moved.txt', import.meta.url));
+        }
+        return true;
+      }`,
     );
     const result = cli(dir, check, '--reporter', 'json');
     expect(result.status, result.stderr).toBe(2);
@@ -151,6 +177,34 @@ describe('directory replay', { timeout: 30000 }, () => {
       ['z.json', 1, 'pass'],
     ]);
   });
+  test('file and directory checks share verdicts, counts and continuation after bad results', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circuit-verdicts-'));
+    const file = join(dir, 'cases.jsonl');
+    const check = join(dir, 'check.mjs');
+    const verdicts = ['fail', 'pass', 'pass', 'inconclusive', 'error', 'error', 'pass'];
+    const records = [];
+    for (const input of verdicts) records.push(JSON.stringify(await runAgent(() => 'ok', { input })));
+    await writeFile(file, records.join('\n\n'));
+    await writeFile(check, [
+      "const values = [false, null, undefined, { verdict: 'inconclusive' }, { verdict: 'bad' }, 1n, true];",
+      'export default () => values.shift();',
+    ].join('\n'));
+
+    for (const path of [file, dir]) {
+      const result = cli(path, check, '--reporter', 'json');
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toBe('');
+      const report = JSON.parse(result.stdout);
+      expect(report.counts).toEqual({ pass: 3, fail: 1, inconclusive: 1, error: 2 });
+      expect(report.exitCode).toBe(2);
+      expect(report.results).toMatchObject(verdicts.map((verdict, index) => ({
+        verdict, line: 2 * index + 1, source: path === file ? file : 'cases.jsonl',
+      })));
+      expect(report.results[4].error).toBe('Invalid replay verdict.');
+      expect(report.results[5].error).toMatch(/BigInt/i);
+    }
+  });
+
   test('preserves ordinary single-file output and supports explicit JSON reporting', async () => {
     const { dir } = await fixture();
     const check = join(dir, 'check.mjs');

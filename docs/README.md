@@ -10,7 +10,9 @@ pnpm build     # static site in .vitepress/dist
 pnpm preview   # serve the built site
 ```
 
-The `Docs` workflow builds the site on every pull request that touches it, and deploys it to GitHub Pages (https://brianrhenderson.github.io/circuit-cli/) on each push to `main`. Set `DOCS_BASE` when you build for a sub-path yourself, for example `DOCS_BASE=/circuit-cli/ pnpm build`.
+The navigation shows the version from the root `package.json`. The `Docs` workflow builds the site for pull requests and pushes to `main` that change `docs/**`, the root `package.json` or `.github/workflows/docs.yml`. You can also run it manually. Only builds on `main` deploy to [GitHub Pages](https://brianrhenderson.github.io/circuit-cli/).
+
+Set `DOCS_BASE` when you build for a sub-path yourself, for example `DOCS_BASE=/circuit-cli/ pnpm build`.
 
 ## Layout
 

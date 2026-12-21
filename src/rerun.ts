@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { WorkerSettings } from "./worker-settings.js";
 import { stableId } from "./identity.js";
 import { ENGINE_ID_SOURCE, type RunnerCase } from "./runner/types.js";
 
@@ -57,6 +58,22 @@ export function parseRerun(
 export function stableCaseId(test: RunnerCase) {
   return test.registration ? stableId(test, test.registration.caseId) : null;
 }
+type SelectedCase = {
+  row: SelectionRow;
+  test: RunnerCase;
+  fixtureHash: string | null;
+};
+
+/** Only registered cases can recheck identity and fixture data inside the worker. */
+export function rerunSelectionMetadata(selected: SelectedCase[]): NonNullable<WorkerSettings["selection"]> {
+  return Object.fromEntries(
+    selected.flatMap(({ test, fixtureHash }) => {
+      const id = stableCaseId(test);
+      return id ? [[test.id, { id, fixtureHash }] as const] : [];
+    }),
+  );
+}
+
 export function selectRerun(
   rows: SelectionRow[],
   all: RunnerCase[],
@@ -65,11 +82,7 @@ export function selectRerun(
 ) {
   const diagnostics: string[] = [],
     warnings: string[] = [];
-  const selected: {
-    row: SelectionRow;
-    test: RunnerCase;
-    fixtureHash: string | null;
-  }[] = [];
+  const selected: SelectedCase[] = [];
   const stableIds = new Map<RunnerCase, string | null>();
   const stableIdOf = (t: RunnerCase) => {
     if (!stableIds.has(t)) stableIds.set(t, stableCaseId(t));

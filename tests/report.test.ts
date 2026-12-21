@@ -14,7 +14,7 @@ import {
   saveBaseline,
   type RunReport,
 } from '../src/report.js';
-import { runTrials, runAgent, defineAdapter, createEnvironment, defineConfig } from '../src/index.js';
+import { runTrials, runAgent, defineAdapter, defineConfig } from '../src/index.js';
 test('preserves exit precedence including infrastructure and no tests', () => {
   expect(exitCode([])).toBe(2);
   expect(exitCode(['skip', 'pass'])).toBe(0);
@@ -160,7 +160,7 @@ test('includes baseline decisions and their counts in JUnit reports', () => {
     version: 1, errors: [], exitCode: 1,
     cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
     comparison: [{
-      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false, stateChanged: false,
+      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false, stateChanged: false, stateIgnoreChanged: false,
       rules: [
         { ...decision, status: 'fail' },
         { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
@@ -283,6 +283,48 @@ test('enforces per-case thresholds and preserves exit precedence and format agre
   }
 });
 
+test('baselines round-trip as version 4, load as v2 and v1, and reject bad state keys', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'v4-baseline-'));
+  const A = 'a'.repeat(64);
+  try {
+    const trial = await runTrials(async (env) => void env.records.push(await runAgent(() => 'ok', { input: 'go' })), { trials: 2 });
+    const run: RunReport = {
+      version: 1,
+      errors: [],
+      exitCode: 0,
+      cases: [{ id: 'a', name: 'a', location: 'x', verdict: 'pass', message: '', report: { ...trial, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
+    };
+    const path = await saveBaseline(dir, 'v4', run);
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    expect(saved).toMatchObject({ version: 4, stateIgnore: [] });
+    for (const c of saved.cases) expect(typeof c.stateCounts).toBe('object');
+    for (const c of await compareBaseline(dir, 'v4', run)) expect(c).toMatchObject({ stateChanged: false, stateIgnoreChanged: false });
+    const v2 = { version: 2, cases: saved.cases.map(({ stateCounts, ...rest }: Record<string, unknown>) => rest) };
+    const v1 = { version: 1, cases: saved.cases.map(({ stateCounts, completed, coverage, agents, ...rest }: Record<string, unknown>) => rest) };
+    for (const [name, data] of [['v2', v2], ['v1', v1]] as const) {
+      await writeFile(join(dir, 'baselines', name + '.json'), JSON.stringify(data));
+      for (const c of await compareBaseline(dir, name, run)) expect(c).toMatchObject({ stateChanged: false, stateIgnoreChanged: false });
+    }
+    const caseJson = (counts: string) => JSON.stringify({ ...saved.cases[0], stateCounts: 0 }).replace('"stateCounts":0', '"stateCounts":' + counts);
+    const file = (counts: string, stateIgnore = '"stateIgnore":[],') => '{"version":4,' + stateIgnore + '"cases":[' + caseJson(counts) + ']}';
+    await writeFile(join(dir, 'baselines', 'valid.json'), file('{"' + A + '":2}'));
+    expect((await compareBaseline(dir, 'valid', run))[0]?.before?.stateCounts).toEqual({ [A]: 2 });
+    const bad: Record<string, [string, RegExp]> = {
+      proto: [file('{"__proto__":1}'), /state fingerprints/],
+      short: [file('{"abc":1}'), /state fingerprints/],
+      zero: [file('{"' + A + '":0}'), /too_small/],
+      fraction: [file('{"' + A + '":1.5}'), /expected int/],
+      noIgnore: [file('{}', ''), /stateIgnore/],
+    };
+    for (const [name, [text, reason]] of Object.entries(bad)) {
+      await writeFile(join(dir, 'baselines', name + '.json'), text);
+      await expect(compareBaseline(dir, name, run), name).rejects.toThrow(reason);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('marks unknown, missing and incomplete evidence incomparable, including v1 baselines', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'coverage-'));
   try {
@@ -309,10 +351,10 @@ test('marks unknown, missing and incomplete evidence incomparable, including v1 
     const checks = { minSamples: 2, maxPassRateDrop: 0, maxCostIncrease: 0 };
     await saveBaseline(dir, 'v2', run);
     const saved = baselineData(run);
-    expect(saved.version).toBe(3);
+    expect(saved.version).toBe(4);
     const v1 = {
       version: 1,
-      cases: saved.cases.map(({ completed, coverage, agents, states, ...rest }) => rest),
+      cases: saved.cases.map(({ completed, coverage, agents, stateCounts, ...rest }) => rest),
     };
     await writeFile(join(dir, 'baselines', 'v1.json'), JSON.stringify(v1));
     const old = await compareBaseline(dir, 'v1', run, checks);

@@ -12,7 +12,8 @@ export default defineConfig({
   description: 'Test TypeScript AI agents with Vitest. Mock tools and models, assert on frozen traces, measure pass rates.',
   lang: 'en-US',
   cleanUrls: true,
-  srcExclude: ['README.md'],
+  // Internal notes live beside the site's source but aren't published.
+  srcExclude: ['README.md', 'decisions.md', 'plans/**'],
   lastUpdated: true,
   base,
   head: [

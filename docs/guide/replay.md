@@ -4,7 +4,7 @@ description: Re-check saved execution records without re-running the agent.
 
 # Replay
 
-Replay runs new checks against saved evidence. The agent and its dependencies never start, so it's instant, free and deterministic. Use it to:
+Replay runs new checks against saved evidence without starting the agent. The check itself can still call external services. Use replay to:
 
 - add a new policy check and run it against last week's failures
 - debug a CI failure locally from its artifact
@@ -17,7 +17,9 @@ npx circuit inspect .circuit/4f0c….json
 npx circuit replay .circuit/4f0c….json --check checks/policy.mjs
 ```
 
-`inspect` prints the redacted record. `replay` loads every record in the file, runs the check against each, and prints one JSON line per record:
+`inspect` prints the redacted record. For a single file, `replay` validates all records before running any checks. A malformed record or duplicate execution ID stops the file. Blank JSONL lines are skipped.
+
+For a single file without `--reporter json`, Circuit prints one JSON line to stdout for each valid, serializable result. If a check throws or returns an invalid result, Circuit writes the error to stderr and continues with the next record. A passing check that returns nothing produces this line:
 
 ```json
 {"id":"4f0c…","mode":"replay","verdict":"pass"}
@@ -37,6 +39,7 @@ npx circuit replay .circuit --check checks/policy.mjs --reporter json
 - Symbolic links and files that aren't `.json` or `.jsonl` are skipped.
 - A malformed file or line becomes an `error` result for that row. Every other valid record is still checked.
 - An empty directory is an error.
+- Without `--reporter json`, Circuit prints each row as one JSON line on stdout, including errors from malformed records and failed checks.
 
 With `--reporter json`, the command prints one envelope instead of one line per record:
 
@@ -51,7 +54,7 @@ With `--reporter json`, the command prints one envelope instead of one line per 
 }
 ```
 
-`source` is the path relative to the directory, and `line` is the physical line in a JSONL file. Sources and messages are [redacted](/guide/redaction) with your project rules. `--reporter json` also works for a single file. Without it, a single file keeps the one-line-per-record output shown above.
+`source` is the path relative to the directory. For a single file, `--reporter json` uses the supplied file path and includes check errors alongside successful results. In both modes, JSONL line numbers start at 1 and include blank lines. Sources and messages are [redacted](/guide/redaction) with your project rules.
 
 ## Writing a check
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21
+
+Baseline checks now account for how often each state occurs. Editing `state.ignore` is reported separately when comparing against a version 4 baseline.
+
+### Changed
+
+- `stateChanged` compares how often each state appears across a case's executions, not the set of distinct states. With at least `minSamples` executions on both sides, and never fewer than 3, it warns when the total variation distance between the two is 0.5 or more; below that, or with no `baselineChecks`, it warns only when no state is shared. Small samples can still produce warnings through sampling variation.
+- Baselines are saved as version 4: each case has `stateCounts` (how many executions, retries included, left each state fingerprint) in place of `states`, and the baseline stores the sorted `state.ignore` list it was saved with. Versions 1 to 3 still load; a version 3 baseline keeps the 0.7.0 rule (the set of distinct states). Circuit 0.7.0 and older can't load version 4 baselines. In `--reporter json`, each `comparison[]` entry embeds the `before`/`after` rows, so `after.states` is now `after.stateCounts`; anything reading `states` from the JSON report needs updating.
+
+### Added
+
+- `stateIgnoreChanged` on baseline comparisons, and a terminal note when `baselineChecks` are configured, when `state.ignore` differs from the list the baseline was saved with. The current run's state is then counted again with the baseline's list, so an ignore edit no longer shows as a state change on every case, and a real state change in the same run still warns.
+
+### Fixed
+
+- When comparing against a version 4 baseline, an occasional state can appear or disappear without triggering `stateChanged` if the runs share a state and the shift is below the threshold.
+- Added and missing cases no longer show a `stateIgnoreChanged` notice when the ignore list changes.
+
+### Docs
+
+- Clarified replay error output, JSONL line numbers and the migration from `after.states` to `after.stateCounts` in CI reports.
+- docs/decisions.md records why 0.8.0 also carries behaviour-preserving refactors (replay extraction, shared worker settings, rerun and artifact helpers, unused-local checks).
+- KNOWN_ISSUES.md: the two old `stateChanged` entries are removed, and new entries cover the limits of the frequency check and version 3 baselines.
+
+### Maintenance
+
+- Shared replay verdict and reporting rules, typed CLI worker settings and rerun selection, and isolated baseline fingerprints, test overrides and artifact handling. Added replay and rerun regression coverage and enabled TypeScript's unused-local check.
+- Split the generator CLI test into three groups to avoid Windows CI timeouts. All assertions remain, each group keeps the 60-second limit and cleanup waits for child processes and the mock server to stop.
+- Updated the docs build to Vite 6.4.6 and esbuild 0.25.12 without changing CLI dependencies.
+- Replaced trailing-slash matching in provider URLs with a linear scan, resolved replay test paths relative to the fixture module and restricted the Verify workflow to read-only access.
+
 ## [0.7.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.7.0) - 2026-12-20
 
 Token usage is tracked per reply, execution and case; state now shows in reports, trace diffs and baselines; typed providers can be bound into an existing service; and workspace packages run under their own Vitest configs. ([#27](https://github.com/BrianRHenderson/circuit-cli/pull/27), [#28](https://github.com/BrianRHenderson/circuit-cli/pull/28))
