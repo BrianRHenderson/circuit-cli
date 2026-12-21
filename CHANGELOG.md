@@ -4,6 +4,7 @@
 
 ### Added
 
+- `circuit compare` agent changes use only shared comparable cases (same stable ID, adapter, inputs, fixture, judge and rubric), with each case weighted equally, so adding, removing or re-weighting cases no longer looks like an improvement. Raw totals stay in `rawPassRateChangePoints`; added, removed and excluded case counts are reported. A sampled appeal no longer shows as a judge change, and changed agent inputs and fixtures are listed separately in the terminal.
 - Compare saved JSON reports offline with `circuit compare left.json right.json`. See per-case and per-agent metrics, input changes, uncertain matches and trial evidence in terminal or JSON output.
 - Use `circuit review --blind` to decide before seeing the generator's proposal. Save an optional note and revisit ambiguous cases with `--ambiguous`.
 
