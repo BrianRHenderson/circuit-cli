@@ -1,0 +1,3 @@
+overrides:
+  # VitePress 1.6.4 requests Vite 5. Remove this pin when its supported range includes a patched Vite.
+  vite: 6.4.6
