@@ -157,8 +157,9 @@ test('several runs, a slow judge and hung trials in a Circuit test', { timeout: 
         return { criterion, verdict: 'pass', explanation: 'Fine.', evidence: [{ eventId: evidence.events.at(-1).id }],
           evaluator: { provider: 'local', model: 'slow' } };
       } };
-      test('three runs', { timeout: 300 }, async ({ run }) => {
-        for (let i = 0; i < 3; i++) await run(async () => { await wait(200); return 'ok'; }, { input: null });
+      // Each run has 1000 ms to spare. Together they take 2400 ms, past timeout plus 500.
+      test('many runs', { timeout: 1200 }, async ({ run }) => {
+        for (let i = 0; i < 12; i++) await run(async () => { await wait(200); return 'ok'; }, { input: null });
       });
       test('slow judge', { timeout: 100, evaluator: judge }, async ({ run }) => {
         await expect(await run(() => 'ok', { input: null })).toMeetCriterion('is polite');
@@ -177,7 +178,7 @@ test('several runs, a slow judge and hung trials in a Circuit test', { timeout: 
     const report = JSON.parse(readFileSync(join(sandbox.dir, 'report.json'), 'utf8'));
     const byName = (name: string) =>
       report.cases.find((item: { name: string }) => item.name === name).report;
-    expect(byName('three runs'), result.stderr).toMatchObject({ verdict: 'pass' });
+    expect(byName('many runs'), result.stderr).toMatchObject({ verdict: 'pass' });
     expect(byName('slow judge')).toMatchObject({ verdict: 'pass' });
     expect(byName('hung trials')).toMatchObject({ verdict: 'error', errors: 3 });
     expect(readFileSync(join(sandbox.dir, 'cleaned'), 'utf8')).toHaveLength(3);
