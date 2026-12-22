@@ -292,6 +292,20 @@ circuit-cli/evidence
   type SyntheticToolCall
   type TransportReply
 
+circuit-cli/report
+  REPORT_VERSIONS
+  loadReport
+  parseReport
+  type Evidence
+  type Execution
+  type Finding
+  type SavedAttempt
+  type SavedCase
+  type SavedReport
+  type SavedTrial
+  type TrialCounts
+  type Verdict
+
 circuit-cli/testing
   checkAdapterConformance
   type BlockScenario

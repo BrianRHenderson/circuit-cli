@@ -5,6 +5,7 @@ import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
 import type { BaselineChecks } from './config.js';
+import { REPORT_VERSION } from './report-version.js';
 import { circuitInclude } from './test-files.js';
 import type { Attempt } from './trials.js';
 import { fingerprint, type Execution } from './records.js';
@@ -24,8 +25,6 @@ export interface CaseReport {
   message: string;
   report?: TestReport;
 }
-/** The report's format. Version 1 repeated each trial's records and findings outside `attempts`. */
-export const REPORT_VERSION = 2;
 export interface RunReport {
   version: typeof REPORT_VERSION;
   runBudget?: ReturnType<import('./run-budget.js').RunBudgetCounter['snapshot']>;

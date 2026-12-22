@@ -3,7 +3,7 @@ import { openBaselines } from '../baseline-files.js';
 import type { Config } from '../config.js';
 import { readableError } from '../readable-error.js';
 import { redact, redactRecord, type Redaction } from '../redaction.js';
-import { REPORT_VERSION } from '../report.js';
+import { REPORT_VERSION } from '../report-version.js';
 import { parseRerun, rerunSelectionMetadata, selectRerun } from '../rerun.js';
 import { serveRunBudget } from '../run-budget-ipc.js';
 import { hasRunBudgetLimits } from '../run-budget.js';

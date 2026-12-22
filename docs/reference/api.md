@@ -4,7 +4,7 @@ description: Every export of circuit-cli and its entry points.
 
 # API
 
-Circuit is one package with eight entry points. The main entry re-exports everything from `core`, `evidence` and `config`, so in test files you can import anything from `circuit-cli` except the `ai`, `openai` and `anthropic` adapters and the `testing` helpers.
+Circuit is one package with nine entry points. The main entry re-exports everything from `core`, `evidence` and `config`, so in test files you can import anything from `circuit-cli` except the `ai`, `openai` and `anthropic` adapters, the `report` reader and the `testing` helpers.
 
 ## `circuit-cli`
 
@@ -251,6 +251,31 @@ Returns the client with `create` and `parse` of `chat.completions` and `response
 ### `wrapAnthropic(client, context, { pricing? })`
 
 Returns the client with `messages.create`, and so `messages.parse`, routed through Circuit: scripted messages in mock mode, the real API in live mode. In mock mode, for a client with `withOptions`, any other method that sends a request through the client's `fetch` fails the execution. In live mode it is sent, and model coverage drops to `partial`. See the [limits](/guide/wrapping-agents#openai-and-anthropic-sdk-agents). Non-streaming only. Also exports `controlledTools`.
+
+## `circuit-cli/report`
+
+For tools that read JSON reports after a run. Importing it doesn't touch Vitest. See [Reading a report in a script](/guide/ci#reading-a-report-in-a-script).
+
+| Export | Description |
+| --- | --- |
+| `loadReport(path)` | Read and check a JSON report file. Errors name the file. |
+| `parseReport(value)` | The same for a report that is already parsed |
+| `REPORT_VERSIONS` | The versions that can be read: `[1, 2]` |
+
+Both return a `SavedReport`: `version`, `exitCode`, `errors`, `durationMs?` and `cases`.
+
+| `SavedCase` field | Description |
+| --- | --- |
+| `id`, `idSource` | The case's ID. With `idSource: 'vitest'` it can change between runs. |
+| `name`, `location`, `durationMs?`, `verdict`, `message` | As in the report |
+| `fixtureHash`, `configHash` | Fingerprints, or `null` when the report has none |
+| `configurationErrors` | `{ message, blockedTrials }` for each reason that blocked trials |
+| `counts` | Trials by final verdict: `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `blocked`. Blocked trials are also in `errors`. |
+| `trials` | `{ trial, verdict, critical, evidence, attempts }` for each trial |
+
+An attempt has `trialId`, `verdict`, `critical`, `error?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`.
+
+Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Evidence`, `Execution`, `Finding`, `Verdict`.
 
 ## `circuit-cli/testing`
 
