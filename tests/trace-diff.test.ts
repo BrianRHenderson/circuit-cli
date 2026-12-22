@@ -57,6 +57,92 @@ test('partial coverage is unknown, but a proven change wins', async () => {
   expect(compareTraces(partial, await capture(true, 43)).verdict).toBe('fail');
 });
 
+test('a gap that both records have is only a note', async () => {
+  const run = (output: string) => runAgent(() => output, { input: 'go' });
+  const [a, same, other] = await Promise.all([run('done'), run('done'), run('failed')]);
+  expect(compareTraces(a, same)).toEqual({
+    verdict: 'pass',
+    findings: [
+      { path: 'coverage.tools', kind: 'note', reason: 'unavailable in both records' },
+      { path: 'coverage.models', kind: 'note', reason: 'unavailable in both records' },
+    ],
+  });
+  expect(compareTraces(a, other)).toMatchObject({ verdict: 'fail', findings: [{}, {}, { path: 'output' }] });
+});
+
+test('a missing call is unknown when both records can miss calls', async () => {
+  const agent = defineAdapter({
+    name: 'partial',
+    capabilities: { tools: 'partial', models: 'complete' },
+    async execute(input, ctx) {
+      if (input === 'go') await ctx.callTool('read', {});
+      return 'done';
+    },
+  });
+  const run = async (input: string) => {
+    const env = createEnvironment();
+    env.tools.mock('read', 1);
+    return runAgent(agent, { input }, env);
+  };
+  const [called, not] = await Promise.all([run('go'), run('stay')]);
+  const result = compareTraces(called, validateExecution({ ...not, input: 'go', events: not.events.map((e) => (e.type === 'agent.started' ? { ...e, input: 'go' } : e)) }));
+  expect(result.verdict).toBe('inconclusive');
+  expect(result.findings).toContainEqual({
+    path: 'operations.layer0.tool:read.count', kind: 'unknown', reason: 'operation coverage is incomplete',
+  });
+});
+
+test('compares messages, memory and outputs in order', async () => {
+  const run = (messages: string[], coverage: 'complete' | 'partial' = 'complete') =>
+    runAgent(
+      defineAdapter({
+        name: 'observer',
+        capabilities: { tools: 'complete', models: 'complete', messages: coverage },
+        execute(_input, ctx) {
+          for (const content of messages) ctx.observe({ type: 'message', message: { role: 'assistant', content } });
+          ctx.observe({ type: 'memory.read', name: 'plan', result: messages.length });
+          return 'done';
+        },
+      }),
+      { input: 'go' },
+    );
+  expect(compareTraces(await run(['a', 'b']), await run(['a', 'b']))).toEqual({ verdict: 'pass', findings: [] });
+  expect(compareTraces(await run(['a', 'b']), await run(['b', 'a'])).findings).toEqual([
+    { path: 'events.messages.0.content', kind: 'difference', left: 'a', right: 'b' },
+    { path: 'events.messages.1.content', kind: 'difference', left: 'b', right: 'a' },
+  ]);
+  const count = { path: 'events.messages.count', kind: 'difference', left: 1, right: 2 };
+  expect(compareTraces(await run(['a']), await run(['a', 'b'])).findings).toContainEqual(count);
+  expect(compareTraces(await run(['a'], 'partial'), await run(['a', 'b'], 'partial')).findings).toContainEqual({
+    path: 'events.messages.count', kind: 'unknown', reason: 'coverage is incomplete',
+  });
+});
+
+test('identical records pass, also with repeated calls that have nested calls', async () => {
+  const run = async () => {
+    const env = createEnvironment();
+    env.model.respondWithText('ok');
+    env.model.respondWithText('ok');
+    env.tools.mock('inner', 2);
+    const agent = defineAdapter({
+      name: 'nested',
+      capabilities: { tools: 'complete', models: 'complete' },
+      async execute(_input, ctx) {
+        const turn = async () => {
+          await ctx.callModel('prompt');
+          await ctx.callTool('inner', {}, ctx.lastModelEventId);
+        };
+        await Promise.all([turn(), turn()]);
+        return 'done';
+      },
+    });
+    return runAgent(agent, { input: 'go' }, env);
+  };
+  const a = await run();
+  expect(compareTraces(a, a).verdict).toBe('pass');
+  expect(compareTraces(a, await run()).verdict).toBe('pass');
+});
+
 test('redacted values remain unknown and never appear in findings', async () => {
   const a = await capture();
   const result = compareTraces(a, a, { secrets: ['prompt'] });
