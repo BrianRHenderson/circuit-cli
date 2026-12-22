@@ -105,7 +105,7 @@ unit(
 );
 
 unit(
-  'reports recorded and conclusive intervals separately without counting retries twice',
+  'reports one interval over conclusive trials, without counting retries twice',
   async () => {
     let firstAttempt = true;
     const completed = await runTrials(
@@ -129,20 +129,12 @@ unit(
       passRate: 5 / 12,
     });
     expect(report.trials[0]!.attempts).toHaveLength(2);
-    expect(report.recordedSuccessInterval).toMatchObject({
-      method: 'wilson',
-      confidence: 0.95,
-      successes: 5,
-      total: 12,
-    });
     expect(report.conclusiveSuccessInterval).toMatchObject({
       method: 'wilson',
       confidence: 0.95,
       successes: 5,
       total: 10,
     });
-    expect(report.recordedSuccessInterval!.lower).toBeCloseTo(0.193, 3);
-    expect(report.recordedSuccessInterval!.upper).toBeCloseTo(0.68, 3);
     expect(report.conclusiveSuccessInterval!.lower).toBeCloseTo(0.237, 3);
     expect(report.conclusiveSuccessInterval!.upper).toBeCloseTo(0.763, 3);
     const run: RunReport = {
@@ -165,24 +157,14 @@ unit(
         },
       ],
     };
-    const text = terminal(run, { verbose: true });
-    expect(text).toContain(
-      'Recorded success (5/12): 95% Wilson interval [19.3%, 68.0%]',
-    );
-    expect(text).toContain(
-      'Conclusive success (5/10): 95% Wilson interval [23.7%, 76.3%]',
-    );
+    const line = '95% CI 23.7% to 76.3% (5 of 10 conclusive trials)';
+    expect(terminal(run, { verbose: true })).toContain(line);
     const compact = terminal(run);
     expect(compact).toContain('5/12 passed (41.7%), 5 failed, 1 inconclusive, 1 trial never ran');
-    expect(compact).toContain('95% CI 23.7% to 76.3% (5 of 10 conclusive trials)');
-    expect(compact).toContain(
-      '95% CI 19.3% to 68.0% counting inconclusive, errored and missing trials as failures',
-    );
-    expect(compact).not.toContain('Wilson');
+    expect(compact).toContain(line);
+    expect(compact.match(/95% CI/g)).toHaveLength(1);
     const json = JSON.parse(JSON.stringify(run));
-    expect(json.cases[0].report.recordedSuccessInterval).toEqual(
-      report.recordedSuccessInterval,
-    );
+    expect(json.cases[0].report).not.toHaveProperty('recordedSuccessInterval');
     expect(json.cases[0].report.conclusiveSuccessInterval).toEqual(
       report.conclusiveSuccessInterval,
     );
@@ -192,7 +174,6 @@ unit(
       missing: 12,
       verdict: 'error',
       conclusiveSuccessInterval: null,
-      recordedSuccessInterval: { successes: 0, total: 12, lower: 0 },
     });
     run.cases[0]!.report = {
       ...missing,
@@ -200,9 +181,7 @@ unit(
       fixtureHash: null,
       configHash: 'fixture',
     };
-    expect(terminal(run, { verbose: true })).toContain(
-      'Conclusive success: unavailable (no trials in denominator)',
-    );
+    expect(terminal(run, { verbose: true })).not.toContain('95% CI');
     expect(
       JSON.parse(JSON.stringify(run)).cases[0].report.conclusiveSuccessInterval,
     ).toBeNull();

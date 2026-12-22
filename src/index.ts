@@ -1,7 +1,6 @@
 import { redactRecord } from './redaction.js';
 import type { WorkerSettings } from './worker-settings.js';
 import { connectRunBudget } from './run-budget-ipc.js';
-import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { describe, test as base, type TestContext } from 'vitest';
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, sep } from 'node:path';
@@ -66,8 +65,6 @@ export {
   loadDataset,
   selectDataset,
   type DatasetCase,
-  type DatasetSelection,
-  type DatasetSelectionManifest,
   type DatasetSelectionOptions,
 } from './datasets.js';
 export { type JudgeTestOptions } from './judge-tests.js';
@@ -109,7 +106,6 @@ export interface TestReport extends TrialReport {
   cliOverrides?: CliOverride[];
   fixtureHash: string | null;
   configHash: string;
-  datasetSelection?: DatasetSelectionManifest;
 }
 /** Options for every row. A row is its own fixture, and its case ID comes from the name and the row's `id`. */
 export type CircuitEachOptions = Omit<CircuitTestOptions, 'caseId' | 'fixture'>;
@@ -118,7 +114,6 @@ type RegisterRows<Row> = (
   callback: (row: Row, ctx: CircuitFixtures & TestContext) => MaybePromise<void>,
 ) => void;
 export interface CircuitEach {
-  <T>(rows: DatasetSelection<T>, options?: CircuitEachOptions): RegisterRows<DatasetCase<T>>;
   <T>(rows: readonly T[], options?: CircuitEachOptions): RegisterRows<T>;
 }
 export interface CircuitTest {
@@ -203,7 +198,6 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
   function prepare(
     options: CircuitTestOptions,
-    datasetSelection?: DatasetSelectionManifest,
     pinned?: PinnedSettings,
   ) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
@@ -356,7 +350,6 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           ...hashedConfig,
           redaction: { keys: config.redaction.keys ?? [] },
         }),
-        ...(datasetSelection ? { datasetSelection } : {}),
       };
       Object.assign(ctx.task.meta, {
         circuit: redactRecord(summary, config.redaction),
@@ -389,9 +382,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     );
     return register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) => execute(ctx, fn));
   };
-  function each<T>(input: readonly T[] | DatasetSelection<T>, options: CircuitEachOptions = {}) {
-    const selection = Array.isArray(input) ? undefined : (input as DatasetSelection<T>);
-    const rows = (selection ? selection.rows : input) as readonly T[];
+  function each<T>(rows: readonly T[], options: CircuitEachOptions = {}) {
     return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>, ...rest: unknown[]) => {
       // Vitest takes options before the callback, or a timeout after it. Both would be lost here.
       if (typeof fn !== 'function' || rest.length) throw Error('Pass the options, such as timeout, with the rows: test.each(rows, options)(name, callback).');
@@ -400,7 +391,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
             ? name + ' ' + row.id
             : undefined;
-        const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId }, selection?.manifest);
+        const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId });
         // Vitest formats all other placeholders; preserve the original row index.
         const title = name.replace(/%%/g, '__vitest_escaped_%__').replaceAll('%#', String(index))
           .replaceAll('%$', String(index + 1)).replaceAll('__vitest_escaped_%__', '%%');
@@ -418,7 +409,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         skip: (name) => base.skip(name, () => {}),
         // repeats is the judge-test knob, so trials and minPassRate can't multiply or decide it.
         test(name, testOptions, callback) {
-          const { timeout, execute, registration } = prepare(testOptions, undefined, { trials: 1, minPassRate: 1 });
+          const { timeout, execute, registration } = prepare(testOptions, { trials: 1, minPassRate: 1 });
           register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) =>
             execute(ctx, (context) => callback(context)),
           );

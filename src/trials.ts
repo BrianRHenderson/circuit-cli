@@ -264,7 +264,6 @@ export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate
     inconclusive,
     missing,
     passRate,
-    recordedSuccessInterval: wilsonInterval(passed, planned),
     conclusiveSuccessInterval: wilsonInterval(passed, passed + failed),
     minPassRate,
     criticalViolations,

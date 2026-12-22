@@ -1,5 +1,5 @@
 // The terminal reporter. Compact by default: a one-trial pass is one line, a failure prints its
-// cause once, and a summary closes the run. `verbose` prints every count, both intervals and every
+// cause once, and a summary closes the run. `verbose` prints every count and every
 // failed trial's timeline.
 import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
@@ -9,7 +9,7 @@ import type { summarizeAppeals } from './trials.js';
 import { describeUnused } from './unused-scripts.js';
 
 export interface TerminalOptions {
-  /** Print both intervals, every count and evidence for passing attempts too. */
+  /** Print every count, and evidence for passing attempts too. */
   verbose?: boolean;
   /** Wall time of the run, for the summary line. */
   durationMs?: number;
@@ -17,7 +17,6 @@ export interface TerminalOptions {
   cwd?: string;
 }
 type Report = NonNullable<CaseReport['report']>;
-type Interval = Report['recordedSuccessInterval'];
 
 /**
  * `file:line` relative to `cwd`, with forward slashes on every platform. A file outside `cwd`, or
@@ -80,29 +79,10 @@ function countsLine(report: Report, verbose: boolean) {
   if (report.missing) parts.push(plural(report.missing, 'trial') + ' never ran');
   return parts.join(', ');
 }
-function verboseInterval(label: string, value: Interval) {
-  return value
-    ? label + ' (' + value.successes + '/' + value.total + '): 95% Wilson interval [' +
-        percent(value.lower) + ', ' + percent(value.upper) + ']'
-    : label + ': unavailable (no trials in denominator)';
-}
-function compactInterval(value: Interval) {
-  return value ? '95% CI ' + percent(value.lower) + ' to ' + percent(value.upper) : undefined;
-}
-/** Interval lines. Compact mode prints the conclusive interval, and the recorded one only when it differs. */
-function intervalLines(report: Report, verbose: boolean): string[] {
-  if (verbose)
-    return [
-      verboseInterval('Recorded success', report.recordedSuccessInterval),
-      verboseInterval('Conclusive success', report.conclusiveSuccessInterval),
-    ];
-  const lines: string[] = [];
-  const conclusive = compactInterval(report.conclusiveSuccessInterval);
-  if (conclusive) lines.push(conclusive + ' (' + report.passed + ' of ' + (report.passed + report.failed) + ' conclusive trials)');
-  const differs = report.inconclusive || report.errors || report.missing;
-  const recorded = compactInterval(report.recordedSuccessInterval);
-  if (differs && recorded) lines.push(recorded + ' counting inconclusive, errored and missing trials as failures');
-  return lines;
+/** The interval over the trials that passed or failed. Without any, the counts say it all. */
+function intervalLine({ conclusiveSuccessInterval: interval }: Report): string[] {
+  if (!interval) return [];
+  return [`95% CI ${percent(interval.lower)} to ${percent(interval.upper)} (${interval.successes} of ${interval.total} conclusive trials)`];
 }
 /** The metrics line. One trial has no spread, so `single` leaves out the median and P95. */
 function metricsLine(report: Report, single = false): string | undefined {
@@ -220,7 +200,7 @@ function caseLines(c: CaseReport, options: TerminalOptions): string[] {
   }
   const body: string[] = [];
   const single = !verbose && report.planned === 1;
-  if (verbose || report.planned > 1) body.push(countsLine(report, verbose), ...intervalLines(report, verbose));
+  if (verbose || report.planned > 1) body.push(countsLine(report, verbose), ...intervalLine(report));
   for (const o of report.cliOverrides ?? [])
     body.push('CLI ' + o.setting + ' ' + JSON.stringify(o.cli) + " replaced the test's " + JSON.stringify(o.test));
   // A one-trial pass stays one line; its time is on the header.

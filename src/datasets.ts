@@ -42,107 +42,63 @@ export async function loadDataset<T = unknown>(path: string, schema?: object | b
   }
 }
 
-/** Selection is ranked using SHA-256 over this versioned tuple and the row ID. */
-export const DATASET_SELECTION_ALGORITHM = 'circuit-dataset-selection-v1' as const;
 export interface DatasetSelectionOptions {
   ids?: readonly string[];
   tags?: readonly string[];
   sample?: number;
   seed?: string;
 }
-export interface DatasetSelectionManifest {
-  algorithm: typeof DATASET_SELECTION_ALGORITHM;
-  filters: { ids: string[] | null; tags: string[] | null };
-  sample: number | null;
-  seed: string | null;
-  cases: { id: string; fingerprint: string }[];
+
+/** A row's `tags`, checked. A row without any has none. */
+function tagsOf(row: DatasetCase<unknown>): string[] {
+  const { value } = row;
+  if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'tags')) return [];
+  const { tags } = value as { tags: unknown };
+  if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string'))
+    throw Error('Case ' + row.id + ': tags must be an array of strings.');
+  return tags;
 }
-export interface DatasetSelection<T> {
-  rows: DatasetCase<T>[];
-  manifest: DatasetSelectionManifest;
+function filterSet(name: string, value: readonly string[] | undefined) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.length || !value.every((item) => typeof item === 'string' && item.trim()))
+    throw Error(name + ' must be a nonempty array of nonempty strings.');
+  return new Set<string>(value);
 }
 
-/** Validate the entire dataset before applying filters or deterministic sampling. */
+/**
+ * Picks cases by ID, by tag, or as a seeded sample. A sample ranks case IDs by a hash of the seed
+ * and the ID, so neither the order of the rows nor an edit to a row changes the pick.
+ */
 export function selectDataset<T>(
   rows: readonly DatasetCase<T>[],
-  options: DatasetSelectionOptions = {},
-): DatasetSelection<T> {
+  { ids, tags, sample, seed }: DatasetSelectionOptions = {},
+): DatasetCase<T>[] {
   if (!Array.isArray(rows) || !rows.length) throw Error('Dataset must be a nonempty array.');
-  const values = rows.map((row) => {
-    if (!row || typeof row !== 'object' || !Object.hasOwn(row, 'value')) throw Error('Invalid dataset case.');
-    return row.value;
-  });
-  const validated = dataset(values);
-  for (let i = 0; i < validated.length; i++) {
-    const row = rows[i]!,
-      expected = validated[i]!;
-    if (row.id !== expected.id || row.fingerprint !== expected.fingerprint)
-      throw Error('Invalid dataset case identity or fingerprint at row ' + (i + 1));
-    const value = expected.value;
-    if (value && typeof value === 'object' && Object.hasOwn(value, 'tags')) {
-      const tags = (value as { tags: unknown }).tags;
-      if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string'))
-        throw Error('Tags must be a string array at row ' + (i + 1));
-    }
-  }
-  const filter = (name: string, value: readonly string[] | undefined) => {
-    if (value === undefined) return null;
-    if (
-      !Array.isArray(value) ||
-      !value.length ||
-      !value.every((item) => typeof item === 'string' && item.trim())
-    )
-      throw Error(name + ' must be a nonempty array of nonempty strings.');
-    return [...new Set(value)].sort();
-  };
-  const ids = filter('IDs', options.ids),
-    tags = filter('Tags', options.tags);
-  if (ids) {
-    const known = new Set(validated.map((row) => row.id));
-    const unknown = ids.filter((id) => !known.has(id));
+  if (!rows.every((row) => row && typeof row === 'object' && typeof row.id === 'string' && Object.hasOwn(row, 'value')))
+    throw Error('selectDataset takes the cases that dataset or loadDataset returns.');
+  const idSet = filterSet('IDs', ids),
+    tagSet = filterSet('Tags', tags);
+  if (idSet) {
+    const known = new Set(rows.map((row) => row.id));
+    const unknown = [...idSet].filter((id) => !known.has(id));
     if (unknown.length) throw Error('Unknown dataset IDs: ' + unknown.join(', '));
   }
-  if (options.sample !== undefined && (!Number.isSafeInteger(options.sample) || options.sample <= 0))
-    throw Error('Sample must be a positive integer.');
-  if (options.sample !== undefined && (typeof options.seed !== 'string' || !options.seed.length))
-    throw Error('Sampling requires a nonempty string seed.');
-  if (options.seed !== undefined && (typeof options.seed !== 'string' || !options.seed.length))
-    throw Error('Seed must be a nonempty string.');
-  const idSet = ids && new Set(ids),
-    tagSet = tags && new Set(tags);
-  let selected = validated.filter((row) => {
-    if (idSet && !idSet.has(row.id)) return false;
-    if (!tagSet) return true;
-    const value = row.value;
-    const rowTags =
-      value && typeof value === 'object' && Object.hasOwn(value, 'tags')
-        ? (value as { tags: string[] }).tags
-        : [];
-    return rowTags.some((tag) => tagSet.has(tag));
-  });
+  if (seed !== undefined && (typeof seed !== 'string' || !seed)) throw Error('Seed must be a nonempty string.');
+  // Every row's tags are checked, also when another filter leaves the row out.
+  const tagged = rows.map((row) => ({ row, tags: tagsOf(row) }));
+  const selected = tagged
+    .filter((item) => (!idSet || idSet.has(item.row.id)) && (!tagSet || item.tags.some((tag) => tagSet.has(tag))))
+    .map((item) => item.row);
   if (!selected.length) throw Error('Dataset selection matched no rows.');
-  if (options.sample !== undefined) {
-    if (options.sample > selected.length) throw Error('Sample exceeds matching dataset rows.');
-    const seed = options.seed!;
-    selected = selected
-      .map((row) => ({
-        row,
-        rank: fingerprint([DATASET_SELECTION_ALGORITHM, seed, row.id]),
-      }))
-      .sort((a, b) =>
-        a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0,
-      )
-      .slice(0, options.sample)
-      .map(({ row }) => row);
-  }
-  return snapshot({
-    rows: selected,
-    manifest: {
-      algorithm: DATASET_SELECTION_ALGORITHM,
-      filters: { ids, tags },
-      sample: options.sample ?? null,
-      seed: options.seed ?? null,
-      cases: selected.map(({ id, fingerprint }) => ({ id, fingerprint })),
-    },
-  });
+  if (sample === undefined) return selected;
+  if (!Number.isSafeInteger(sample) || sample <= 0) throw Error('Sample must be a positive integer.');
+  if (seed === undefined) throw Error('Sampling requires a nonempty string seed.');
+  if (sample > selected.length) throw Error('Sample exceeds matching dataset rows.');
+  // Changing what is hashed here would change what every existing seed picks.
+  const rank = (row: DatasetCase<T>) => fingerprint(['circuit-dataset-selection-v1', seed, row.id]);
+  return selected
+    .map((row) => ({ row, rank: rank(row) }))
+    .sort((a, b) => (a.rank < b.rank ? -1 : 1))
+    .slice(0, sample)
+    .map(({ row }) => row);
 }

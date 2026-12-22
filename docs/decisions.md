@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: One interval, and selections are plain arrays (0.34.0)
+
+- **One interval, over the trials that passed or failed.** An interval estimates the agent's pass rate, and an outage or an undecided judge says nothing about it. The counts next to it show what was left out. **Rejected:** keeping the interval over planned trials, because it treats a provider outage as an agent failure, and two intervals made readers choose.
+- **The field keeps its name, `conclusiveSuccessInterval`.** The name says which trials it covers. **Rejected:** a shorter name, which would break readers of the report for nothing.
+- **`selectDataset` returns cases, not a wrapper with a manifest.** The options in the test file and the seed already reproduce a selection, and each report has the case's fixture hash. The hash input stays the same, so existing seeds keep their picks.
+
 ## 2026-12-22: `circuit init` prints the exclude (0.33.0)
 
 - **`init` creates files and gives advice. It doesn't edit scripts.** The edit was one flag, once per project. Doing it safely took six files: a shell-syntax check, workspace discovery for four package managers, a Vitest version check, a prompt and an atomic write. **Rejected:** editing only the simplest scripts, because the checks that tell them apart are most of that code.

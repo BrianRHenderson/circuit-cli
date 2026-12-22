@@ -87,7 +87,7 @@ Each test's baseline identity comes from the test name and the case ID, and the 
 
 ## Selecting cases
 
-`selectDataset` picks a subset of cases before you register tests: by ID, by tag, or a seeded random sample. The same inputs always select the same cases, and the result carries a manifest you can keep to reproduce the run.
+`selectDataset` picks a subset of cases before you register tests: by ID, by tag, or a seeded random sample. It returns the chosen cases, and the same inputs always choose the same ones.
 
 ```ts
 import { dataset, selectDataset, test } from 'circuit-cli';
@@ -111,8 +111,6 @@ test.each(selection)('process $id', async ({ value }, { run }) => {
 });
 ```
 
-`test.each` accepts the selection directly.
-
 | Option | Description |
 | --- | --- |
 | `ids` | Keep only these case IDs |
@@ -124,7 +122,7 @@ test.each(selection)('process $id', async ({ value }, { run }) => {
 
 ### Deterministic sampling
 
-Sampling ranks the matching IDs with a versioned hash of the seed and each ID (`circuit-dataset-selection-v1`). So:
+Sampling ranks the matching IDs by a hash of the seed and each ID. So:
 
 - the same seed picks the same IDs on every machine
 - reordering the source file doesn't change the pick
@@ -132,28 +130,11 @@ Sampling ranks the matching IDs with a versioned hash of the seed and each ID (`
 
 Change the seed to draw a different sample.
 
-### The manifest
-
-```ts
-selection.manifest;
-// {
-//   algorithm: 'circuit-dataset-selection-v1',
-//   filters: { ids: ['a', 'c', 'd'], tags: ['fast'] },
-//   sample: 2,
-//   seed: 'fixed',
-//   cases: [{ id: 'd', fingerprint: '…' }, { id: 'c', fingerprint: '…' }],
-// }
-```
-
-The manifest is included, redacted, in the JSON report of each selected case. When you replay a selection later, compare its fingerprints with the current dataset to spot rows that were edited since.
-
-::: info Two different hashes
-The manifest's `fingerprint` hashes the row's content. The report's `fixtureHash` hashes the whole wrapped case that `test.each` passes as the fixture. They're not interchangeable.
-:::
+The report of each case has its `fixtureHash`, so a baseline comparison shows rows that were edited since.
 
 ### Errors
 
-`selectDataset` validates the whole dataset first, then throws when:
+`selectDataset` throws when:
 
 - an ID in `ids` doesn't exist
 - `tags` is invalid, or a row's `tags` isn't an array of strings
