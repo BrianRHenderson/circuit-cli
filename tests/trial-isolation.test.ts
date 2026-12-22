@@ -1,4 +1,8 @@
-import { expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 import { createEnvironment, defineAdapter, runAgent, runTrials, type ExecutionContext } from '../src/index.js';
 
 const capabilities = { tools: 'complete', models: 'complete' } as const;
@@ -63,3 +67,38 @@ test('a mocked value that is not plain JSON is still reported with its path', as
   env.tools.mock('search', { hits: ['a'], at: new Date(0) });
   await expect(runAgent(search, { input: null }, env)).rejects.toThrow('$.result.at');
 });
+
+let sandbox: CliSandbox | undefined;
+afterAll(() => sandbox?.remove());
+
+// A VM pool runs tests in their own realm, so only a child run can show that the copies belong to it.
+test('copies are accepted as evidence under a VM pool', () => {
+  sandbox = createCliSandbox('circuit-isolation-');
+  writeFileSync(
+    join(sandbox.dir, 'scenario.test.js'),
+    `
+    import { expect } from 'vitest';
+    import { test, defineAdapter } from './dist/index.js';
+    const search = defineAdapter({
+      name: 'search-agent',
+      capabilities: { tools: 'complete', models: 'complete' },
+      execute: (_, { callTool }) => callTool('search', {}),
+    });
+    test('static object mock', async ({ run, tools }) => {
+      tools.mock('search', { hits: ['a'] });
+      const record = await run(search, { input: null });
+      expect(record.output).toEqual({ hits: ['a'] });
+    });
+    test('echoed input', async ({ run }) => {
+      const record = await run(async (input) => input, { input: { items: ['a'] } });
+      expect(record.output).toEqual({ items: ['a'] });
+    });
+  `,
+  );
+  const result = spawnSync(process.execPath, [sandbox.cli, 'test', 'scenario.test.js', '--pool', 'vmThreads'], {
+    cwd: sandbox.dir,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0' },
+  });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+}, 60_000);

@@ -1,3 +1,4 @@
+import { mutableCopy } from './plain-json.js';
 import { snapshot, type Usage } from './records.js';
 import { budgetSchema, MAX_TIMER_MS } from './internal.js';
 import { z } from 'zod';
@@ -47,7 +48,7 @@ export class ForbiddenToolError extends Error {
  */
 function ownCopy(value: unknown) {
   try {
-    return structuredClone(snapshot(value));
+    return mutableCopy(value);
   } catch {
     return value;
   }

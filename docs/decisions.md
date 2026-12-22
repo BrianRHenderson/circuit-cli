@@ -5,7 +5,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 ## 2026-12-22: Trials don't share data, and cleanup stays in the evidence folder (0.12.1)
 
 - **Only files inside `directory` are deleted.** The real path of the file's folder decides, so a link inside the evidence folder can't lead cleanup outside it. If the location can't be resolved, the file is kept. **Rejected:** deleting nothing, which would leave a passing test's evidence behind under `on-failure`; and comparing path text, which links and `..` can defeat.
-- **Copy the input per run and static mock values per call.** The copy can be changed, so agents that edit their input still work. **Rejected:** passing the frozen recorded copy, which would make those agents throw; and copying once per trial, which still lets one call change the next.
+- **Copy the input per run and static mock values per call.** The copy can be changed, so agents that edit their input still work. **Rejected:** passing the frozen recorded copy, which would make those agents throw; and copying once per trial, which still lets one call change the next. Circuit builds the copy itself. **Rejected:** `structuredClone`, because under Vitest's VM pools it returns objects from another realm, which the evidence check refuses.
 - **Dynamic mocks are not copied.** Their function decides what to return, and may share state on purpose. A value that isn't plain JSON is returned as it is, so the evidence error can name its path.
 
 ## 2026-12-22: Mistyped options stop the run (0.12.0)
