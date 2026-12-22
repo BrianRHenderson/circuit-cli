@@ -2,7 +2,7 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
-## 2026-12-22: Judge verdicts follow the requirement, not its wording (0.12.2)
+## 2026-12-22: Judge verdicts follow the requirement, not its wording (0.13.0)
 
 - **Only `actions` asks for a cited tool call.** The test author names the tools, and Circuit checks each one. **Rejected:** matching words such as "completed" or "created", which cancelled correct passes on agents with no tools; and keeping the word list as a warning, which would appear on correct passes just as often.
 - **A failed critical criterion marks the trial critical, even if the test catches the error.** The finding carries the mark, and the trial reads its findings, so the matcher needs no access to the trial. **Rejected:** renaming the field, since authors already expect it to work.
