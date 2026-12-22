@@ -3,7 +3,7 @@ import { admitCall, chargeAll, type BudgetLedger } from '../budget-ledger.js';
 import type { ModelReply } from '../controllers.js';
 import type { OutageDetector } from '../outages.js';
 import { responseSchema, serializeError, snapshot, usageSchema, type ModelResponse, type Usage } from '../records.js';
-import { countedCost } from '../run-budget.js';
+import { countedCost, type RunBudget } from '../run-budget.js';
 import type { CallScope } from './calls.js';
 
 type Provider = (signal: AbortSignal) => Promise<ModelReply>;
@@ -33,7 +33,9 @@ export class ModelCalls {
   }
 
   async call(prompt: unknown, provider?: Provider, onUsage?: (usage: Readonly<Usage>) => void): Promise<ModelResponse> {
-    const { signal, recorder, faults } = this.scope;
+    const { env, signal, recorder, faults } = this.scope;
+    // Steps for the run budget are awaited only with one, so that a call doesn't settle later without it.
+    const { runBudget } = env;
     const operationId = randomUUID();
     const request = recorder.record({ type: 'model.requested', operationId, input: prompt });
     let dispatched = false,
@@ -56,18 +58,19 @@ export class ModelCalls {
       // A provider that ignores the signal must not hold up the test's next execution.
       signal.addEventListener('abort', release, { once: true });
       signal.throwIfAborted();
-      await this.startRunCall();
+      if (runBudget) await faults.harnessStep(async () => runBudget.start());
       signal.throwIfAborted();
       dispatched = true;
       const { result, usage } = await this.dispatch(prompt, provider, bill);
-      await this.chargeRun(usage, bill);
+      if (runBudget) await this.chargeRun(runBudget, usage, bill);
       this.lastEventId = recorder.record({ type: 'model.responded', operationId, result, usage }, request);
       responded = true;
       this.charge(usage, bill);
       onUsage?.(Object.freeze(usage));
       return result;
     } catch (error) {
-      await this.chargeFailure(bill);
+      this.chargeFailure(bill);
+      if (runBudget) await this.chargeRunFailure(runBudget, bill);
       if (!recorder.ended && !responded) failed(error);
       throw error;
     } finally {
@@ -104,16 +107,8 @@ export class ModelCalls {
     }
   }
 
-  private async startRunCall() {
-    const { env, faults } = this.scope;
-    const { runBudget } = env;
-    if (runBudget) await faults.harnessStep(async () => runBudget.start());
-  }
-
-  private async chargeRun(usage: Usage, bill: Bill) {
-    const { env, faults, mode } = this.scope;
-    const { runBudget } = env;
-    if (!runBudget) return;
+  private async chargeRun(runBudget: RunBudget, usage: Usage, bill: Bill) {
+    const { faults, mode } = this.scope;
     bill.runCharged = true;
     // A scripted reply costs the run nothing unless it says so.
     const cost = mode === 'live' ? countedCost(usage.cost, this.maximumCost) : (usage.cost ?? 0);
@@ -130,20 +125,21 @@ export class ModelCalls {
   }
 
   /** A failed call costs what it reported, or nothing. Its own error matters more than a limit. */
-  private async chargeFailure({ reported, charged, runCharged }: Bill) {
-    if (reported === undefined) return;
-    if (!charged)
-      try {
-        chargeAll(this.ledgers, reported);
-      } catch (stop) {
-        this.overrun ??= stop;
-      }
-    const { env, faults } = this.scope;
-    if (env.runBudget && !runCharged)
-      try {
-        await env.runBudget.charge(reported);
-      } catch (error) {
-        faults.add(error, 'harness');
-      }
+  private chargeFailure({ reported, charged }: Bill) {
+    if (charged || reported === undefined) return;
+    try {
+      chargeAll(this.ledgers, reported);
+    } catch (stop) {
+      this.overrun ??= stop;
+    }
+  }
+
+  private async chargeRunFailure(runBudget: RunBudget, { reported, runCharged }: Bill) {
+    if (runCharged || reported === undefined) return;
+    try {
+      await runBudget.charge(reported);
+    } catch (error) {
+      this.scope.faults.add(error, 'harness');
+    }
   }
 }

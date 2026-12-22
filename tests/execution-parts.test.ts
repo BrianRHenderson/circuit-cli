@@ -8,6 +8,7 @@ import { Faults } from '../src/execution/faults.js';
 import { ModelCalls } from '../src/execution/model-calls.js';
 import { buildExecution } from '../src/execution/record.js';
 import { EventRecorder } from '../src/execution/recorder.js';
+import { callTool } from '../src/execution/tool-call.js';
 import { OutageDetector } from '../src/outages.js';
 import { EvidenceError, snapshot, unknownMetadata } from '../src/records.js';
 
@@ -82,6 +83,45 @@ describe('EventRecorder', () => {
     recorder.endUnfinished(Error('over'));
     expect(ended).toEqual(['b']);
     expect(recorder.unfinished).toBe(false);
+  });
+});
+
+describe('callTool', () => {
+  const types = ({ recorder }: ReturnType<typeof setup>) => recorder.events.map((e) => e.type);
+
+  test('records a call from request to result', async () => {
+    const parts = setup();
+    parts.scope.env.tools.mock('read', { ok: true });
+    expect(await callTool(parts.scope, 'read', { n: 1 })).toEqual({ ok: true });
+    expect(types(parts)).toEqual(['tool.requested', 'tool.started', 'tool.succeeded']);
+    expect(parts.recorder.unfinished).toBe(false);
+  });
+
+  test('records a blocked and a failed call, and passes the error on', async () => {
+    const parts = setup();
+    parts.scope.env.tools.mock('read').reject(Error('broken'));
+    await expect(callTool(parts.scope, 'unknown', {})).rejects.toThrow('unknown');
+    await expect(callTool(parts.scope, 'read', {})).rejects.toThrow('broken');
+    expect(types(parts)).toEqual(['tool.requested', 'tool.blocked', 'tool.requested', 'tool.started', 'tool.failed']);
+    expect(parts.faults.first).toBeUndefined();
+  });
+
+  test('a call that the abort interrupts is cancelled, unless the execution has already recorded its end', async () => {
+    const parts = setup();
+    parts.scope.env.tools.mock('slow', 1).delay(5000);
+    const call = callTool(parts.scope, 'slow', {});
+    parts.controller.abort(Error('stop'));
+    await expect(call).rejects.toThrow('stop');
+    expect(types(parts).at(-1)).toBe('tool.cancelled');
+
+    const ended = setup();
+    ended.scope.env.tools.mock('slow', 1).delay(5000);
+    const late = callTool(ended.scope, 'slow', {});
+    ended.recorder.endUnfinished(Error('over'));
+    ended.recorder.close();
+    ended.controller.abort(Error('stop'));
+    await expect(late).rejects.toThrow('stop');
+    expect(types(ended)).toEqual(['tool.requested', 'tool.started', 'tool.cancelled']);
   });
 });
 
