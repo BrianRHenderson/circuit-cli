@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfigFromFile } from 'vite';
 import { defineConfig, type CircuitConfig } from './config.js';
+import { readableError } from './readable-error.js';
 
 /** Names tried, in order, when no `--circuit-config` path is given. */
 export const configFileNames = [
@@ -30,9 +31,13 @@ export async function loadProjectConfig(path?: string, cwd = process.cwd()): Pro
   try {
     loaded = await loadConfigFromFile({ mode: 'test', command: 'serve' }, file, cwd, 'silent');
   } catch (cause) {
-    throw new Error('Could not load ' + file + ': ' + (cause instanceof Error ? cause.message : String(cause)), {
+    throw new Error('Could not load ' + file + ': ' + readableError(cause), {
       cause,
     });
   }
-  return defineConfig((loaded?.config ?? {}) as CircuitConfig);
+  try {
+    return defineConfig((loaded?.config ?? {}) as CircuitConfig);
+  } catch (cause) {
+    throw new Error('Invalid config in ' + file + ':\n' + readableError(cause), { cause });
+  }
 }

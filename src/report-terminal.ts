@@ -37,6 +37,10 @@ export function displayLocation(location: string, cwd = process.cwd(), path = { 
 function percent(value: number) {
   return (100 * value).toFixed(1) + '%';
 }
+/** A measured number without floating-point noise such as 0.30000000000000004. Small values keep their digits. */
+function readable(value: number) {
+  return String(Number(value.toPrecision(12)));
+}
 export function plural(count: number, word: string) {
   return count + ' ' + word + (count === 1 ? '' : 's');
 }
@@ -109,7 +113,7 @@ function metricsLine(report: Report, single = false): string | undefined {
   const unobservable = (key: 'tools' | 'models' | 'usage') =>
     records.length > 0 && records.every((r) => r.coverage?.[key] === 'unavailable');
   const display = (total: number | null | undefined, partial?: number) =>
-    total ?? (partial === undefined ? '?' : partial + ' (partial)');
+    total != null ? readable(total) : partial === undefined ? '?' : readable(partial) + ' (partial)';
   const breakdown = (values: typeof m | typeof m.evaluator, prefix = '') => {
     const counts: string[] = [];
     function add(label: string, total?: number, partial?: number) {
@@ -131,11 +135,11 @@ function metricsLine(report: Report, single = false): string | undefined {
       : [
           'tokens ' + display(m.tokens, m.partialTokens),
           'cost ' + display(m.cost, m.partialCost),
-          'average ' + (m.averageCost ?? '?'),
+          'average ' + display(m.averageCost),
         ]),
     ...breakdown(m),
     ...breakdown(m.evaluator, 'evaluator '),
-    ...(m.evaluator.calls ? ['evaluator cost ' + (m.evaluator.cost ?? '?')] : []),
+    ...(m.evaluator.calls ? ['evaluator cost ' + display(m.evaluator.cost)] : []),
     ...appealLine(m.evaluator.appeals),
   ];
   return parts.length ? parts.join(', ') : undefined;
@@ -225,11 +229,42 @@ function baselineLines(run: RunReport): string[] {
     if (c.stateIgnoreChanged) lines.push('    NOTE state.ignore changed; state compared using the baseline list. Save a new baseline.');
     for (const rule of c.rules ?? [])
       lines.push(
-        '    ' + rule.status.toUpperCase() + ' ' + rule.rule + ': baseline ' + (rule.baseline ?? '?') +
-          ', observed ' + (rule.observed ?? '?') + ', threshold ' + rule.threshold + ' ' + rule.units +
+        '    ' + rule.status.toUpperCase() + ' ' + rule.rule + ': baseline ' + (rule.baseline === null ? '?' : readable(rule.baseline)) +
+          ', observed ' + (rule.observed === null ? '?' : readable(rule.observed)) + ', threshold ' + rule.threshold + ' ' + rule.units +
           (rule.reason ? ' (' + rule.reason + ')' : ''),
       );
   }
+  return lines;
+}
+/** A cost from the run budget's ledger, which counts in billionths. */
+function cost(units: string) {
+  return readable(Number(units) / 1e9);
+}
+/** The run budget: one line per scope that was limited or used, then what it stopped. */
+function runBudgetLines(budget: NonNullable<RunReport['runBudget']>): string[] {
+  const lines = ['Run budget (' + budget.enforcement + ')'];
+  for (const name of ['overall', 'agent', 'evaluator'] as const) {
+    const scope = budget[name];
+    const limited = scope.modelCallsLimit !== null || scope.costLimitUnits !== null;
+    if (name !== 'overall' && !limited && !scope.calls) continue;
+    const parts = [
+      scope.modelCallsLimit === null
+        ? plural(scope.calls, 'model call')
+        : scope.calls + ' of ' + plural(scope.modelCallsLimit, 'model call'),
+      'cost ' + cost(scope.spentUnits) + (scope.costLimitUnits === null ? '' : ' of ' + cost(scope.costLimitUnits)),
+      ...(scope.pendingUnits === '0' ? [] : [cost(scope.pendingUnits) + ' reserved']),
+      ...(scope.missingCosts ? [plural(scope.missingCosts, 'call') + ' without a confirmed cost'] : []),
+      ...(scope.overrunUnits === '0' ? [] : ['over by ' + cost(scope.overrunUnits)]),
+    ];
+    lines.push('  ' + name + ': ' + parts.join(', '));
+  }
+  const { admitted, refused, limit } = budget.appeals;
+  if (admitted || refused || limit !== null)
+    lines.push('  appeals: ' + admitted + (limit === null ? '' : ' of ' + limit) + (refused ? ', ' + refused + ' refused' : ''));
+  const reasons = new Map<string, number>();
+  for (const { reason } of budget.blocked) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  for (const [reason, count] of reasons) lines.push('  blocked ' + plural(count, 'call') + ': ' + reason);
+  if (budget.halted) lines.push('  halted: ' + budget.halted);
   return lines;
 }
 /** "5 tests: 3 passed, 1 failed, 1 inconclusive (1.2 s)", leaving out zero counts. */
@@ -251,7 +286,7 @@ export function runSummary(run: RunReport, durationMs?: number) {
 }
 export function terminal(run: RunReport, options: TerminalOptions = {}) {
   const lines = run.errors.map((message) => 'ERROR ' + message);
-  if (run.runBudget) lines.push('Run budget ' + JSON.stringify(run.runBudget));
+  if (run.runBudget) lines.push(...runBudgetLines(run.runBudget));
   for (const c of run.cases) lines.push(...caseLines(c, options));
   lines.push(...baselineLines(run));
   for (const note of options.notes ?? []) lines.push('', note);

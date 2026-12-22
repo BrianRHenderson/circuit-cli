@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Mistyped options stop the run (0.12.0)
+
+- **Only near matches stop.** An option one or two edits away from a Circuit option is an error with a suggestion. Any other unknown option goes to Vitest and is listed on stderr. **Rejected:** refusing everything Vitest doesn't document, because its parser accepts any option, its list changes between releases, and `--no-` forms and nested names such as `--coverage.provider` would each need rules.
+- **A real Vitest option must never be refused.** A test compares every option in Vitest's own help with the near-match rule, so a new Vitest release that adds a similar name fails that test rather than a user's run.
+- **Option values are not printed.** The "Passed to Vitest" line has names only, since a value can hold a secret.
+
 ## 2026-12-22: Baseline names are checked before the run (0.11.0)
 
 - **Check first, save last.** `openBaselines` checks both names and loads the comparison baseline before any test runs. Reports go out before the baseline file is written. **Rejected:** checking only in the run's end handler, which can't give back a finished live run.

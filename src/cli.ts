@@ -6,7 +6,10 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
-import { resolveConfig, type CircuitConfig, type Config } from './config.js';
+import { z } from 'zod';
+import { defineConfig, resolveConfig, type CircuitConfig, type Config } from './config.js';
+import { passedToVitest } from './cli-flags.js';
+import { readableError } from './readable-error.js';
 import { loadProjectConfig } from './config-file.js';
 import {
   loadExecutions,
@@ -14,7 +17,7 @@ import {
   safeEvidence,
   type Redaction,
 } from './evidence.js';
-import { fingerprint, serializeError } from './records.js';
+import { fingerprint } from './records.js';
 import {
   collectReport,
   exitCode,
@@ -131,13 +134,24 @@ Circuit options:
   --verbose                  Print every count, both intervals and passing trials' evidence
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
-and --no-file-parallelism. Run circuit test --help --vitest to list them.`;
+and --no-file-parallelism. Run circuit test --help --vitest to list them. An option that looks
+like a mistyped Circuit option stops the run.`;
 /** Loads a dotenv file into process.env before config and test files are evaluated. */
 function loadEnvFile() {
   const file = take('--env-file');
   if (file === undefined) return;
   if (!existsSync(file)) throw Error('Missing ' + file);
   process.loadEnvFile(file);
+}
+/** Checks a setting given as a flag, so the error names the flag and its value. */
+function setting(name: string, text: string, value: CircuitConfig): CircuitConfig {
+  try {
+    return defineConfig(value);
+  } catch (error) {
+    if (!(error instanceof z.ZodError)) throw error;
+    const problems = error.issues.map((issue) => issue.message).join('. ');
+    throw Error('Invalid ' + name + ' ' + JSON.stringify(text) + '. ' + problems, { cause: error });
+  }
 }
 async function provenance() {
   let gitCommit = null;
@@ -268,12 +282,13 @@ async function main() {
     ['fileConcurrency', '--file-concurrency'],
   ] as const) {
     const value = take(flag);
-    if (value !== undefined) cli[key] = Number(value);
+    if (value !== undefined) Object.assign(cli, setting(flag, value, { [key]: Number(value) }));
   }
   const mode = take('--mode');
-  if (mode) cli.mode = mode as Config['mode'];
+  if (mode) Object.assign(cli, setting('--mode', mode, { mode: mode as Config['mode'] }));
   const format = take('--reporter');
-  if (format) cli.reporters = format.split(',') as Config['reporters'];
+  if (format)
+    Object.assign(cli, setting('--reporter', format, { reporters: format.split(',') as Config['reporters'] }));
   const target = take('--outputFile') ?? take('--output-file'),
     save = take('--save-baseline'),
     update = flag('--update-baseline'),
@@ -281,6 +296,8 @@ async function main() {
   if (update && !save) throw Error('--update-baseline requires --save-baseline.');
   // A rerun would replace a full baseline with a partial one.
   if (update && rerun) throw Error('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
+  const passed = passedToVitest(args);
+  if (passed.length) console.error('Passed to Vitest: ' + passed.join(', '));
   const config = resolveConfig(project, cli);
   if (command === 'test' && config.baselineChecks && !compare)
     throw Error('baselineChecks requires --compare.');
@@ -403,7 +420,7 @@ async function main() {
       process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
       await selection.runCases(result.selected.map((s) => s.test), listener);
     } catch (error) {
-      const message = redact(serializeError(error).message, redaction);
+      const message = redact(readableError(error), redaction);
       console.error(message);
       if (config.reporters.includes('json'))
         await writeOutput(JSON.stringify(redactRecord({ version: 1, cases: [], errors: [message], exitCode: 2,
@@ -439,6 +456,6 @@ async function main() {
   }
 }
 main().catch((error) => {
-  console.error(redact(serializeError(error).message, redaction));
+  console.error(redact(readableError(error), redaction));
   process.exitCode = 2;
 });

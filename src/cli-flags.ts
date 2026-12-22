@@ -1,0 +1,70 @@
+// Which of a test command's leftover flags look like a mistyped Circuit flag. Vitest's own parser
+// accepts any flag, so without this check a typo such as --trails would be ignored.
+
+/** Every flag `circuit test` and `circuit list` take themselves. Anything else goes to Vitest. */
+export const testFlags = [
+  '--mode',
+  '--trials',
+  '--min-pass-rate',
+  '--concurrency',
+  '--file-concurrency',
+  '--timeout',
+  '--retries',
+  '--reporter',
+  '--outputFile',
+  '--output-file',
+  '--save-baseline',
+  '--update-baseline',
+  '--compare',
+  '--rerun',
+  '--include-errors',
+  '--include-inconclusive',
+  '--allow-fallback-ids',
+  '--env-file',
+  '--circuit-config',
+  '--verbose',
+] as const;
+
+const normalize = (flag: string) => flag.replaceAll('-', '').toLowerCase();
+
+/** Levenshtein distance: how many single-character edits turn `a` into `b`. */
+function distance(a: string, b: string) {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++)
+      current.push(
+        Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)),
+      );
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/** The Circuit flag that `flag` is probably a typo of. Short names allow one edit, longer ones two. */
+export function nearestFlag(flag: string): string | undefined {
+  const name = normalize(flag);
+  const [best] = testFlags
+    .map((candidate) => ({ candidate, edits: distance(name, normalize(candidate)), length: normalize(candidate).length }))
+    .filter(({ edits, length }) => edits <= (Math.min(length, name.length) < 6 ? 1 : 2))
+    .sort((a, b) => a.edits - b.edits);
+  return best?.candidate;
+}
+
+/**
+ * The names of the flags left for Vitest once Circuit has taken its own. Throws on one that looks
+ * like a Circuit flag. Values are left out, since they can hold anything.
+ */
+export function passedToVitest(args: readonly string[]): string[] {
+  const end = args.indexOf('--');
+  const flags = (end < 0 ? args : args.slice(0, end))
+    .filter((arg) => /^--[^-]/.test(arg))
+    .map((arg) => arg.split('=')[0]!);
+  for (const flag of flags) {
+    if ((testFlags as readonly string[]).includes(flag))
+      throw Error('Option ' + flag + ' was given twice, or with a value it does not take.');
+    const nearest = nearestFlag(flag);
+    if (nearest) throw Error('Unknown option ' + flag + '. Did you mean ' + nearest + '?');
+  }
+  return [...new Set(flags)];
+}
