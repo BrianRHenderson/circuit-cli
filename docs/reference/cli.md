@@ -94,7 +94,7 @@ These commands exit with `2` and print what to do instead:
 | --- | --- | --- |
 | `circuit generate` | 0.24.0 | [Draft cases with a model](/guide/judge-tests#drafting-cases-with-a-model) and save them in the case file, unreviewed |
 | `circuit review` | 0.25.0 | [Review the case file](/guide/judge-tests#reviewing-cases) in an editor |
-| `circuit compare` | 0.31.0 | Save and compare [baselines](/guide/ci#baselines) in future runs. This can't compare two existing report files. |
+| `circuit compare` | 0.31.0 | Save and compare [baselines](/guide/ci#baselines) in future runs. This can't compare two existing report files. For those, [use a script](/guide/ci#comparing-two-reports). |
 
 ## Options
 

@@ -161,7 +161,7 @@ describe('the built entry point', () => {
          if (/^(vitest|vite)(\\/|$)/.test(name)) throw Error('loaded ' + name);
          return next(name, context);
        } });
-       const { loadReport } = await import('./dist/report-reader.js');
+       const { loadReport } = await import('./dist/report-entry.js');
        const report = await loadReport(process.argv[2]);
        for (const { name, counts } of report.cases) console.log(name + ': ' + counts.passed + '/' + counts.planned);`,
     );

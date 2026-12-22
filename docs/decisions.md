@@ -2,6 +2,17 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Pairing the cases of two reports (0.42.0)
+
+- **A library function, not a command.** `circuit compare` stays removed (0.31.0): baselines are the way to check a run. Reports that already exist need another answer, and what to do with the pairs differs for each tool.
+- **Everything that is known to differ excludes a pair, unless the caller declares it.** The caller knows what the experiment is, and a guess would hide the second thing that changed. The input, the rubric and the judge can't be declared, because without them the pass rates measure different things.
+- **The input is compared as recorded, apart from the fixture.** A fixture that holds the model has another hash for each model. Declaring `fixture` allows that, and the input is still checked. **Rejected:** allowing it whenever `requestedModel` is declared, because a hash can't show that only the model in it changed.
+- **What only one report has is uncertain. What neither has is listed in `unverified`.** Most adapters record no `agentHash`, so treating every gap as uncertain would leave nothing to compare. An input that neither has is always uncertain. A judge that no trial reached, or that has no hash, is in `unverified` too.
+- **Values that are equal after redaction are uncertain.** That includes the provenance, such as a tool parameter named `token`, and the rubric of a judge, whose hash is made from the redacted text. A declared variable is in `unverified` instead.
+- **A value that only one side has is a change only if the other side ran to the end.** A trial that crashes never reaches its judge, and that isn't a changed judge.
+- **Settings and the test file don't exclude a pair.** The settings' hash includes the number of trials, and the file's hash changes with any edit, so both would exclude nearly every pair. They are in `noted`.
+- **Every matched case has the same weight.** More trials make a case's own rate more certain, but don't make the case more important. **Rejected:** adding up all trials, where running one easy case more often moves the result.
+
 ## 2026-12-22: Retired commands name their replacement (0.41.1)
 
 - **The hints are apart from the command table.** Help and the check for flags come from that table, so a retired command there would look like one that works. The lookup of a command's name is the only place that asks for a hint, and it comes before flags and the config are read. **Rejected:** aliases that run the replacement, because none of the three has one that does the same.

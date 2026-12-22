@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.42.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.42.0) - 2026-12-22
+
+### Added
+
+- `pairReports(before, after, { experiment })` in `circuit-cli/report` says which cases of two saved reports can be compared. Cases are matched, changed, uncertain, added or removed, with reasons that a script can read. Declare what you changed on purpose, such as `requestedModel`, and a pair that differs only in that stays matched. The summary covers matched cases only. It works offline, on version 1 and 2 reports. See [Comparing two reports](https://brianrhenderson.github.io/circuit-cli/guide/ci#comparing-two-reports). ([#85](https://github.com/BrianRHenderson/circuit-cli/issues/85))
+
+### Changed
+
+- The hint for the removed `circuit compare` names `pairReports` for reports that already exist.
+
 ## [0.41.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.41.1) - 2026-12-22
 
 ### Fixed

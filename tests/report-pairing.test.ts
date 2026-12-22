@@ -1,0 +1,392 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { defineAdapter, defineJudge, runAgent, runTrials, type Criterion, type Evaluator } from '../src/index.js';
+import { assertionScope } from '../src/matchers.js';
+import { fingerprint } from '../src/records.js';
+import { redactRecord } from '../src/redaction.js';
+import { pairReports, type CasePair, type PairOptions } from '../src/report-pairing.js';
+import { parseReport } from '../src/report-reader.js';
+
+/** A judge that passes output starting with "good". */
+const evaluator = (model: string): Evaluator => ({
+  async evaluate(record, criterion) {
+    return {
+      verdict: String(record.output).startsWith('good') ? 'pass' : 'fail',
+      criterion: criterion.criterion,
+      explanation: 'Read the answer.',
+      evidence: [{ eventId: record.events.at(-1)!.id }],
+      evaluator: { provider: 'local', model },
+    };
+  },
+});
+const judge = (instructions = 'Be fair.', model = 'judge-1') =>
+  defineJudge({ name: 'tone', instructions, evaluator: evaluator(model) });
+
+interface CaseSpec {
+  id?: string;
+  name?: string;
+  inputs?: unknown[];
+  model?: string | null;
+  modelVersion?: string;
+  adapter?: string;
+  /** Null for a test without a fixture. */
+  fixture?: unknown;
+  judge?: Evaluator | null;
+  rubric?: string | Criterion;
+  /** The answer of each trial. An Error is thrown by the agent, before anything is judged. */
+  answers?: (string | Error)[];
+  config?: string;
+}
+/** Runs a case through the real trials, agent and matcher, and gives it as a report holds it. */
+async function savedCase(spec: CaseSpec = {}) {
+  const { id = 'case', name = id, inputs = ['question'], model = 'model-a', adapter = 'desk' } = spec;
+  const { fixture = { q: 1 }, rubric = 'Is polite', answers = ['good'], config = 'config' } = spec;
+  const report = await runTrials(
+    async (env) => {
+      const answer = answers[env.trial - 1]!;
+      const agent = defineAdapter({
+        name: adapter,
+        capabilities: { tools: 'complete', models: 'complete' },
+        execute: () => {
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+      });
+      await assertionScope.run({ findings: env.findings }, async () => {
+        for (const input of inputs) {
+          const metadata = { requestedModel: model, modelVersion: spec.modelVersion ?? null, testHash: 'test' };
+          const record = await runAgent(agent, { input, metadata }).catch((error) => {
+            env.records.push(error.execution);
+            throw error;
+          });
+          env.records.push(record);
+          if (spec.judge !== null) await expect(record).toMeetCriterion(rubric, spec.judge ?? judge());
+          else expect(record.output).toMatch(/^good/);
+        }
+      });
+    },
+    { trials: answers.length },
+  );
+  const fixtureHash = fixture === null ? null : fingerprint(fixture);
+  return {
+    id,
+    idSource: 'stable',
+    name,
+    location: 'a.circuit.test.ts:1',
+    verdict: report.verdict,
+    message: '',
+    report: { ...report, testId: id, fixtureHash, configHash: config },
+  };
+}
+type RawCase = Omit<Awaited<ReturnType<typeof savedCase>>, 'report'> & { report?: any };
+const saved = (...cases: RawCase[]) =>
+  parseReport(JSON.parse(JSON.stringify({ version: 2, exitCode: 0, errors: [], cases })));
+
+async function pair(before: CaseSpec, after: CaseSpec, options?: PairOptions): Promise<CasePair> {
+  const [left, right] = await Promise.all([savedCase(before), savedCase(after)]);
+  const { pairs, summary } = pairReports(saved(left), saved(right), options);
+  expect(pairs).toHaveLength(1);
+  // Only a matched pair may reach the aggregate.
+  expect(summary.before.trials.planned > 0).toBe(pairs[0]!.status === 'matched');
+  return pairs[0]!;
+}
+
+describe('experiment variables', () => {
+  it('keeps a pair when only the declared model differs, and says so', async () => {
+    const result = await pair({ model: 'model-a' }, { model: 'model-b' }, { experiment: ['requestedModel'] });
+    expect(result).toMatchObject({ status: 'matched', reasons: [], allowed: ['requestedModel'] });
+    expect(result.fingerprints.before!.requestedModel).toEqual(['model-a']);
+    expect(result.fingerprints.after!.requestedModel).toEqual(['model-b']);
+  });
+
+  it('allows another model version with another model, but not alone', async () => {
+    const versions = [{ modelVersion: 'v1' }, { modelVersion: 'v2', model: 'model-b' }] as const;
+    const both = await pair(...versions, { experiment: ['requestedModel'] });
+    expect(both).toMatchObject({ status: 'matched', allowed: ['requestedModel', 'modelVersion'] });
+    const alone = await pair({ modelVersion: 'v1' }, { modelVersion: 'v2' });
+    expect(alone).toMatchObject({ status: 'changed', reasons: [{ field: 'modelVersion', problem: 'changed' }] });
+  });
+
+  it('keeps a pair whose fixture holds the model when both are declared', async () => {
+    const before = { model: 'model-a', fixture: { q: 1, model: 'model-a' } };
+    const after = { model: 'model-b', fixture: { q: 1, model: 'model-b' } };
+    const declared = await pair(before, after, { experiment: ['requestedModel', 'fixture'] });
+    expect(declared).toMatchObject({ status: 'matched', allowed: ['fixture', 'requestedModel'] });
+    expect(declared.fingerprints.before!.fixture).not.toEqual(declared.fingerprints.after!.fixture);
+    // A hash can't show that only the model in it changed.
+    const undeclared = await pair(before, after, { experiment: ['requestedModel'] });
+    expect(undeclared).toMatchObject({ status: 'changed', reasons: [{ field: 'fixture', problem: 'changed' }] });
+    // The input is still checked.
+    const other = await pair(before, { ...after, inputs: ['else'] }, { experiment: ['requestedModel', 'fixture'] });
+    expect(other).toMatchObject({ status: 'changed', reasons: [{ field: 'input', problem: 'changed' }] });
+  });
+
+  it('excludes a difference that was not declared', async () => {
+    const result = await pair({ model: 'model-a', adapter: 'one' }, { model: 'model-b', adapter: 'two' });
+    expect(result.status).toBe('changed');
+    expect(result.reasons).toEqual([
+      { field: 'adapter', problem: 'changed' },
+      { field: 'requestedModel', problem: 'changed' },
+    ]);
+  });
+
+  it('refuses a name that is no variable, such as the judge', async () => {
+    const report = saved(await savedCase());
+    for (const name of ['judge', 'input', 'model'])
+      expect(() => pairReports(report, report, { experiment: [name as never] })).toThrow(
+        `Unknown experiment variable "${name}". Use fixture, mode,`,
+      );
+  });
+});
+
+describe('conditions that have to be equal', () => {
+  it.each<[string, CaseSpec, CaseSpec]>([
+    ['input', {}, { inputs: ['another question'] }],
+    ['input', {}, { inputs: ['question', 'and another'] }],
+    ['rubric', {}, { rubric: 'Is short' }],
+    ['rubric', {}, { rubric: { criterion: 'Is polite', passWhen: 'It says please.' } }],
+    ['judge', {}, { judge: judge('Be strict.') }],
+    ['judge', {}, { judge: judge(undefined, 'judge-2') }],
+    ['fixture', {}, { fixture: { q: 2 } }],
+  ])('names a changed %s, and only that', async (field, before, after) => {
+    const experiment = ['requestedModel'] as const;
+    expect(await pair(before, after, { experiment })).toMatchObject({
+      status: 'changed',
+      reasons: [{ field, problem: 'changed' }],
+    });
+  });
+
+  it('counts a removed judge as a change when the test ran to the end', async () => {
+    const { reasons } = await pair({}, { judge: null });
+    expect(reasons).toEqual([
+      { field: 'rubric', problem: 'changed' },
+      { field: 'judge', problem: 'changed' },
+    ]);
+  });
+
+  it('is uncertain when a trial stopped before the rest of the inputs or the judge', async () => {
+    const stopped = await pair({ inputs: ['one', 'two'] }, { inputs: ['one', 'two'], answers: [Error('crash')] });
+    expect(stopped.status).toBe('uncertain');
+    expect(stopped.reasons).toEqual([
+      { field: 'input', problem: 'unknown' },
+      { field: 'rubric', problem: 'unknown' },
+      { field: 'judge', problem: 'unknown' },
+    ]);
+    // One full trial is enough to know them all.
+    const recovered = await pair({ answers: ['good', 'good'] }, { answers: [Error('crash'), 'good'] });
+    expect(recovered.status).toBe('matched');
+  });
+
+  it('compares the first judge of an appealed verdict', async () => {
+    const plain = await savedCase();
+    const appealed = structuredClone(plain);
+    const { evaluation } = appealed.report.trials[0]!.attempts[0]!.findings[0]! as { evaluation: any };
+    const { verdict, explanation, evidence, evaluator } = evaluation;
+    evaluation.appeal = { status: 'upheld', original: { verdict, explanation, evidence, evaluator } };
+    evaluation.evaluator = { provider: 'local', model: 'appeals' };
+    expect(pairReports(saved(plain), saved(appealed)).pairs[0]!.status).toBe('matched');
+  });
+
+  it('notes other settings and another test file without excluding the pair', async () => {
+    const [left, right] = await Promise.all([savedCase(), savedCase({ config: 'other' })]);
+    const [record] = right.report.trials[0]!.attempts[0]!.records as any[];
+    right.report.trials[0]!.attempts[0]!.records[0] = {
+      ...record,
+      provenance: { ...record.provenance, testHash: 'edited' },
+    };
+    expect(pairReports(saved(left), saved(right)).pairs[0]).toMatchObject({
+      status: 'matched',
+      noted: ['config', 'test'],
+    });
+  });
+});
+
+describe('missing evidence', () => {
+  it('is uncertain when one report lacks a fingerprint', async () => {
+    expect(await pair({ fixture: null }, {})).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'fixture', problem: 'unknown' }],
+    });
+    expect(await pair({ model: null }, {})).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'requestedModel', problem: 'unknown' }],
+    });
+  });
+
+  it('lists what neither report has', async () => {
+    const result = await pair({ fixture: null }, { fixture: null });
+    expect(result.status).toBe('matched');
+    expect(result.unverified).toEqual(expect.arrayContaining(['fixture', 'agentHash', 'promptHash']));
+    expect(result.unverified).not.toContain('requestedModel');
+  });
+
+  it('is uncertain without an agent run', async () => {
+    const report = parseReport(JSON.parse(readFileSync(new URL('fixtures/report-v2.json', import.meta.url), 'utf8')));
+    const { pairs } = pairReports(report, report);
+    const status = (name: string) => pairs.filter((item) => item.name === name).map((item) => item.status);
+    expect(status('blocked')).toEqual(['uncertain']);
+    expect(status('fails before a run')).toEqual(['uncertain']);
+    expect(status('single attempts')).toEqual(['matched']);
+  });
+
+  it('pairs the same tests across report versions', () => {
+    const [one, two] = [1, 2].map((version) =>
+      parseReport(JSON.parse(readFileSync(new URL(`fixtures/report-v${version}.json`, import.meta.url), 'utf8'))),
+    );
+    const { pairs } = pairReports(one!, two!);
+    expect(pairs.filter((item) => item.status === 'matched').map((item) => item.name)).toEqual([
+      'single attempts',
+      'passes on retry',
+      'empty output',
+    ]);
+  });
+
+  it("doesn't take two redacted inputs for the same one", async () => {
+    const secret = async (value: string) => {
+      const item = await savedCase({ inputs: [{ password: value }] });
+      return saved(redactRecord(item) as typeof item);
+    };
+    const [pairOf] = pairReports(await secret('one'), await secret('two')).pairs;
+    expect(pairOf).toMatchObject({ status: 'uncertain', reasons: [{ field: 'input', problem: 'redacted' }] });
+  });
+
+  it("doesn't take two redacted rubrics for the same one, also with a judge", async () => {
+    const [left, right] = await Promise.all(
+      ['one', 'two'].map(async (value) => {
+        const item = await savedCase({ rubric: `Mentions password: ${value}` });
+        return saved(redactRecord(item) as typeof item);
+      }),
+    );
+    expect(pairReports(left!, right!).pairs[0]).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'rubric', problem: 'redacted' }],
+    });
+  });
+
+  it("doesn't take two redacted tool definitions for the same ones", async () => {
+    const [left, right] = await Promise.all(
+      ['string', 'number'].map(async (type) => {
+        const item = await savedCase();
+        const { records } = item.report.trials[0]!.attempts[0]! as { records: any[] };
+        const toolDefinitions = { login: { properties: { token: { type } } } };
+        records[0] = { ...records[0], provenance: { ...records[0].provenance, toolDefinitions } };
+        return saved(redactRecord(item) as typeof item);
+      }),
+    );
+    expect(pairReports(left!, right!).pairs[0]).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'toolDefinitions', problem: 'redacted' }],
+    });
+    const declared = pairReports(left!, right!, { experiment: ['toolDefinitions'] }).pairs[0]!;
+    expect(declared.status).toBe('matched');
+    expect(declared.unverified).toContain('toolDefinitions');
+  });
+
+  it('says when no trial got as far as a judge', async () => {
+    const crash = { answers: [Error('crash')] };
+    const both = await pair({ ...crash, rubric: 'Is short' }, crash);
+    const one = await pair({ judge: null }, crash);
+    for (const { status, unverified } of [both, one]) {
+      expect(status).toBe('matched');
+      expect(unverified).toEqual(expect.arrayContaining(['rubric', 'judge']));
+    }
+    const { unverified } = await pair({ judge: null }, { judge: null });
+    expect(unverified).not.toContain('rubric');
+    expect(unverified).not.toContain('judge');
+  });
+
+  it('says when an evaluator has no judge hash', async () => {
+    const plain = { judge: evaluator('judge-1') };
+    const result = await pair(plain, plain);
+    expect(result.status).toBe('matched');
+    expect(result.unverified).toContain('judge');
+    expect((await pair({}, {})).unverified).not.toContain('judge');
+  });
+
+  it('uses the fixture of a judge test, which runs no agent', async () => {
+    const [left, right, other] = await Promise.all([savedCase(), savedCase(), savedCase({ fixture: { q: 2 } })]);
+    for (const item of [left, right, other]) item.report.trials[0]!.attempts[0]!.records.length = 0;
+    expect(pairReports(saved(left), saved(right)).pairs[0]!.status).toBe('matched');
+    expect(pairReports(saved(left), saved(other)).pairs[0]!.status).toBe('changed');
+  });
+});
+
+describe('identity', () => {
+  it('never pairs by name', async () => {
+    const [left, right] = await Promise.all([
+      savedCase({ id: 'a', name: 'same' }),
+      savedCase({ id: 'b', name: 'same' }),
+    ]);
+    expect(pairReports(saved(left), saved(right)).pairs.map(({ id, status }) => [id, status])).toEqual([
+      ['a', 'removed'],
+      ['b', 'added'],
+    ]);
+    const renamed = pairReports(saved(left), saved({ ...left, name: 'new name' })).pairs;
+    expect(renamed).toMatchObject([{ status: 'matched', name: 'new name' }]);
+  });
+
+  it('is uncertain about every case with a duplicate ID', async () => {
+    const item = await savedCase();
+    const { pairs, summary } = pairReports(saved(item, item), saved(item));
+    expect(pairs).toHaveLength(3);
+    for (const entry of pairs) {
+      expect(entry).toMatchObject({ status: 'uncertain', reasons: [{ field: 'id', problem: 'duplicate' }] });
+      expect(entry.before && entry.after).toBeUndefined();
+    }
+    expect(summary).toMatchObject({ cases: { uncertain: 3, matched: 0 }, passRateChange: null });
+  });
+
+  it("is uncertain about the runner's own IDs, even when they are equal", async () => {
+    const item = { ...(await savedCase()), idSource: 'vitest' };
+    const { pairs } = pairReports(saved(item), saved(item));
+    expect(pairs.map(({ status, reasons }) => [status, reasons])).toEqual(
+      Array(2).fill(['uncertain', [{ field: 'id', problem: 'unstable' }]]),
+    );
+  });
+});
+
+describe('summary', () => {
+  it("can't be moved by a case that only one report has", async () => {
+    const [shared, worse, extra] = await Promise.all([
+      savedCase({ id: 'shared', answers: ['good', 'good'] }),
+      savedCase({ id: 'shared', answers: ['good', 'bad'] }),
+      savedCase({ id: 'extra', answers: ['good', 'good', 'good', 'good'] }),
+    ]);
+    const without = pairReports(saved(shared), saved(worse)).summary;
+    expect(without.passRateChange).toBe(-0.5);
+    const added = pairReports(saved(shared), saved(worse, extra)).summary;
+    expect(added).toEqual({ ...without, cases: { ...without.cases, added: 1 } });
+    const removed = pairReports(saved(shared, extra), saved(worse)).summary;
+    expect(removed).toEqual({ ...without, cases: { ...without.cases, removed: 1 } });
+  });
+
+  it('gives each case the same weight, and shows unequal trials', async () => {
+    const [a1, a2, b1, b2] = await Promise.all([
+      savedCase({ id: 'a', answers: ['good'] }),
+      savedCase({ id: 'a', answers: ['good', 'good', 'good', 'bad'] }),
+      savedCase({ id: 'b', answers: ['bad'] }),
+      savedCase({ id: 'b', answers: ['good'] }),
+    ]);
+    const { pairs, summary } = pairReports(saved(a1, b1), saved(a2, b2));
+    expect(pairs.map((item) => item.equalTrials)).toEqual([false, true]);
+    expect(summary).toMatchObject({
+      unequalTrials: 1,
+      before: { passRate: 0.5, trials: { planned: 2, passed: 1, failed: 1 } },
+      // The mean of 3/4 and 1/1, not 4 of 5.
+      after: { passRate: 0.875, trials: { planned: 5, passed: 4, failed: 1 } },
+      passRateChange: 0.375,
+    });
+  });
+
+  it('has no rates without a matched case', () => {
+    const { summary } = pairReports(saved(), saved());
+    expect(summary).toMatchObject({ before: { passRate: null }, after: { passRate: null }, passRateChange: null });
+  });
+
+  it('leaves the reports alone', async () => {
+    const report = saved(await savedCase());
+    const copy = structuredClone(report);
+    pairReports(report, report, { experiment: ['requestedModel'] });
+    expect(report).toEqual(copy);
+  });
+});
