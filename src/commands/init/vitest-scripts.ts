@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { circuitExclude } from '../../config.js';
+import { circuitExclude } from '../../test-files.js';
 import { majorOf, readPackageJson } from './package-json.js';
 
 /** The flag init adds. Double quotes, so the script also works in Windows cmd. */

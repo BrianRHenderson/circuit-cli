@@ -2,13 +2,6 @@ import { z } from 'zod';
 import { budgetSchema, ConfigurationError, MAX_TIMER_MS } from './internal.js';
 import { providerSchema } from './providers/names.js';
 const positive = z.int().positive();
-/**
- * The files the starter config runs. The extensions are listed so snapshots such as
- * `x.circuit.test.ts.snap` don't match.
- */
-export const circuitInclude = '**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}';
-/** The glob that keeps Circuit's files out of plain Vitest runs, as `circuit init` writes it. */
-export const circuitExclude = '**/*.circuit.test.*';
 const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
 const runBudget = runLimit.extend({

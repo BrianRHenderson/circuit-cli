@@ -56,6 +56,18 @@ throw new InfrastructureError('fixture database unavailable');
 
 What the agent receives when it calls a tool blocked with `tools.forbid`. The trace records a `tool.blocked` event, and the attempt [fails the trial](/guide/mocking-tools#forbidden-tools).
 
+### `BudgetError`
+
+What the agent receives when a tool or model call goes over a [budget](/guide/budgets). Circuit then ends the execution with an `ExecutionError` whose `origin` is `'budget'`.
+
+### `EvidenceError`
+
+A value that can't be recorded as plain JSON, such as a tool result that holds a function. It makes the trial an **error**. To report a capture failure of your own, pass `new EvidenceError(path, reason)` to the test's `fault`.
+
+### `ConfigurationError`
+
+A setting that can't work, such as live mode without `allowLive`. It makes the trial an **error** and stops the remaining trials.
+
 ## How errors map to verdicts
 
 | Thrown | Trial verdict |

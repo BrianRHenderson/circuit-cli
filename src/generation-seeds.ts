@@ -2,7 +2,7 @@
 // They come from saved recordings or from a case file, and pass through the project's redaction
 // policy before any model sees them.
 import { readFileSync, statSync } from 'node:fs';
-import { iterateExecutions, loadExecutions, safeEvidence } from './evidence.js';
+import { iterateExecutions, loadExecutions, safeEvidence } from './artifacts.js';
 import { caseRecord, readJudgeCases, type JudgeCaseToolCall } from './judge-cases.js';
 import { redactRecord, type Redaction } from './redaction.js';
 import { fingerprint, type Execution } from './records.js';

@@ -2,9 +2,6 @@ import { test as unit, expect } from 'vitest';
 import {
   test,
   runTrials,
-  snapshot,
-  wilsonInterval,
-  aggregate,
   InfrastructureError,
   ConfigurationError,
   InconclusiveError,
@@ -15,6 +12,8 @@ import {
   loadDataset,
   dataset,
 } from '../src/index.js';
+import { snapshot } from '../src/records.js';
+import { wilsonInterval, aggregate } from '../src/trials.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

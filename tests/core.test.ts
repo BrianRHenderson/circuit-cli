@@ -7,13 +7,13 @@ import {
   createEnvironment,
   ExecutionError,
   BudgetLedger,
-  classify,
   InconclusiveError,
   runTrials,
   evaluate,
   saveExecution,
   loadExecution,
 } from '../src/index.js';
+import { classify } from '../src/trials.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -297,7 +297,7 @@ Merges config layers with Circuit's [precedence rules](/reference/config#precede
 
 ## Errors
 
-`ExecutionError`, `InconclusiveError`, `InfrastructureError` and `ForbiddenToolError`. See [Errors and exit codes](/reference/errors).
+`ExecutionError`, `InconclusiveError`, `InfrastructureError`, `ForbiddenToolError`, `BudgetError`, `EvidenceError` and `ConfigurationError`. See [Errors and exit codes](/reference/errors).
 
 | Helper | Description |
 | --- | --- |

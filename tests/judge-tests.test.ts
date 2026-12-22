@@ -16,12 +16,12 @@ import {
   syntheticRecord,
   suiteTest,
   test as circuitTest,
-  validateExecution,
   type Criterion,
   type Evaluator,
   type JudgeCase,
   type TestReport,
 } from '../src/index.js';
+import { validateExecution } from '../src/records.js';
 import { readJudgeCaseLines, writeJudgeCaseLines } from '../src/judge-cases.js';
 import { registerJudgeTests } from '../src/judge-tests.js';
 import { assertionScope } from '../src/matchers.js';

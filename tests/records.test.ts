@@ -8,7 +8,6 @@ import {
   defineAdapter,
   runAgent,
   createEnvironment,
-  validateExecution,
   ExecutionError,
   InconclusiveError,
   findingsFor,
@@ -21,6 +20,7 @@ import {
   storeExecution,
   evaluate,
 } from '../src/index.js';
+import { validateExecution } from '../src/records.js';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

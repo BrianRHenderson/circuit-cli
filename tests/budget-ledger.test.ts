@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 import { BudgetError, BudgetLedger, budgetSources, chargeAll } from '../src/budget-ledger.js';
-import { classify, createEnvironment, defineAdapter, InfrastructureError, runAgent, runTrials } from '../src/index.js';
+import { createEnvironment, defineAdapter, InfrastructureError, runAgent, runTrials } from '../src/index.js';
+import { classify } from '../src/trials.js';
 import type { ExecutionContext, ExecutionError, ModelReply, TrialEnvironment } from '../src/index.js';
 
 const reply = (cost?: number): ModelReply => ({

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { safeEvidence, type Redaction } from './evidence.js';
+import { safeEvidence } from './artifacts.js';
+import type { Redaction } from './redaction.js';
 import type { AgentEvent, Execution } from './records.js';
 import { comparableState, type StateIgnore } from './state-compare.js';
 

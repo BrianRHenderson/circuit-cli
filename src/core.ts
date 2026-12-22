@@ -44,8 +44,48 @@ import { liveCapabilityMessage, MAX_TIMER_MS, raceAbort, usageCoverage } from '.
 import { markLive } from './unused-scripts.js';
 import { readState, type StateReader } from './state.js';
 export type { StateReader } from './state.js';
-export * from './records.js';
-export * from './controllers.js';
+// Along with the exports below, the public names of `circuit-cli/core`. tests/exports.test.ts holds the list.
+export {
+  capabilitySchema,
+  citedIn,
+  EvidenceError,
+  eventSchema,
+  executionSchema,
+  fingerprint,
+  messageSchema,
+  metadataSchema,
+  metrics,
+  responseSchema,
+  stateEntrySchema,
+  usageSchema,
+  type AgentEvent,
+  type Capabilities,
+  type Cited,
+  type CompletedExecution,
+  type Coverage,
+  type Execution,
+  type Message,
+  type Metadata,
+  type ModelResponse,
+  type SerializedError,
+  type StateEntry,
+  type Usage,
+} from './records.js';
+export {
+  BudgetError,
+  BudgetLedger,
+  createEnvironment,
+  ForbiddenToolError,
+  type Budget,
+  type BudgetLabel,
+  type Environment,
+  type MaybePromise,
+  type ModelController,
+  type ModelReply,
+  type ToolController,
+  type ToolHandler,
+  type ToolMock,
+} from './controllers.js';
 export { isTransportFailure } from './outages.js';
 export { controlledTools } from './sdk/tools.js';
 

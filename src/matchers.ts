@@ -1,16 +1,11 @@
-import { redactMatcher, redactRecord } from './redaction.js';
+import { redactMatcher, redactRecord, type Redaction } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
 import { jsonSchemas } from './json-schema.js';
-import { citableIds, executionSchema, isRecordVersion, serializeError, snapshot, type Execution, type MaybePromise } from './core.js';
-import {
-  evaluate,
-  type Redaction,
-  type EvaluationFinding,
-  type Criterion,
-  type Evaluator,
-} from './evidence.js';
+import type { MaybePromise } from './controllers.js';
+import { evaluate, type Criterion, type EvaluationFinding, type Evaluator } from './evaluation.js';
+import { citableIds, executionSchema, isRecordVersion, serializeError, snapshot, type Execution } from './records.js';
 export { expect };
 export type Schema<T = unknown> =
   | boolean

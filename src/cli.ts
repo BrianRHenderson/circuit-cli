@@ -11,12 +11,8 @@ import { defineConfig, resolveConfig, type CircuitConfig, type Config } from './
 import { passedToVitest } from './cli-flags.js';
 import { readableError } from './readable-error.js';
 import { loadProjectConfig } from './config-file.js';
-import {
-  loadExecutions,
-  redact,
-  safeEvidence,
-  type Redaction,
-} from './evidence.js';
+import { loadExecutions, safeEvidence } from './artifacts.js';
+import { redact, type Redaction } from './redaction.js';
 import { fingerprint } from './records.js';
 import {
   collectReport,
