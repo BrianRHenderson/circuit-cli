@@ -22,13 +22,21 @@ interface ErrorFields {
   status?: unknown;
   statusCode?: unknown;
   cause?: unknown;
+  lastError?: unknown;
+}
+// The AI SDK's mark on its `RetryError`. A registered symbol, so it matches any copy of the `ai` package.
+const retryError = Symbol.for('vercel.ai.error.AI_RetryError');
+/** What led to `error`. A `RetryError` has no `cause`: the provider's error is its `lastError`. */
+function causeOf(error: ErrorFields) {
+  if (error.cause !== undefined) return error.cause;
+  return (error as Record<symbol, unknown>)[retryError] === true ? error.lastError : undefined;
 }
 /** `error` and what caused it, outermost first. Limited, because a chain can loop. */
 function chain(error: unknown): ErrorFields[] {
   const links: ErrorFields[] = [];
   for (let current = error; current && typeof current === 'object' && links.length < 8; ) {
     links.push(current);
-    current = (current as ErrorFields).cause;
+    current = causeOf(current as ErrorFields);
   }
   return links;
 }

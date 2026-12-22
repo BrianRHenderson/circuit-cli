@@ -10,6 +10,10 @@
 
 - An adapter can set `isInfrastructure(error)` to say which other errors are outages. `isInfrastructure: isTransportFailure` restores the old rule.
 
+### Fixed
+
+- An outage that the AI SDK still reports after its own retries, as a `RetryError`, is now recognized. A 503 or a refused connection used to fail the trial when `maxRetries` was left on.
+
 ## [0.13.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.13.1) - 2026-12-22
 
 ### Fixed

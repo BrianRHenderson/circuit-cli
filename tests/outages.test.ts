@@ -10,6 +10,9 @@ import {
   type ExecutionContext,
   type ExecutionError,
 } from '../src/index.js';
+import { APICallError, generateText } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
+import { wrapAiAgent } from '../src/ai.js';
 import { wrapOpenAI } from '../src/openai.js';
 
 const http = (status: number, message = 'HTTP ' + status) => Object.assign(Error(message), { status });
@@ -73,6 +76,45 @@ describe('an HTTP 429 or 5xx from a model call is an outage', () => {
     );
     expect(report).toMatchObject({ verdict: 'pass' });
     expect(attempts).toBe(2);
+  });
+});
+
+describe('an outage that the AI SDK retried', () => {
+  /** A provider error as the AI SDK's providers throw it. The header keeps the SDK's retry delay short. */
+  const providerError = (details: { statusCode?: number; cause?: unknown }) =>
+    new APICallError({
+      message: 'Provider failed',
+      url: 'http://model.test',
+      requestBodyValues: {},
+      responseHeaders: { 'retry-after-ms': '1' },
+      isRetryable: true,
+      ...details,
+    });
+
+  test.each([
+    ['a 503', { statusCode: 503 }],
+    ['a refused connection', { cause: Object.assign(Error('connect'), { code: 'ECONNREFUSED' }) }],
+  ])('%s', async (_, details) => {
+    let calls = 0;
+    const live = new MockLanguageModelV3({
+      doGenerate: async () => {
+        calls++;
+        throw providerError(details);
+      },
+    });
+    const retried = wrapAiAgent<null, string>({
+      name: 'retried',
+      live,
+      run: async (_input, { model }) => (await generateText({ model, prompt: 'hi' })).text,
+    });
+    const error = await failure(retried as Adapter<null, unknown>);
+    expect(calls).toBe(3);
+    expect(error.message).toContain('Failed after 3 attempts');
+    expect(error.origin).toBe('infrastructure');
+  });
+
+  test("another error's lastError is not followed", () => {
+    expect(isTransportFailure(Object.assign(Error('queue failed'), { lastError: http(503) }))).toBe(false);
   });
 });
 
