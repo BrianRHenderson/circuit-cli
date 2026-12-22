@@ -16,6 +16,8 @@ export interface JSONRequest {
   body: unknown;
   /** Milliseconds. */
   timeout: number;
+  /** Cancels the request before its timeout. */
+  signal?: AbortSignal;
   fetch?: typeof fetch;
 }
 
@@ -24,25 +26,37 @@ function isOutage(status: number) {
   return status === 429 || status >= 500;
 }
 
-export async function postJSON(request: JSONRequest): Promise<unknown> {
-  let response: Response;
+/** Runs one step of a request, and turns a timeout or a network failure into an InfrastructureError. */
+async function reach<T>(request: JSONRequest, step: () => Promise<T>): Promise<T> {
   try {
-    response = await (request.fetch ?? fetch)(request.url, {
+    return await step();
+  } catch (error) {
+    // The caller stopped the request, so nothing is wrong with the provider.
+    if (request.signal?.aborted) throw error;
+    if (error instanceof Error && error.name === 'TimeoutError')
+      throw new InfrastructureError(
+        `Evaluator request timed out after ${request.timeout} ms. Raise the evaluator's timeout option.`,
+        { cause: error },
+      );
+    if (!isTransportFailure(error)) throw error;
+    throw new InfrastructureError('Evaluator request failed: ' + errorMessage(error), { cause: error });
+  }
+}
+
+export async function postJSON(request: JSONRequest): Promise<unknown> {
+  const deadline = AbortSignal.timeout(request.timeout);
+  const response = await reach(request, async () =>
+    (request.fetch ?? fetch)(request.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...request.headers },
-      signal: AbortSignal.timeout(request.timeout),
+      signal: request.signal ? AbortSignal.any([deadline, request.signal]) : deadline,
       body: JSON.stringify(request.body),
-    });
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === 'TimeoutError';
-    if (!timedOut && !isTransportFailure(error)) throw error;
-    const reason = errorMessage(error);
-    throw new InfrastructureError('Evaluator request failed: ' + reason, { cause: error });
-  }
+    }),
+  );
   if (!response.ok) {
     const message = 'Evaluator request failed with HTTP ' + response.status;
     const failure = isOutage(response.status) ? new InfrastructureError(message) : Error(message);
     throw Object.assign(failure, { status: response.status });
   }
-  return response.json();
+  return reach(request, async () => response.json());
 }

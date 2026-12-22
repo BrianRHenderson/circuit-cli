@@ -348,7 +348,7 @@ export async function runTrials(
       try {
         signal.throwIfAborted();
         if (options.timeout)
-          timer = setTimeout(() => abort.abort(Error('Trial timed out.')), options.timeout);
+          timer = setTimeout(() => abort.abort(Error(`Trial timed out after ${options.timeout} ms. Raise trialTimeout, or timeout if you call runTrials.`)), options.timeout);
         await raceAbort(
           (async () => {
             await options.setup?.(env);

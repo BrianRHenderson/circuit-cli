@@ -81,11 +81,12 @@ export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxMode
     .parse(options.maxTokens ?? 16000);
   const effort = z.enum(efforts).optional().parse(options.effort);
   const url = trimTrailingSlashes(options.baseURL ?? 'https://api.anthropic.com') + '/v1/messages';
-  return async (prompt) => {
+  return async (prompt, call) => {
     const reply = await postJSON({
       url,
       fetch: options.fetch,
       timeout: options.timeout ?? 120000,
+      signal: call?.signal,
       headers: {
         'anthropic-version': apiVersion,
         ...(options.apiKey ? { 'x-api-key': options.apiKey } : {}),

@@ -8,7 +8,7 @@ import { ollamaModel, openAIModel } from './openai.js';
 export { anthropicEvaluator, type AnthropicEvaluatorOptions } from './anthropic.js';
 export { ollamaEvaluator, openAIEvaluator, type OpenAIEvaluatorOptions } from './openai.js';
 export { normalizeProvider, providerNames, type Provider, type ProviderName } from './names.js';
-export type { StructuredModel, StructuredPrompt, TransportReply } from './model.js';
+export type { StructuredCallOptions, StructuredModel, StructuredPrompt, TransportReply } from './model.js';
 
 export interface CreateEvaluatorOptions {
   provider: Provider;

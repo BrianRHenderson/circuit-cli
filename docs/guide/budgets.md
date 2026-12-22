@@ -143,6 +143,20 @@ test('gives up on a slow search', { timeout: 1_000 }, async ({ run, tools }) => 
 
 Signal-aware code stops promptly. Code that ignores the signal may keep running in the background worker.
 
+### Trial limit
+
+`timeout` covers one execution. `trialTimeout` covers the whole trial: setup, every `run`, every conversation turn and every judge call. It defaults to 5 minutes, or `timeout` plus 500 ms if that is longer.
+
+```ts
+test('settles in three turns', { timeout: 20_000, trialTimeout: 60_000 }, async ({ conversation }) => {
+  // each turn may take 20 seconds, and all of them together 60
+});
+```
+
+When it expires, Circuit aborts the trial's `signal`, which stops its runs and judge calls, runs the cleanups and reports the trial as an **error**. Each retry gets the full limit again. You don't need to set Vitest's `testTimeout`: Circuit works it out from the number of trials.
+
+Set the limit of a single judge call on the evaluator, with its [`timeout`](/guide/judges#providers) option.
+
 ## Hard termination
 
 For agents you can't make cooperative, `processAgent` runs a module in a child process and kills the process on cancellation or timeout:

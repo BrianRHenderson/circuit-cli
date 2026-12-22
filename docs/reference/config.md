@@ -37,6 +37,7 @@ export default defineConfig({
 | `mode` | `'mock' \| 'live'` | `'mock'` | Dependency mode. See [Live mode](/guide/live-mode). |
 | `allowLive` | `boolean` | `true` | `false` forbids live mode at every layer |
 | `timeout` | `number` | `5000` | Per-execution timeout, ms. Positive integer. |
+| `trialTimeout` | `number` | `300000` | Limit for a whole trial, ms: setup, every run and every judge call. The default is `timeout` plus 500 when that is longer. See [Trial limit](/guide/budgets#trial-limit). |
 
 ### Trials
 
@@ -133,4 +134,4 @@ Individual tests accept every config option above except `runBudget`, plus:
 | `task` | What the test asks the agent to do. Judges get it with each `toMeetCriterion`. See [The task under test](/guide/judges#the-task-under-test). |
 | `setup(env)` | Per-trial setup. See [Fixtures](/guide/fixtures#setup). |
 
-A numeric third argument is treated as `timeout`, as in Vitest: `test(name, fn, 10_000)`.
+A numeric third argument sets `timeout`, the limit of each execution: `test(name, fn, 10_000)`. In Vitest it limits the whole test. Use `trialTimeout` for that.

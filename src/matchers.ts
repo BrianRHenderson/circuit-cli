@@ -44,6 +44,8 @@ export interface AssertionScope {
   findings: Finding[];
   redaction?: Redaction;
   evaluator?: Evaluator;
+  /** Aborts when the trial ends. Passed to evaluators, so a slow judge stops with its trial. */
+  signal?: AbortSignal;
   /** The test's `task` option, passed to evaluators in their brief. */
   task?: string;
   evaluationEnabled?: boolean;
@@ -353,6 +355,7 @@ const builtins = {
       task: scope?.task,
       budget: scope?.runBudget,
       appeals: scope?.appeals,
+      signal: scope?.signal,
     });
     return {
       pass: result.verdict === 'inconclusive' ? null : result.verdict === 'pass',

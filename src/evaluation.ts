@@ -25,6 +25,8 @@ export interface EvaluationContext {
   ): Promise<T>;
   /** Context from the test author. Model judges put it in their prompt; others may ignore it. */
   brief?: Readonly<JudgeBrief>;
+  /** Aborts when the trial ends or times out. Pass it to anything slow, so a judge stops spending. */
+  signal?: AbortSignal;
 }
 /** Which model gives an evaluator's verdicts, known before it runs. */
 export interface EvaluatorIdentity {
@@ -49,6 +51,8 @@ export interface Evaluator {
 export interface EvaluationScope {
   /** What the test asked the agent to do. Passed to the evaluator in `context.brief`. */
   task?: string;
+  /** Stops the evaluation when it aborts. Circuit tests pass the trial's signal. */
+  signal?: AbortSignal;
   /** The run's `maxAppeals` counter. Circuit tests set it when the CLI coordinates the run. */
   appeals?: { endpoint: BudgetEndpoint; generation: string };
   /** The run budget that evaluator model calls count against. Circuit tests set it. */
@@ -80,13 +84,13 @@ export async function evaluate(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
-  const { budget, task, appeals } = scopeOf(scope);
+  const { budget, task, appeals, signal } = scopeOf(scope);
   const appeal = appealOf(evaluator);
   if (appealSample && !appeal) throw Error('appealSample needs a judge with an appeal.');
   const brief = briefFor(task, options);
   const packet = safeEvidence(execution, options);
   const ask = (judge: Evaluator, judgeBrief: Readonly<JudgeBrief>) =>
-    consult(judge, { execution, packet, requirement, brief: judgeBrief, budget, options });
+    consult(judge, { execution, packet, requirement, brief: judgeBrief, budget, signal, options });
 
   const first = await ask(evaluator, brief);
   if ('blocked' in first) return budgetVerdict(first.blocked, requirement, packet, options);
@@ -124,13 +128,15 @@ interface EvaluationRequest {
   requirement: Requirement;
   brief: Readonly<JudgeBrief>;
   budget?: EvaluationScope['budget'];
+  signal?: AbortSignal;
   options?: Redaction;
 }
 type Consultation = { finding: EvaluationFinding } | { blocked: BudgetBlockedError };
 
 /** Runs one evaluator with a budget-tracked context and checks its finding. */
 async function consult(evaluator: Evaluator, request: EvaluationRequest): Promise<Consultation> {
-  const { execution, packet, requirement, brief, budget, options } = request;
+  const { execution, packet, requirement, brief, budget, signal, options } = request;
+  signal?.throwIfAborted();
   let blocked: BudgetBlockedError | undefined;
   let budgetFailure: unknown;
   let pendingCalls = 0;
@@ -146,8 +152,10 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
   };
   const context: EvaluationContext = {
     brief,
+    signal,
     async modelCall(call, maximum) {
       if (!acceptingCalls) throw Error('Evaluation has ended');
+      signal?.throwIfAborted();
       pendingCalls++;
       try {
         if (!budget) return (await call()).value;

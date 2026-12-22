@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { budgetSchema, ConfigurationError } from './internal.js';
+import { budgetSchema, ConfigurationError, MAX_TIMER_MS } from './internal.js';
 import { providerSchema } from './providers/names.js';
 const positive = z.int().positive();
 /**
@@ -52,7 +52,10 @@ const schema = z.strictObject({
   exclude: z.array(z.string()),
   mode: z.enum(['mock', 'live']),
   allowLive: z.boolean(),
-  timeout: positive.max(2147483647),
+  /** Milliseconds for one execution. */
+  timeout: positive.max(MAX_TIMER_MS),
+  /** Milliseconds for one trial: setup, every execution and every judge call. See trial-limits.ts. */
+  trialTimeout: positive.max(MAX_TIMER_MS).optional(),
   concurrency: positive,
   /** Test files run at once, across Vitest workers. Unset leaves Vitest's default. */
   fileConcurrency: positive.optional(),

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.15.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.15.0) - 2026-12-22
+
+### Added
+
+- `trialTimeout` limits a whole trial: setup, every run, every conversation turn and every judge call. It defaults to 5 minutes, or a little more than `timeout` if that is longer. A trial used to get only `timeout` plus half a second, so a test with several runs, or with a judge slower than 5.5 seconds, ended as "Trial timed out".
+- Evaluators get `context.signal`, which aborts when the trial ends. The built-in judges cancel their request, so a slow judge stops spending. `evaluate` accepts a `signal` too, and a `StructuredModel` gets one in its new second argument.
+
+### Changed
+
+- A test body that hangs outside `run` now ends after `trialTimeout`, not after `timeout` plus half a second. Set `trialTimeout` to stop it sooner. A run that hangs still ends after `timeout`.
+- Timeout messages say how long the limit was and which setting to raise.
+
+### Fixed
+
+- Vitest's own limit covers every trial with its cleanup. It could stop a test with many slow trials before the last ones ran.
+- A judge that runs out of time while its reply is being read counts as an outage, like one that never answers.
+
 ## [0.14.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.14.0) - 2026-12-22
 
 ### Breaking changes
