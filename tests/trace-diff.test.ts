@@ -97,7 +97,7 @@ test('compares messages, memory and outputs in order', async () => {
     runAgent(
       defineAdapter({
         name: 'observer',
-        capabilities: { tools: 'complete', models: 'complete', messages: coverage },
+        capabilities: { tools: 'complete', models: 'complete', messages: coverage, memory: 'complete' },
         execute(_input, ctx) {
           for (const content of messages) ctx.observe({ type: 'message', message: { role: 'assistant', content } });
           ctx.observe({ type: 'memory.read', name: 'plan', result: messages.length });
@@ -115,6 +115,55 @@ test('compares messages, memory and outputs in order', async () => {
   expect(compareTraces(await run(['a']), await run(['a', 'b'])).findings).toContainEqual(count);
   expect(compareTraces(await run(['a'], 'partial'), await run(['a', 'b'], 'partial')).findings).toContainEqual({
     path: 'events.messages.count', kind: 'unknown', reason: 'coverage is incomplete',
+  });
+});
+
+test('an observation that moves past a call is a difference, but not one that overlaps it', async () => {
+  const run = async (when: 'before' | 'during' | 'after') => {
+    const env = createEnvironment();
+    env.tools.mock('charge', 1).delay(5);
+    const agent = defineAdapter({
+      name: 'writer',
+      capabilities: { tools: 'complete', models: 'complete', memory: 'complete' },
+      async execute(_input, ctx) {
+        const write = () => ctx.observe({ type: 'memory.write', name: 'plan', result: 1 });
+        if (when === 'before') write();
+        const call = ctx.callTool('charge', {});
+        if (when === 'during') write();
+        await call;
+        if (when === 'after') write();
+        return 'done';
+      },
+    });
+    return runAgent(agent, { input: 'go' }, env);
+  };
+  const [before, during, after] = await Promise.all([run('before'), run('during'), run('after')]);
+  const moved = { verdict: 'fail', findings: [{ path: 'events.memory.0.position', kind: 'difference' }] };
+  expect(compareTraces(before, after)).toMatchObject(moved);
+  expect(compareTraces(after, before)).toMatchObject(moved);
+  expect(compareTraces(during, after)).toEqual({ verdict: 'pass', findings: [] });
+});
+
+test('message coverage is checked when there are messages, or when it differs', async () => {
+  const run = (messages: 'complete' | 'partial' | 'unavailable') =>
+    runAgent(
+      defineAdapter({
+        name: 'chat',
+        capabilities: { tools: 'complete', models: 'complete', messages },
+        execute(_input, ctx) {
+          if (messages !== 'unavailable') ctx.observe({ type: 'message', message: { role: 'assistant', content: 'a' } });
+          return 'done';
+        },
+      }),
+      { input: 'go' },
+    );
+  expect(compareTraces(await run('partial'), await run('partial'))).toEqual({
+    verdict: 'pass',
+    findings: [{ path: 'coverage.messages', kind: 'note', reason: 'partial in both records' }],
+  });
+  expect(compareTraces(await run('complete'), await run('partial'))).toEqual({
+    verdict: 'inconclusive',
+    findings: [{ path: 'coverage.messages', kind: 'unknown', reason: 'coverage differs' }],
   });
 });
 
