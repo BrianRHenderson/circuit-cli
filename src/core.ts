@@ -107,8 +107,8 @@ export interface RunOptions<I> {
   state?: StateReader;
 }
 /**
- * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
- * exhausted its budget. `infrastructure` means an outage: an `InfrastructureError`, a network failure,
+ * Where an execution failure came from. `agent` means the agent's own code threw or timed out.
+ * `infrastructure` means an outage: an `InfrastructureError`, a network failure,
  * an HTTP 429 or 5xx from a model call, or what the adapter's `isInfrastructure` accepts. `harness` means
  * Circuit or the run around the agent failed: invalid run options, cancellation from outside, or a
  * run budget the agent didn't own. `evidence` means strict JSON capture failed. `budget` means the run
