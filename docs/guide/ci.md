@@ -214,8 +214,8 @@ A baseline doesn't cover the [state](/guide/fixtures#checking-the-record-not-jus
 import { loadReport } from 'circuit-cli/report';
 
 const report = await loadReport('reports/circuit.json');
-for (const { name, counts } of report.cases) {
-  console.log(`${name}: ${counts.passed} of ${counts.planned} passed, ${counts.errors} errors`);
+for (const { name, verdict, counts } of report.cases) {
+  console.log(`${name}: ${verdict}, ${counts.passed} of ${counts.planned} passed, ${counts.errors} errors`);
 }
 ```
 
@@ -237,15 +237,15 @@ for (const trial of report.cases[0].trials) {
 
 To total cost or tokens, retries included, add up `attempts`. To judge the result, look at the trial or at `counts`.
 
-`evidence`, on trials and attempts, says why there may be nothing to look at:
+`evidence`, on trials and attempts, says whether the agent ran, and if not, why:
 
 | `evidence` | Meaning |
 | --- | --- |
-| `recorded` | The agent ran. Its record has `outputAvailable: true` even when the output is empty. |
-| `blocked` | The setup was refused, such as live mode without a live adapter. The reasons are in the case's `configurationErrors`. |
+| `recorded` | The agent ran. A completed run has `outputAvailable: true` even when the output is empty. A failed run has `false`. |
+| `blocked` | The setup was refused, such as live mode without a live adapter. The reasons are in the case's `configurationErrors`. Runs from before the refusal are still in `records`. |
 | `missing` | No agent run was recorded, such as when the test failed before its first `run`. |
 
-`counts.missing` is something else: planned trials that never got an outcome. A skipped test and a plain Vitest test have no trials at all. See the [API](/reference/api#circuit-cli-report) for every field.
+`counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
 
 ## Where to keep baselines
 

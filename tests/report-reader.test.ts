@@ -85,6 +85,16 @@ describe('parseReport', () => {
     },
   );
 
+  it('keeps the records of an attempt that was blocked after a run', () => {
+    const report = raw();
+    const saved = report.cases.find((item: { name: string }) => item.name === 'empty output');
+    Object.assign(saved.report.trials[0].attempts[0], { verdict: 'error', configurationError: true });
+    const { counts, trials } = named(parseReport(report), 'empty output');
+    expect(trials[0]).toMatchObject({ verdict: 'error', evidence: 'blocked' });
+    expect(trials[0]!.attempts[0]!.records).toHaveLength(1);
+    expect(counts).toMatchObject({ passed: 0, errors: 1, blocked: 1 });
+  });
+
   it('counts planned trials that have no outcome', () => {
     const report = raw();
     report.cases[0].report.trials.pop();
