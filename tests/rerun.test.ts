@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -119,6 +119,29 @@ test('supports fallback-only reports with an explicit override', () => {
   expect(recorded()).toEqual(['native']);
   expect(result.json.rerun.warnings.join(' ')).toContain('less reliable');
   save(original);
+}, 30000);
+
+test('finds a failed case again from another folder of the project', () => {
+  const nested = join(dir, 'nested');
+  const config = join(dir, 'nested.config.mjs');
+  mkdirSync(nested);
+  try {
+    writeFileSync(config, 'export default { artifacts: "never" };');
+    writeFileSync(join(nested, 'inner.test.js'), "import { test } from '../dist/index.js'; test('inner', () => { throw Error('x') });");
+    const from = (cwd: string, ...flags: string[]) => {
+      const result = spawnSync(process.execPath, [cli, 'test', 'inner.test.js', '--reporter', 'json', '--circuit-config', config, ...flags], { cwd, encoding: 'utf8' });
+      return JSON.parse(result.stdout);
+    };
+    const first = from(dir);
+    save(first);
+    const again = from(nested, '--rerun', reportFile, '--include-errors');
+    expect(again.errors).toEqual([]);
+    expect(again.rerun.selectedIds).toEqual([first.cases[0].id]);
+    expect(again.cases[0]).toMatchObject({ id: first.cases[0].id, idSource: 'stable', verdict: 'error' });
+  } finally {
+    rmSync(nested, { recursive: true, force: true });
+    save(original);
+  }
 }, 30000);
 
 test('rejects ambiguous current IDs without dispatch', () => {

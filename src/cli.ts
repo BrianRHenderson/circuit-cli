@@ -4,16 +4,15 @@ import type { WorkerSettings } from './worker-settings.js';
 import { serveRunBudget } from './run-budget-ipc.js';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { defineConfig, resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { passedToVitest } from './cli-flags.js';
 import { readableError } from './readable-error.js';
-import { loadProjectConfig } from './config-file.js';
+import { loadProjectConfig, projectRoot } from './config-file.js';
+import { projectProvenance } from './provenance.js';
 import { loadExecutions, safeEvidence } from './artifacts.js';
 import { redact, type Redaction } from './redaction.js';
-import { fingerprint } from './records.js';
 import {
   collectReport,
   exitCode,
@@ -102,25 +101,6 @@ function setting(name: string, text: string, value: CircuitConfig): CircuitConfi
     throw Error('Invalid ' + name + ' ' + JSON.stringify(text) + '. ' + problems, { cause: error });
   }
 }
-async function provenance() {
-  let gitCommit = null;
-  try {
-    gitCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    }).trim();
-  } catch {}
-  const lock = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock'].find((p) => existsSync(p));
-  const application = existsSync('package.json')
-    ? (JSON.parse(await readFile('package.json', 'utf8')).version ?? null)
-    : null;
-  return {
-    application,
-    gitCommit,
-    lockHash: lock ? fingerprint(await readFile(lock, 'utf8')) : null,
-  };
-}
 async function main() {
   if (command === 'init') {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
@@ -140,7 +120,8 @@ async function main() {
     return;
   }
   loadEnvFile();
-  const project = await loadProjectConfig(take('--circuit-config'));
+  const configPath = take('--circuit-config');
+  const project = await loadProjectConfig(configPath);
   redaction = project.redaction ?? {};
   if (command === 'diff') {
     const [left, right] = args;
@@ -213,11 +194,13 @@ async function main() {
   const runBudget =
     command === 'test' && hasRunBudgetLimits(config.runBudget) ? await serveRunBudget(config.runBudget) : undefined;
   // Test workers read their settings from here; rerun adds its selection before the run.
+  const readProvenance = () => projectProvenance(process.cwd(), resolve(config.directory));
   const settings: WorkerSettings = {
     runBudgetEndpoint: runBudget?.endpoint,
     project,
     cli,
-    metadata: await provenance(),
+    root: projectRoot(configPath),
+    metadata: await readProvenance(),
   };
   process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
   const runner = createVitestRunner({
@@ -254,8 +237,14 @@ async function main() {
     await writeFile(target, content);
   };
   let startedAt = performance.now();
+  let runs = 0;
   const listener: RunListener = {
-    onRunStart() {
+    async onRunStart() {
+      // With --watch, a rerun starts because files changed.
+      if (runs++) {
+        settings.metadata = await readProvenance();
+        process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
+      }
       startedAt = performance.now();
       runBudget?.reset();
     },
@@ -302,12 +291,12 @@ async function main() {
       const selection = await runner.collect('selected');
       if (selection.errors.length) throw Error('Failed to collect filtered tests for rerun preflight.');
       const filtered = selection.cases.filter((t) => t.state !== 'skipped');
-      const result = selectRerun(rows, all.cases, filtered, allowFallback);
+      const result = selectRerun(rows, all.cases, filtered, allowFallback, settings.root);
       warnings = result.warnings;
       for (const warning of result.warnings) console.error(redact('WARNING ' + warning, redaction));
       if (result.diagnostics.length) throw Error(result.diagnostics.join('\n'));
       rerunInfo = redactRecord({ selectedIds: result.selected.map((s) => s.row.id), warnings: result.warnings }, redaction) as typeof rerunInfo;
-      settings.selection = rerunSelectionMetadata(result.selected);
+      settings.selection = rerunSelectionMetadata(result.selected, settings.root);
       process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
       await selection.runCases(result.selected.map((s) => s.test), listener);
     } catch (error) {

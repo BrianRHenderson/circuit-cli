@@ -62,7 +62,8 @@ Each of `output`, `tools`, `models`, `memory`, `messages` and `usage` is `'compl
 | `redacted` | Whether redaction changed anything |
 | `application` | Your `package.json` version |
 | `gitCommit` | `git rev-parse HEAD`, when run through the CLI |
-| `lockHash` | Hash of your lockfile |
+| `gitDirty` | `true` when the repository had changed or new files that `.gitignore` doesn't cover, so the commit alone doesn't identify the code. Circuit's evidence folder doesn't count. Absent when unknown. |
+| `lockHash` | Hash of `pnpm-lock.yaml`, `package-lock.json`, `yarn.lock` or `bun.lock` |
 | `testHash`, `fixtureHash` | Hashes of the test file and fixture |
 | `agentHash`, `promptHash` | Supplied by adapters |
 | `requestedModel`, `modelVersion` | Requested and provider-reported model |

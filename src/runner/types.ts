@@ -40,7 +40,8 @@ export interface RunnerSelection extends RunnerResult {
 export const ENGINE_ID_SOURCE = 'vitest';
 
 export interface RunListener {
-  onRunStart?(): void;
+  /** The tests start once this settles. */
+  onRunStart?(): Promise<void> | void;
   onRunEnd(result: RunnerResult, interrupted: boolean): Promise<void> | void;
 }
 

@@ -55,8 +55,8 @@ export function parseRerun(
   }));
 }
 /** The stable ID of a Circuit test, or null for a plain runner test. */
-export function stableCaseId(test: RunnerCase) {
-  return test.registration ? stableId(test, test.registration.caseId) : null;
+export function stableCaseId(test: RunnerCase, root?: string) {
+  return test.registration ? stableId(test, test.registration.caseId, root) : null;
 }
 type SelectedCase = {
   row: SelectionRow;
@@ -65,10 +65,13 @@ type SelectedCase = {
 };
 
 /** Only registered cases can recheck identity and fixture data inside the worker. */
-export function rerunSelectionMetadata(selected: SelectedCase[]): NonNullable<WorkerSettings["selection"]> {
+export function rerunSelectionMetadata(
+  selected: SelectedCase[],
+  root?: string,
+): NonNullable<WorkerSettings["selection"]> {
   return Object.fromEntries(
     selected.flatMap(({ test, fixtureHash }) => {
-      const id = stableCaseId(test);
+      const id = stableCaseId(test, root);
       return id ? [[test.id, { id, fixtureHash }] as const] : [];
     }),
   );
@@ -79,13 +82,14 @@ export function selectRerun(
   all: RunnerCase[],
   filtered: RunnerCase[],
   allowFallback: boolean,
+  root?: string,
 ) {
   const diagnostics: string[] = [],
     warnings: string[] = [];
   const selected: SelectedCase[] = [];
   const stableIds = new Map<RunnerCase, string | null>();
   const stableIdOf = (t: RunnerCase) => {
-    if (!stableIds.has(t)) stableIds.set(t, stableCaseId(t));
+    if (!stableIds.has(t)) stableIds.set(t, stableCaseId(t, root));
     return stableIds.get(t);
   };
   for (const row of rows) {

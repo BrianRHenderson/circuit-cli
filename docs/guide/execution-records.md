@@ -26,7 +26,7 @@ Every run produces an **execution record**: a frozen, validated, JSON-serializab
   "finishedAt": "2026-12-15T03:40:00.008Z",
   "coverage": { "output": "complete", "tools": "complete", "models": "unavailable", "…": "…" },
   "metrics": { "durationMs": 8.2, "toolCalls": 2, "modelCalls": null, "tokens": null, "cost": null },
-  "provenance": { "adapter": "refunds", "framework": "0.35.0", "gitCommit": "d509cbb…", "redacted": false, "…": "…" },
+  "provenance": { "adapter": "refunds", "framework": "0.36.0", "gitCommit": "d509cbb…", "gitDirty": false, "redacted": false, "…": "…" },
   "events": [
     { "type": "agent.started", "sequence": 1, "…": "…" },
     { "type": "tool.requested", "name": "getOrder", "input": { "orderId": "ORD-1" }, "…": "…" },
@@ -49,7 +49,7 @@ Every event carries `id`, `runId`, `sequence`, `turnId` and `parentId`. Tool and
 
 ### Metadata
 
-`provenance` holds the framework version, adapter name and capabilities, and whatever is known about the run: application version, Git commit and lockfile hash (when run through the CLI), test and fixture hashes, requested model, sampling settings, tool definitions and seed. Unknown fields are `null`. Add your own with the `metadata` option on a test or run.
+`provenance` holds the framework version, adapter name and capabilities, and whatever is known about the run: application version, Git commit, whether files differed from it, and lockfile hash (when run through the CLI), test and fixture hashes, requested model, sampling settings, tool definitions and seed. Unknown fields are `null`. Add your own with the `metadata` option on a test or run.
 
 ## Plain JSON only
 

@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: What identifies a test and its settings (0.36.0)
+
+- **Test IDs start at the config folder.** It is the one folder that every run of a project shares. **Rejected:** the Git root, because a project may have none, and looking for a config in parent folders, which would change which settings a run uses.
+- **The config hash lists the settings it covers.** A setting that is added later stays out until someone decides that it affects a measurement. **Rejected:** listing the ones to leave out, because that is how `reporters` came to mark every test as changed.
+- **`gitDirty` is a flag, not a hash of the changes.** The flag says that the commit doesn't identify the code, which is what a reader needs. **Rejected:** hashing the diff, because it misses untracked files and reads every changed file on each run.
+- **An unknown `gitDirty` is absent, not `null`.** Synthetic records stay the same, so judge cases keep their recording hash.
+
 ## 2026-12-22: A limit on judge calls, and a judge needs a reviewed case (0.35.0)
 
 - **Four judge calls at once by default.** Fifty repeats at the same moment meet a provider's rate limit, or a local model that answers one at a time. **Rejected:** the test's `concurrency` setting, because it counts trials, and a project setting, because each judge has its own model behind it.

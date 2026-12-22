@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.36.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.36.0) - 2026-12-22
+
+### Breaking changes
+
+- A test ID depends on the test file's path from the folder of the Circuit config, not from the working directory. IDs change only if you run Circuit from another folder than the one with your config. Baselines and `--rerun` reports from such runs no longer match, so save them again.
+- The configuration hash covers only settings that affect a measurement. The first comparison with an older baseline warns that the configuration changed. Save the baseline again.
+
+### Added
+
+- Records say in `provenance.gitDirty` whether files differed from the commit. Circuit 0.35.0 and older can't read records with this field.
+- `provenance.lockHash` also covers `bun.lock`.
+
+### Fixed
+
+- Changing `reporters`, `directory`, `artifacts`, `include`, `exclude`, `allowLive` or `baselineChecks` no longer marks every test as changed in a comparison.
+
 ## [0.35.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.35.0) - 2026-12-22
 
 ### Breaking changes
