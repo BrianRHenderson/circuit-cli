@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
 import { toolCalls } from '../internal.js';
-import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
+import { callOriginal, estimate, requireText, routeModelCall, withSignal, wrapClient, type Pricing } from './route.js';
 
 type Block =
   | { type: 'text'; text: string }
@@ -88,13 +88,14 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
 /**
  * The same client, with `messages.create` going through Circuit: scripted replies in mock mode,
  * the real API in live mode. Replies keep Anthropic's shape. Streaming is unsupported.
+ * In mock mode, any other method that would send a request fails the execution instead.
  */
 export function wrapAnthropic<T extends AnthropicLike>(
   client: T,
   ctx: ExecutionContext,
   options: WrapAnthropicOptions = {},
 ): T {
-  return replaceMethod(client, path, async (params: AnthropicParams, requestOptions?: { signal?: AbortSignal }) => {
+  return wrapClient(client, ctx, 'wrapAnthropic', path, (real) => async (params: AnthropicParams, requestOptions?: { signal?: AbortSignal }) => {
     if (params.stream) throw Error('Streaming is unsupported by wrapAnthropic.');
     return routeModelCall<AnthropicMessage>(ctx, {
       input: {
@@ -103,7 +104,7 @@ export function wrapAnthropic<T extends AnthropicLike>(
         messages: params.messages,
         tools: (params.tools ?? []).map((t) => t.name),
       },
-      send: (signal) => callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
+      send: (signal) => callOriginal(real, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
       normalize: (reply) => normalize(reply, options.pricing),
       synthesize: (response, usage) => synthesize(response, params.model, usage),
     });

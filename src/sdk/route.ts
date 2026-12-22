@@ -14,7 +14,7 @@ export interface Pricing {
  * A view of `root` where the method at `path` (such as `['chat', 'completions', 'create']`) is
  * `replacement`. Everything else, including the original client, is untouched.
  */
-export function replaceMethod<T extends object>(root: T, path: readonly string[], replacement: Function): T {
+function replaceMethod<T extends object>(root: T, path: readonly string[], replacement: Function): T {
   const [head, ...rest] = path;
   return new Proxy(root, {
     get(target, key, receiver) {
@@ -23,6 +23,76 @@ export function replaceMethod<T extends object>(root: T, path: readonly string[]
       const child = Reflect.get(target, key, receiver);
       if (!child || typeof child !== 'object') throw Error('The client has no ' + path.join('.'));
       return replaceMethod(child as object, rest, replacement);
+    },
+  });
+}
+
+interface ConfigurableClient {
+  withOptions(options: Record<string, unknown>): object;
+}
+const isConfigurable = (client: object): client is ConfigurableClient =>
+  typeof (client as Partial<ConfigurableClient>).withOptions === 'function';
+
+/**
+ * A copy of an SDK client that can't reach the network, for mock mode. The SDK's other methods keep
+ * their own reference to the client, so only its `fetch` stops them all. The SDKs report a throwing
+ * `fetch` as a connection error, so the fault is recorded on the execution too, with the request.
+ * A client without `withOptions`, such as a hand-written fake, is returned as it is.
+ */
+function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrapper: string, path: readonly string[]): T {
+  if (!isConfigurable(client)) return client;
+  const guard = async (url: string | URL | Request, init?: RequestInit) => {
+    const request = url instanceof Request ? url : undefined;
+    const href = request?.url ?? String(url);
+    // Both SDKs probe `fetch` with a data: URL before an upload. It never reaches the network.
+    if (href.startsWith('data:')) return new Response();
+    const { origin, pathname } = new URL(href);
+    const error = Error(
+      `${wrapper} blocked ${init?.method ?? request?.method ?? 'GET'} ${origin}${pathname} in mock mode. ` +
+        `Only ${path.join('.')} can be scripted.`,
+    );
+    ctx.fault?.(error);
+    throw error;
+  };
+  const blocked = client.withOptions({ fetch: guard, maxRetries: 0 }) as T & { fetch?: unknown };
+  // A subclass with its own constructor can drop the option.
+  if (blocked !== client && 'fetch' in blocked) blocked.fetch = guard;
+  return blocked;
+}
+
+/**
+ * The SDK clients' public methods that read private fields, which a proxy as `this` doesn't have, so
+ * they run on the client. `post`, `getAPIList` and the like call these. Every other method keeps the
+ * proxy, so a subclass's calls to the replaced method still go through Circuit.
+ */
+const privateFieldMethods: ReadonlySet<string | symbol> = new Set([
+  'request',
+  'requestAPIList',
+  'fetchWithTimeout',
+  'buildRequest',
+  'buildURL',
+]);
+
+/**
+ * `client` with the method at `path` replaced for one execution. In mock mode every other method is
+ * cut off from the network. `withOptions()` returns another wrapped client. `replacement` gets the
+ * client the wrapped one stands for.
+ */
+export function wrapClient<T extends object>(
+  client: T,
+  ctx: ExecutionContext,
+  wrapper: string,
+  path: readonly string[],
+  replacement: (client: T) => Function,
+): T {
+  const base = ctx.mode === 'mock' ? blockNetwork(client, ctx, wrapper, path) : client;
+  return new Proxy(replaceMethod(base, path, replacement(base)), {
+    get(target, key, receiver) {
+      if (key === 'withOptions' && isConfigurable(base))
+        return (options: Record<string, unknown>) =>
+          wrapClient(base.withOptions(options) as T, ctx, wrapper, path, replacement);
+      const value = Reflect.get(target, key, receiver);
+      return privateFieldMethods.has(key) && typeof value === 'function' ? value.bind(base) : value;
     },
   });
 }

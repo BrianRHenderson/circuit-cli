@@ -94,7 +94,17 @@ test('live smoke', { mode: 'live', trials: 3 }, async ({ run, tools }) => {
 
 ## OpenAI and Anthropic SDK agents
 
-If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Other methods, such as the Responses API or `messages.stream`, are not intercepted and call the API directly, so route your agent through the wrapped method. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
+If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Other methods, such as the Responses API or `embeddings.create`, can't be scripted. In mock mode they are blocked before any request is sent, and the execution fails with an error that names the request. In live mode they call the API directly and aren't recorded, so route your agent through the wrapped method. `withOptions()` returns another wrapped client. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
+
+The block has limits:
+
+- A client without `withOptions`, including older SDK versions such as `openai` 4.104.0 and `@anthropic-ai/sdk` 0.39.0, isn't blocked. Its other methods still send real requests in mock mode.
+- The SDKs' WebSocket classes, such as `OpenAIRealtimeWebSocket`, don't use `fetch`, so they aren't blocked.
+- Anthropic token exchanges that use the parent client's `fetch` aren't blocked.
+- An OpenAI client with X.509 workload identity can't be wrapped in mock mode.
+- In mock mode the wrapped client is a copy, so a stub set on your original client doesn't reach it. Set it on the wrapped client.
+
+Two Anthropic helpers are built on `messages.create`, so they behave differently. `messages.parse` goes through the wrapped method: it uses the scripted reply in mock mode and is recorded in both modes. `messages.stream` doesn't work on a wrapped client. In both modes it fails with "messages.create(...).withResponse is not a function", records no fault and leaves an unhandled rejection.
 
 ```ts [src/agent.ts]
 export async function answer(question: string, client: OpenAI, tools: typeof supportTools) {

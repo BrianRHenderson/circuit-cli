@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.9.0
+## [0.10.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.10.0) - 2026-12-22
+
+### Breaking changes
+
+- A suite that never reached the real API can now exit 2 too. In mock mode the wrapped client is a copy, so a stub set on the original client (`client.embeddings.create = fake`) is ignored and the call fails the execution. A client with its own fake `fetch` or a local `baseURL` is blocked as well. To fix such a suite, set the stub on the wrapped client or use the scripted method.
+
+### Fixed
+
+- `wrapOpenAI` and `wrapAnthropic` no longer let other SDK methods reach the network in mock mode. Calls such as `chat.completions.parse`, `responses.create`, `embeddings.create` or `beta.messages.create` used to send real, paid requests that the record didn't show. They now fail the execution with a `harness` error (exit 2) that names the blocked request, even if the agent catches the SDK's connection error. Live mode is unchanged.
+- `withOptions()` on a wrapped client returns another wrapped client instead of crashing with "Cannot read private member".
+- `client.post()`, `client.getAPIList()` and the other request methods on the client itself no longer crash with the same error on a wrapped client. In mock mode they are blocked like any other method.
+
+### Added
+
+- `ExecutionContext` has an optional `fault(error)` method for adapters that have to stop a call Circuit can't control.
+
+## [0.9.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.9.0) - 2026-12-22
 
 ### Breaking changes
 

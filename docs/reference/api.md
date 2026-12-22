@@ -253,13 +253,13 @@ Registers each tool's own `execute` with `tools.intercept`, for live tests.
 
 ### `wrapOpenAI(client, context, { pricing? })`
 
-Returns the client with `chat.completions.create` routed through Circuit: scripted chat completions in mock mode, the real API in live mode. Non-streaming only. Also exports `controlledTools`.
+Returns the client with `chat.completions.create` routed through Circuit: scripted chat completions in mock mode, the real API in live mode. In mock mode, for a client with `withOptions`, any other method that sends a request through the client's `fetch` fails the execution; see the [limits of the block](/guide/wrapping-agents#openai-and-anthropic-sdk-agents). Non-streaming only. Also exports `controlledTools`.
 
 ## `circuit-cli/anthropic`
 
 ### `wrapAnthropic(client, context, { pricing? })`
 
-Returns the client with `messages.create` routed through Circuit: scripted messages in mock mode, the real API in live mode. Non-streaming only. Also exports `controlledTools`.
+Returns the client with `messages.create` routed through Circuit: scripted messages in mock mode, the real API in live mode. In mock mode, for a client with `withOptions`, any other method that sends a request through the client's `fetch` fails the execution; see the [limits of the block](/guide/wrapping-agents#openai-and-anthropic-sdk-agents). Non-streaming only. Also exports `controlledTools`.
 
 ## `circuit-cli/testing`
 

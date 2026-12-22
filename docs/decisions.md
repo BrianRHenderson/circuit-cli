@@ -2,6 +2,15 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Mock mode blocks unrouted SDK calls (0.10.0)
+
+- **Block at `fetch`.** In mock mode, `wrapOpenAI` and `wrapAnthropic` wrap a copy of the client, made with `withOptions`, whose `fetch` refuses every request. The SDKs' other methods keep their own reference to the client, so replacing methods one by one can't stop them. **Rejected:** a list of blocked methods, which goes stale with each SDK release; patching the global `fetch`, which affects unrelated code and misses clients with their own; and changing the user's client, which would leak into live runs and other tests.
+- **A blocked call is a `harness` fault (exit 2).** The SDKs turn a throwing `fetch` into a connection error that agents often catch, so the fault is recorded on the execution. The test setup can't answer the call, so counting it as an agent failure would distort pass rates. **Rejected:** only throwing, which a caught error hides.
+- **`ExecutionContext.fault(error)` is public and optional.** Any adapter may have to stop a call Circuit can't control. It is optional so hand-written contexts still type-check. `runAgent` always provides it. **Rejected:** an internal hook, which custom adapters couldn't use.
+- **Clients without `withOptions` are not blocked.** This covers hand-written fakes and older SDK versions. **Rejected:** throwing when wrapping, which would break the fakes the wrappers support.
+- **Accepted limits.** Stubs set on the original client don't reach the wrapped copy, so set them on the wrapped client. WebSocket classes and Anthropic token exchanges that use the parent client's `fetch` are not blocked. An OpenAI client with X.509 workload identity can't be wrapped in mock mode.
+- **Deferred.** Routing `parse` and `responses.create`, and reporting unrouted live calls, is a later PR.
+
 ## 2026-12-21: Evidence, comparison and review (0.9.0)
 
 - **Evidence failures.** Missing mandatory evidence prevents a conclusive verdict. Capture failures have origin `evidence` and exit 2, since counting them as agent failures (exit 1) would distort pass rates.

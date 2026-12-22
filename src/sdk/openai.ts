@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
 import { partOf, toolCalls } from '../internal.js';
-import { callOriginal, estimate, replaceMethod, requireText, routeModelCall, withSignal, type Pricing } from './route.js';
+import { callOriginal, estimate, requireText, routeModelCall, withSignal, wrapClient, type Pricing } from './route.js';
 
 /** The parts of an OpenAI chat completion Circuit reads and writes. */
 export interface OpenAIChatCompletion {
@@ -106,9 +106,10 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
 /**
  * The same client, with `chat.completions.create` going through Circuit: scripted replies in
  * mock mode, the real API in live mode. Replies keep OpenAI's shape. Streaming is unsupported.
+ * In mock mode, any other method that would send a request fails the execution instead.
  */
 export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContext, options: WrapOpenAIOptions = {}): T {
-  return replaceMethod(client, path, async (params: OpenAIParams, requestOptions?: { signal?: AbortSignal }) => {
+  return wrapClient(client, ctx, 'wrapOpenAI', path, (real) => async (params: OpenAIParams, requestOptions?: { signal?: AbortSignal }) => {
     if (params.stream) throw Error('Streaming is unsupported by wrapOpenAI.');
     return routeModelCall<OpenAIChatCompletion>(ctx, {
       input: {
@@ -117,7 +118,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContex
         tools: (params.tools ?? []).flatMap((t) => (t.function ? [t.function.name] : [])),
       },
       send: (signal) =>
-        callOriginal(client, path, params, withSignal(requestOptions, signal)) as Promise<OpenAIChatCompletion>,
+        callOriginal(real, path, params, withSignal(requestOptions, signal)) as Promise<OpenAIChatCompletion>,
       normalize: (reply) => normalize(reply, options.pricing),
       synthesize: (response, usage) => synthesize(response, params.model, usage),
     });
