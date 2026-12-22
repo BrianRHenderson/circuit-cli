@@ -109,15 +109,19 @@ A model server that's down or overloaded isn't the agent's fault, so it shouldn'
 The HTTP part applies only to calls that go through Circuit, such as `chat.completions.create` or `messages.create` on a wrapped client, or `context.callModel`. The same status on any other error is the agent's failure, because an app may use 502 for a reply it can't use. If your agent calls the provider directly, tell Circuit which errors are outages:
 
 ```ts
+import OpenAI from 'openai';
 import { defineAdapter, isTransportFailure } from 'circuit-cli';
 
 const agent = defineAdapter({
   name: 'support',
   capabilities: { tools: 'unavailable', models: 'unavailable', live: true },
-  isInfrastructure: isTransportFailure, // any HTTP 429 or 5xx, wherever it was thrown
+  // Only the provider's errors. A 502 that the app throws itself still fails the trial.
+  isInfrastructure: (error) => error instanceof OpenAI.APIError && isTransportFailure(error),
   execute: (question: string) => supportAgent(question),
 });
 ```
+
+If your app doesn't use these statuses for its own errors, you can set `isInfrastructure: isTransportFailure`. It's the broad option: any HTTP 429 or 5xx counts, wherever it was thrown.
 
 A provider that turns an HTTP error into a plain `Error('HTTP 503')` hides the cause. Throw an `InfrastructureError` instead, or keep the original error as `cause`:
 
