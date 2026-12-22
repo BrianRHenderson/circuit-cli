@@ -351,9 +351,8 @@ export async function runTrials(
       const markCritical = () => {
         result.critical ||= result.findings.some((f) => f.critical && f.verdict === 'fail');
       };
-      // Live runs never use scripts, so a test written for both modes always has some left there.
       const markUnused = () => {
-        const unused = result.records.some((record) => record.mode === 'live') ? undefined : unusedScripts(env);
+        const unused = unusedScripts(env);
         if (unused) result.unusedScripts = unused;
         return unused;
       };

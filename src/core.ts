@@ -41,6 +41,7 @@ import {
   type Usage,
 } from './records.js';
 import { liveCapabilityMessage, MAX_TIMER_MS, raceAbort, usageCoverage } from './internal.js';
+import { markLive } from './unused-scripts.js';
 import { readState, type StateReader } from './state.js';
 export type { StateReader } from './state.js';
 export * from './records.js';
@@ -551,6 +552,7 @@ export async function runAgent<I, O>(
       .parse(options.trial ?? 1);
     turnId = identifier.nullable().parse(options.turnId ?? null);
     mode = z.enum(['mock', 'live']).parse(options.mode ?? 'mock');
+    if (mode === 'live') markLive(env);
     meta = metadataSchema.parse(
       snapshot({
         ...unknownMetadata,

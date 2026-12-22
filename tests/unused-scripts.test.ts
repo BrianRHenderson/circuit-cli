@@ -72,9 +72,19 @@ describe('unused scripted replies', () => {
     const report = await runTrials(async (env) => {
       script(env);
       env.model.connect(() => ({ result: { type: 'text', text: 'live' } }));
-      env.records.push(await runAgent(agent, { input: { models: 1 }, mode: 'live' }, env));
+      await runAgent(agent, { input: { models: 1 }, mode: 'live' }, env);
     }, { trials: 1, strictScripts: true });
     expect(report.verdict).toBe('pass');
+    expect(report.trials[0]).not.toHaveProperty('unusedScripts');
+  });
+
+  unit('are not reported for a live run that the trial limit cut off', async () => {
+    const report = await runTrials(async (env) => {
+      script(env);
+      env.model.connect(() => new Promise<never>(() => {}));
+      await runAgent(agent, { input: { models: 1 }, mode: 'live' }, env);
+    }, { trials: 1, timeout: 30 });
+    expect(report.trials[0]!.error).toContain('Trial timed out');
     expect(report.trials[0]).not.toHaveProperty('unusedScripts');
   });
 
@@ -121,7 +131,7 @@ describe('model.respond with a function', () => {
 
   unit('an invalid reply fails the call', async () => {
     const env = createEnvironment();
-    env.model.respond(() => ({ type: 'text', text: '' }));
+    env.model.respond((_input, _signal) => ({ type: 'text', text: '' }));
     await expect(runAgent(agent, { input: { models: 1 } }, env)).rejects.toThrow();
   });
 });

@@ -128,6 +128,8 @@ export class ModelController {
     return this;
   }
   /** Scripts one reply. A function builds it from the call's input, and also answers one call. */
+  respond(reply: ModelHandler<unknown>, usage?: Usage): this;
+  respond(result: unknown, usage?: Usage): this;
   respond(result: unknown, usage: Usage = {}) {
     this.queue.push(async (input, signal) => ({
       result: responseSchema.parse(snapshot(typeof result === 'function' ? await result(input, signal) : result)),

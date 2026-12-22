@@ -22,6 +22,7 @@ import { conversations, type Run } from './conversation.js';
 import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
+import { markLive } from './unused-scripts.js';
 import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
 import { liveCapabilityMessage } from './internal.js';
 import { testLimit, trialLimit } from './trial-limits.js';
@@ -224,6 +225,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                   { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
                   cli ?? {},
                 );
+                if (limits.mode === 'live') markLive(env);
                 if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live))
                   throw new ConfigurationError(liveCapabilityMessage(agent));
               } catch (error) {

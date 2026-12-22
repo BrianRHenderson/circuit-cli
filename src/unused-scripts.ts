@@ -1,6 +1,6 @@
 // Scripted replies a trial never used. They often mean the agent stopped early or took another path,
 // which nothing else in a passing test would show.
-import type { Environment } from './controllers.js';
+import type { Environment, ModelController } from './controllers.js';
 
 export interface UnusedScripts {
   /** Model replies that no call used. */
@@ -9,8 +9,19 @@ export interface UnusedScripts {
   toolReplies: { name: string; count: number }[];
 }
 
-/** What is left of the scripts, or undefined when every one-time reply was used. */
+/**
+ * Environments that a live run was started with, even one that was refused or cut off. They are kept
+ * by their model controller, because each run gets its own copy of the environment object.
+ */
+const live = new WeakSet<ModelController>();
+/** Live runs never use scripts, so a test written for both modes always has some left there. */
+export function markLive({ model }: Environment) {
+  live.add(model);
+}
+
+/** What is left of the scripts, or undefined when every one-time reply was used or a live run was started. */
 export function unusedScripts({ model, tools }: Environment): UnusedScripts | undefined {
+  if (live.has(model)) return undefined;
   const unused = { modelReplies: model.unused(), toolReplies: tools.unused() };
   return unused.modelReplies || unused.toolReplies.length ? unused : undefined;
 }

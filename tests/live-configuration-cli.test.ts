@@ -14,7 +14,7 @@ beforeAll(() => {
       execute: (_, ctx) => { writeFileSync(ctx.mode === 'live' ? 'bad-live-called' : 'bad-called', 'yes'); return 'ok'; } });
     const good = defineAdapter({ name: 'online', capabilities: { tools: 'unavailable', models: 'unavailable', live: true },
       execute: () => { writeFileSync('good-called', 'yes'); return 'ok'; } });
-    test('blocked', { mode: 'live', trials: 5 }, async ({ run }) => { await run(bad, { input: null }); });
+    test('blocked', { mode: 'live', trials: 5 }, async ({ run, model }) => { model.respondWithText('for mock mode'); await run(bad, { input: null }); });
     test('plain', { mode: 'live' }, async ({ run }) => { await run(() => 'ok', { input: null }); });
     test('unrelated', { mode: 'live' }, async ({ run }) => { await run(good, { input: null }); });
     test('mock', { mode: 'mock' }, async ({ run }) => { await run(bad, { input: null }); });
@@ -91,6 +91,8 @@ test('groups live configuration errors and accounts for blocked trials', { timeo
   expect(terminal.status).toBe(2);
   expect(terminal.stdout).toContain('scenario.test.js');
   expect(terminal.stdout).toContain('5 blocked trials');
+  // The script is for mock mode; a refused live run doesn't make it an unused reply.
+  expect(terminal.stdout).not.toContain('unused scripted replies');
   expect(terminal.stdout.match(/Adapter "offline" requires capabilities\.live: true/g)).toHaveLength(1);
   expect(existsSync(join(sandbox.dir, 'good-called'))).toBe(true);
   // The mock test calls the same adapter; its marker confirms mock execution remains available.
