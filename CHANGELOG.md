@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.38.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.1) - 2026-12-22
+
+### Added
+
+- `--help` after any command, and `circuit help` with any command's name, lists its options. Before, only `init` and `test` had a page, and `inspect --help` looked for a file with that name.
+
+### Fixed
+
+- `inspect`, `replay` and `diff` refuse an unknown option by name, with a suggestion for a typo.
+- `circuit help` with a name that isn't a command says so, and exits with 2.
+- A wrong flag is reported before the config loads.
+
 ## [0.38.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.0) - 2026-12-22
 
 ### Breaking changes
