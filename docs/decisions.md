@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Evidence has its own folder, and `attach` (0.38.0)
+
+- **Records, attachments and baselines each have a folder.** Replay can tell records from other files by where they are, and a project can commit baselines without the rest. **Rejected:** skipping files by their shape, because a damaged record would then be skipped as well.
+- **`attach` copies at once.** Records wait in memory for the verdict, but a test often removes its files in a cleanup, before the verdict is known. **Rejected:** keeping the content in memory, because a video or a trace can be large.
+- **Circuit deletes only what it made.** A list of paths can't say whether a file is temporary. This replaces the rule from 0.10.0, which deleted listed files inside the evidence folder.
+- **Attached files aren't redacted.** Circuit can't redact an image or an unknown format, and a half-redacted file looks safe. The docs say so in both places.
+
 ## 2026-12-22: Smaller reports (0.37.0)
 
 - **Records and findings are only in `attempts`.** A trial keeps its outcome (`verdict`, `error`, `artifacts`), which is small and what most readers want first. **Rejected:** dropping the attempts and keeping the trial's copy, because a retried trial would lose the evidence of the outage.

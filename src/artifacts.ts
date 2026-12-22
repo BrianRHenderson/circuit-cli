@@ -5,6 +5,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateExecution, type Execution } from './records.js';
 import { redactExecution, type Redaction } from './redaction.js';
 
+/** Folders below the evidence `directory`: one file per record, the files that tests attached, and baselines. */
+export const runsFolder = 'runs';
+export const attachmentsFolder = 'attachments';
+export const baselinesFolder = 'baselines';
+
 export function safeEvidence(record: Execution, options?: Redaction): Execution {
   const original = validateExecution(record);
   const safe = redactExecution(original, options) as Execution;
@@ -23,7 +28,7 @@ export async function saveExecution(execution: Execution, path: string, redactio
     flag: 'wx',
   });
 }
-export async function storeExecution(record: Execution, dir = '.circuit', options?: Redaction) {
+export async function storeExecution(record: Execution, dir = join('.circuit', runsFolder), options?: Redaction) {
   if (!/^[a-zA-Z0-9_-]+$/.test(record.id) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(record.id))
     throw Error('Invalid execution ID for artifact storage.');
   const path = join(dir, record.id + '.json');
@@ -70,11 +75,16 @@ export async function* iterateExecutions(directory: string): AsyncGenerator<Exec
       });
       return;
     }
+    // Beside `runs`, these are Circuit's own folders and hold no records.
+    const ownFolders = entries.some((entry) => entry.isDirectory() && entry.name === runsFolder)
+      ? [attachmentsFolder, baselinesFolder]
+      : [];
     for (const entry of entries) {
       const source = relative ? relative + '/' + entry.name : entry.name;
       if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) await discover(source);
-      else if (entry.isFile() && /\.(?:json|jsonl)$/.test(entry.name)) files.push(source);
+      if (entry.isDirectory()) {
+        if (!ownFolders.includes(entry.name)) await discover(source);
+      } else if (entry.isFile() && /\.(?:json|jsonl)$/.test(entry.name)) files.push(source);
     }
   }
   await discover('');

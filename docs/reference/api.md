@@ -37,8 +37,9 @@ A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials]
 | `critical(fn)` | Run a check that must pass in every trial |
 | `onCleanup(fn)` | Register cleanup, run in reverse order |
 | `fault(error)` | Record a capture failure or `ConfigurationError` that makes the attempt an error even if the callback catches it. The first fault wins; a `ConfigurationError` also stops scheduling. Circuit's `run` calls it for you |
+| `attach(path)` | Keep a copy of a file with the evidence of a trial that doesn't pass. See [Attaching files](/guide/execution-records#attaching-files) |
 | `trial`, `trialId`, `signal` | Trial number, ID and abort signal |
-| `records`, `findings`, `artifacts` | What the trial has produced so far. Under `artifacts: 'on-failure'`, `artifacts` is filled only after a non-passing trial ends |
+| `records`, `findings`, `artifacts` | What the trial has produced so far. Under `artifacts: 'on-failure'`, records are added to `artifacts` only after a non-passing trial ends |
 
 Vitest's own test context (`task`, `expect`, `skip`, …) is available too.
 
@@ -184,7 +185,7 @@ Checks a whole execution record that you have as a value and returns it, or thro
 | Export | Description |
 | --- | --- |
 | `saveExecution(record, path, redaction?)` | Write a record to a new file |
-| `storeExecution(record, dir?, redaction?)` | Write a record named by its ID; returns the path |
+| `storeExecution(record, dir?, redaction?)` | Write a record named by its ID, in `.circuit/runs` by default; returns the path |
 | `loadExecution(path)` | Load and validate one record |
 | `loadExecutions(path)` | Load and validate every record in a JSON or JSONL file |
 | `replayExecution(record)` | Return a copy with `mode: 'replay'` and `provenance.replayOf` set |
