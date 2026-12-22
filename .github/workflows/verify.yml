@@ -8,15 +8,21 @@ permissions:
   contents: read
 jobs:
   checks:
+    name: checks (${{ matrix.os }}${{ matrix.node != 22 && format(', Node {0}', matrix.node) || '' }})
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
+        node: [22]
+        # The oldest Node that package.json allows, on one system.
+        include:
+          - os: ubuntu-latest
+            node: 20.19.0
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm check

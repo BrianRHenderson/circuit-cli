@@ -42,7 +42,7 @@ function advice(gap: Gap): Advice {
       return gap.metric === 'cost'
         ? {
             reason: 'at least one model call has no cost.',
-            fix: "Set pricing on the adapter or wrapper to estimate cost from tokens, or give scripted usage a cost and a source.",
+            fix: 'Set pricing on the adapter or wrapper to estimate cost from tokens, or give scripted usage a cost and a source.',
             link: docs + 'guide/scripting-models#usage-and-cost',
           }
         : {

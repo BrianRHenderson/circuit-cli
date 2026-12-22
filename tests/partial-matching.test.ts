@@ -1,5 +1,13 @@
 import { describe, expect as vitestExpect, test } from 'vitest';
-import { createEnvironment, dataset, defineAdapter, expect, findingsFor, runAgent, type Execution } from '../src/index.js';
+import {
+  createEnvironment,
+  dataset,
+  defineAdapter,
+  expect,
+  findingsFor,
+  runAgent,
+  type Execution,
+} from '../src/index.js';
 import { describeExpected } from '../src/asymmetric.js';
 import { assertionScope } from '../src/matchers.js';
 

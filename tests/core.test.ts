@@ -141,11 +141,7 @@ describe('controlled tools', () => {
       return (await ctx.callModel()).type;
     },
   });
-  test('records request, completion, arguments, model and immutable evidence', async ({
-    run,
-    tools,
-    model,
-  }) => {
+  test('records request, completion, arguments, model and immutable evidence', async ({ run, tools, model }) => {
     tools.mock('read', { ok: true });
     model.respondWithText('done');
     const result = await run(agent, { input: '123' });
@@ -202,9 +198,7 @@ describe('matcher coverage', () => {
       const execution = withCoverage(coverage);
       for (const count of [1, 2]) {
         vitestExpect(() => expect(execution).toHaveCalledToolTimes('read', count)).toThrow(InconclusiveError);
-        vitestExpect(() => expect(execution).not.toHaveCalledToolTimes('read', count)).toThrow(
-          InconclusiveError,
-        );
+        vitestExpect(() => expect(execution).not.toHaveCalledToolTimes('read', count)).toThrow(InconclusiveError);
       }
       vitestExpect(() => expect(execution).toHaveCalledToolTimes('read', 0)).toThrow();
       expect(execution).not.toHaveCalledToolTimes('read', 0);
@@ -218,17 +212,13 @@ describe('matcher coverage', () => {
       );
       expect(execution).toHaveCalledToolsInOrder(['read']);
       vitestExpect(() => expect(execution).not.toHaveCalledToolsInOrder(['read'])).toThrow();
-      vitestExpect(() => expect(execution).not.toHaveCalledToolsInOrder(['missing'])).toThrow(
-        InconclusiveError,
-      );
+      vitestExpect(() => expect(execution).not.toHaveCalledToolsInOrder(['missing'])).toThrow(InconclusiveError);
       expect(execution).toHaveCompletedTool('read');
       vitestExpect(() => expect(execution).not.toHaveCompletedTool('read')).toThrow();
       vitestExpect(() => expect(execution).not.toHaveCompletedTool('missing')).toThrow(InconclusiveError);
       expect(execution).toHaveToolResult('read', 'ok');
       vitestExpect(() => expect(execution).not.toHaveToolResult('read', 'ok')).toThrow();
-      vitestExpect(() => expect(execution).not.toHaveToolResult('read', 'missing')).toThrow(
-        InconclusiveError,
-      );
+      vitestExpect(() => expect(execution).not.toHaveToolResult('read', 'missing')).toThrow(InconclusiveError);
       vitestExpect(() => expect(execution).toHaveUsedOnlyTools(['read'])).toThrow(InconclusiveError);
       vitestExpect(() => expect(execution).toHaveNoToolErrors()).toThrow(InconclusiveError);
       vitestExpect(() => expect(execution).not.toHaveNoToolErrors()).toThrow(InconclusiveError);
@@ -241,9 +231,7 @@ describe('matcher coverage', () => {
     expect(complete).not.toHaveCalledTool('missing');
     vitestExpect(() => expect(complete).not.toHaveCalledToolTimes('read', 1)).toThrow();
     for (const count of [-1, 0.5, Infinity, NaN])
-      vitestExpect(() => expect(complete).toHaveCalledToolTimes('read', count)).toThrow(
-        'nonnegative safe integer',
-      );
+      vitestExpect(() => expect(complete).toHaveCalledToolTimes('read', count)).toThrow('nonnegative safe integer');
     const failed = {
       ...withCoverage('partial'),
       events: [...recorded.events, { ...recorded.events[1]!, type: 'tool.failed' as const }],
@@ -271,9 +259,7 @@ describe('schema matching', () => {
     expect({ orders: [{ amount: 4, extra: true }] }).toMatchSchema(schema);
     expect({ orders: [{ amount: 0 }] }).not.toMatchSchema(schema);
     vitestExpect(() => expect({ orders: [{ amount: 0 }] }).toMatchSchema(schema)).toThrow('/orders/0/amount');
-    vitestExpect(() => expect({ orders: [{ amount: 4 }] }).not.toMatchSchema(schema)).toThrow(
-      'not to match schema',
-    );
+    vitestExpect(() => expect({ orders: [{ amount: 4 }] }).not.toMatchSchema(schema)).toThrow('not to match schema');
     expect(42).toMatchSchema((value: unknown) => typeof value === 'number');
     expect('x').toMatchSchema({
       safeParse: (value: unknown) => ({ success: typeof value === 'string', error: 'not a string' }),
@@ -282,9 +268,9 @@ describe('schema matching', () => {
     expect(null).toMatchSchema(true);
     expect(null).not.toMatchSchema(false);
     vitestExpect(() => expect('x').toMatchSchema({ type: 'unknown' })).toThrow();
-    vitestExpect(() =>
-      expect('x').toMatchSchema((() => 'yes') as unknown as (value: unknown) => boolean),
-    ).toThrow('boolean');
+    vitestExpect(() => expect('x').toMatchSchema((() => 'yes') as unknown as (value: unknown) => boolean)).toThrow(
+      'boolean',
+    );
   });
 });
 describe('reliability and evidence', () => {
@@ -301,10 +287,9 @@ describe('reliability and evidence', () => {
   vitestTest('redacts artifacts, validates versions, and evaluates recorded evidence', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-'));
     try {
-      const execution = await runAgent(
-        (input: { password: string }) => ({ answer: 'yes', apiKey: input.password }),
-        { input: { password: 'secret-value' } },
-      );
+      const execution = await runAgent((input: { password: string }) => ({ answer: 'yes', apiKey: input.password }), {
+        input: { password: 'secret-value' },
+      });
       const path = join(dir, 'run.json');
       await saveExecution(execution, path);
       const replay = await loadExecution(path);
@@ -333,7 +318,10 @@ describe('reliability and evidence', () => {
             };
           },
         }),
-      ).resolves.toMatchObject({ verdict: 'inconclusive', explanation: vitestExpect.stringContaining('nonexistent evidence') });
+      ).resolves.toMatchObject({
+        verdict: 'inconclusive',
+        explanation: vitestExpect.stringContaining('nonexistent evidence'),
+      });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

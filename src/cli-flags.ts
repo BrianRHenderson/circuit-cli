@@ -29,7 +29,8 @@ export interface TakenFlags<Name extends string = string> {
   values(name: Name): readonly string[];
 }
 
-const spellings = (flags: readonly Flag[]) => flags.flatMap((flag) => (flag.alias ? [flag.name, flag.alias] : [flag.name]));
+const spellings = (flags: readonly Flag[]) =>
+  flags.flatMap((flag) => (flag.alias ? [flag.name, flag.alias] : [flag.name]));
 
 const misused = (name: string) => Error('Option ' + name + ' was given twice, or with a value it does not take.');
 
@@ -88,7 +89,11 @@ function distance(a: string, b: string) {
 export function nearestFlag(flag: string, flags: readonly Flag[]): string | undefined {
   const name = normalize(flag);
   const [best] = spellings(flags)
-    .map((candidate) => ({ candidate, edits: distance(name, normalize(candidate)), length: normalize(candidate).length }))
+    .map((candidate) => ({
+      candidate,
+      edits: distance(name, normalize(candidate)),
+      length: normalize(candidate).length,
+    }))
     .filter(({ edits, length }) => edits <= (Math.min(length, name.length) < 6 ? 1 : 2))
     .sort((a, b) => a.edits - b.edits);
   return best?.candidate;
@@ -110,7 +115,10 @@ export function refuseLookalikes(rest: readonly string[], flags: readonly Flag[]
 }
 
 /** Throws on any leftover flag. For a command that doesn't pass flags on. */
-export function refuseFlags(rest: readonly string[], command: { name: string; flags: readonly Flag[]; project: boolean }) {
+export function refuseFlags(
+  rest: readonly string[],
+  command: { name: string; flags: readonly Flag[]; project: boolean },
+) {
   refuseLookalikes(rest, commandFlags(command));
   const unknown = rest.find((arg) => /^-./.test(arg));
   if (unknown) throw Error('Unknown option ' + unknown.split('=')[0] + '. Run circuit help ' + command.name + '.');

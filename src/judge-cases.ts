@@ -166,4 +166,3 @@ export async function caseRecord(item: JudgeCase, caseFile: string): Promise<Exe
   if (item.record !== undefined) return loadExecution(resolve(dirname(caseFile), item.record));
   return syntheticRecord({ id: item.id, input: item.input, output: item.output, toolCalls: item.toolCalls });
 }
-

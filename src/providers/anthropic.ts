@@ -45,7 +45,8 @@ const messageSchema = z.object({
 type Message = z.infer<typeof messageSchema>;
 
 function tokenUsage(usage: NonNullable<Message['usage']>) {
-  const inputTokens = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  const inputTokens =
+    usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
   return {
     tokens: inputTokens + usage.output_tokens,
     inputTokens,
@@ -74,8 +75,7 @@ function readReply(message: Message, maxTokens: number): TransportReply {
 
 /** A client for Anthropic's Messages API that asks for JSON in a given shape. */
 export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxModelCallCost'>): StructuredModel {
-  if (!options.model || (!options.apiKey && !options.baseURL))
-    throw Error('Configure a model and API key explicitly.');
+  if (!options.model || (!options.apiKey && !options.baseURL)) throw Error('Configure a model and API key explicitly.');
   const maxTokens = z
     .int()
     .positive()
@@ -108,5 +108,9 @@ export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxMode
 }
 
 export function anthropicEvaluator(options: AnthropicEvaluatorOptions): Evaluator {
-  return modelEvaluator({ provider: 'anthropic', model: options.model }, anthropicModel(options), options.maxModelCallCost);
+  return modelEvaluator(
+    { provider: 'anthropic', model: options.model },
+    anthropicModel(options),
+    options.maxModelCallCost,
+  );
 }

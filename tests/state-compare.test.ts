@@ -8,10 +8,17 @@ const order = (status: string, updatedAt: string) => ({
   id: 'O-1',
   status,
   updatedAt,
-  items: [{ id: 'x1', sku: 'A' }, { id: 'x2', sku: 'B' }],
+  items: [
+    { id: 'x1', sku: 'A' },
+    { id: 'x2', sku: 'B' },
+  ],
 });
 // Declares full coverage, so a trace diff of two runs that differ only in state is conclusive.
-const agent = defineAdapter({ name: 'writer', capabilities: { tools: 'complete', models: 'complete' }, execute: () => 'ok' });
+const agent = defineAdapter({
+  name: 'writer',
+  capabilities: { tools: 'complete', models: 'complete' },
+  execute: () => 'ok',
+});
 const withState = (state: Record<string, unknown>) => runAgent(agent, { input: 'go', state: () => state });
 
 test('ignore paths leave out fields, array items and whole entries', async () => {
@@ -48,14 +55,26 @@ test('trace diffs compare state, minus ignored paths', async () => {
 
 async function runOf(...states: Record<string, unknown>[]): Promise<RunReport> {
   let trial = 0;
-  const report = await runTrials(async (env) => {
-    env.records.push(await withState(states[trial++ % states.length]!));
-  }, { trials: states.length });
+  const report = await runTrials(
+    async (env) => {
+      env.records.push(await withState(states[trial++ % states.length]!));
+    },
+    { trials: states.length },
+  );
   return {
     version: 2,
     errors: [],
     exitCode: 0,
-    cases: [{ id: 'a', name: 'case', location: 'file', verdict: 'pass', message: '', report: { ...report, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
+    cases: [
+      {
+        id: 'a',
+        name: 'case',
+        location: 'file',
+        verdict: 'pass',
+        message: '',
+        report: { ...report, fixtureHash: 'f', configHash: 'c', testId: 'a' },
+      },
+    ],
   };
 }
 

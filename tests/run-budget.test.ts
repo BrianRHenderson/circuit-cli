@@ -4,7 +4,18 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createEnvironment, createEvaluator, defineConfig, evaluate, ollamaEvaluator, openAIEvaluator, runAgent, type Adapter, type Evaluator, type ModelReply } from '../src/index.js';
+import {
+  createEnvironment,
+  createEvaluator,
+  defineConfig,
+  evaluate,
+  ollamaEvaluator,
+  openAIEvaluator,
+  runAgent,
+  type Adapter,
+  type Evaluator,
+  type ModelReply,
+} from '../src/index.js';
 import { costUnits } from '../src/cost-units.js';
 import { junit } from '../src/report.js';
 import { connectRunBudget, serveRunBudget } from '../src/run-budget-ipc.js';
@@ -94,10 +105,13 @@ describe('workers', () => {
   it('get an error, not a refusal, for a bad token or cost', async () => {
     const server = await serveRunBudget({ cost: 1 });
     try {
-      const stranger = await Promise.resolve(connectRunBudget({ ...server.endpoint, token: 'x' }).start()).catch((e: unknown) => e);
+      const stranger = await Promise.resolve(connectRunBudget({ ...server.endpoint, token: 'x' }).start()).catch(
+        (e: unknown) => e,
+      );
       expect(stranger).toMatchObject({ message: 'Invalid run budget token' });
       expect(stranger).not.toBeInstanceOf(BudgetBlockedError);
-      for (const cost of [-1, NaN]) await expect(connectRunBudget(server.endpoint).charge(cost)).rejects.toThrow(/cost/);
+      for (const cost of [-1, NaN])
+        await expect(connectRunBudget(server.endpoint).charge(cost)).rejects.toThrow(/cost/);
       expect(server.snapshot()).toMatchObject({ modelCalls: 0, cost: 0 });
     } finally {
       await server.close();
@@ -262,8 +276,11 @@ describe('circuit test', () => {
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'circuit-run-budget-'));
     await new Promise<void>((done, reject) =>
-      execFile(process.execPath, [resolve(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], { cwd: repo }, (error, stdout) =>
-        error ? reject(Error(stdout)) : done(),
+      execFile(
+        process.execPath,
+        [resolve(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'],
+        { cwd: repo },
+        (error, stdout) => (error ? reject(Error(stdout)) : done()),
       ),
     );
   }, 60000);
@@ -333,5 +350,7 @@ describe('circuit test', () => {
 
 it('is part of JUnit reports', () => {
   const runBudget = new RunBudgetCounter({ modelCalls: 1 }).snapshot();
-  expect(junit({ version: 2, cases: [], errors: [], exitCode: 0, runBudget })).toContain('&quot;limit&quot;:{&quot;modelCalls&quot;:1}');
+  expect(junit({ version: 2, cases: [], errors: [], exitCode: 0, runBudget })).toContain(
+    '&quot;limit&quot;:{&quot;modelCalls&quot;:1}',
+  );
 });

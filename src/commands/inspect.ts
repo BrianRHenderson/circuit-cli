@@ -12,6 +12,7 @@ export const inspectCommand = defineCommand({
     const [file] = args;
     if (!file || args.length > 1) throw Error('Specify an execution artifact.');
     await lstat(file);
-    for (const record of await loadExecutions(file)) console.log(JSON.stringify(safeEvidence(record, redaction), null, 2));
+    for (const record of await loadExecutions(file))
+      console.log(JSON.stringify(safeEvidence(record, redaction), null, 2));
   },
 });

@@ -85,10 +85,19 @@ test('a missing call is unknown when both records can miss calls', async () => {
     return runAgent(agent, { input }, env);
   };
   const [called, not] = await Promise.all([run('go'), run('stay')]);
-  const result = compareTraces(called, validateExecution({ ...not, input: 'go', events: not.events.map((e) => (e.type === 'agent.started' ? { ...e, input: 'go' } : e)) }));
+  const result = compareTraces(
+    called,
+    validateExecution({
+      ...not,
+      input: 'go',
+      events: not.events.map((e) => (e.type === 'agent.started' ? { ...e, input: 'go' } : e)),
+    }),
+  );
   expect(result.verdict).toBe('inconclusive');
   expect(result.findings).toContainEqual({
-    path: 'operations.layer0.tool:read.count', kind: 'unknown', reason: 'operation coverage is incomplete',
+    path: 'operations.layer0.tool:read.count',
+    kind: 'unknown',
+    reason: 'operation coverage is incomplete',
   });
 });
 
@@ -114,7 +123,9 @@ test('compares messages, memory and outputs in order', async () => {
   const count = { path: 'events.messages.count', kind: 'difference', left: 1, right: 2 };
   expect(compareTraces(await run(['a']), await run(['a', 'b'])).findings).toContainEqual(count);
   expect(compareTraces(await run(['a'], 'partial'), await run(['a', 'b'], 'partial')).findings).toContainEqual({
-    path: 'events.messages.count', kind: 'unknown', reason: 'coverage is incomplete',
+    path: 'events.messages.count',
+    kind: 'unknown',
+    reason: 'coverage is incomplete',
   });
 });
 
@@ -151,7 +162,8 @@ test('message coverage is checked when there are messages, or when it differs', 
         name: 'chat',
         capabilities: { tools: 'complete', models: 'complete', messages },
         execute(_input, ctx) {
-          if (messages !== 'unavailable') ctx.observe({ type: 'message', message: { role: 'assistant', content: 'a' } });
+          if (messages !== 'unavailable')
+            ctx.observe({ type: 'message', message: { role: 'assistant', content: 'a' } });
           return 'done';
         },
       }),
@@ -203,11 +215,7 @@ test('reports all tied parallel changes before later changes', async () => {
   const a = await capture();
   const b = JSON.parse(JSON.stringify(a));
   for (const event of b.events) {
-    if (
-      event.type === 'tool.succeeded' &&
-      (event.name === 'read' || event.name === 'write') &&
-      event.sequence < 8
-    )
+    if (event.type === 'tool.succeeded' && (event.name === 'read' || event.name === 'write') && event.sequence < 8)
       event.result = { ok: false };
     if (event.type === 'model.responded') event.usage.tokens = 99;
   }
@@ -251,8 +259,7 @@ test('CLI returns verdict exit codes and redacts both streams', async () => {
       metrics: metrics(a.events, { ...a.provenance.capabilities, tools: 'partial' }, a.metrics.durationMs),
     };
     const masked = JSON.parse(JSON.stringify(a));
-    masked.events.find((event: { type: string }) => event.type === 'model.requested').input =
-      'secret-SENTINEL';
+    masked.events.find((event: { type: string }) => event.type === 'model.requested').input = 'secret-SENTINEL';
     for (const [name, value] of Object.entries({ a, b, partial, masked }))
       await writeFile(join(dir, `${name}.json`), JSON.stringify(value));
     await writeFile(join(dir, 'invalid.json'), '{"secret-SENTINEL":');
@@ -264,14 +271,7 @@ test('CLI returns verdict exit codes and redacts both streams', async () => {
     const run = (left: string, right: string) =>
       spawnSync(
         process.execPath,
-        [
-          cli,
-          'diff',
-          join(dir, left),
-          join(dir, right),
-          '--circuit-config',
-          join(dir, 'circuit.config.mjs'),
-        ],
+        [cli, 'diff', join(dir, left), join(dir, right), '--circuit-config', join(dir, 'circuit.config.mjs')],
         { cwd: dir, encoding: 'utf8' },
       );
     for (const [left, right, code] of [

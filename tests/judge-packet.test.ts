@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { judgePrompt } from '../src/judge-protocol.js';
-import { evaluate, ollamaEvaluator, openAIEvaluator, runAgent, type Evaluator, type Execution } from '../src/index.js';
-import { createEnvironment, defineAdapter, type ExecutionContext } from '../src/index.js';
+import {
+  createEnvironment,
+  defineAdapter,
+  evaluate,
+  ollamaEvaluator,
+  openAIEvaluator,
+  runAgent,
+  type Evaluator,
+  type Execution,
+  type ExecutionContext,
+} from '../src/index.js';
 
 async function toolRun() {
   const env = createEnvironment();
@@ -23,14 +32,22 @@ describe('what a judge sees', () => {
     const record = await toolRun();
     const { user } = judgePrompt(record, { criterion: 'x' });
     const { evidence } = JSON.parse(user);
-    expect(evidence.events.map((e: { id: string; type: string; parentId?: string }) => [e.id, e.type, e.parentId])).toEqual([
+    expect(
+      evidence.events.map((e: { id: string; type: string; parentId?: string }) => [e.id, e.type, e.parentId]),
+    ).toEqual([
       ['e1', 'agent.started', undefined],
       ['e2', 'tool.requested', 'e1'],
       ['e3', 'tool.started', 'e2'],
       ['e4', 'tool.succeeded', 'e3'],
       ['e5', 'agent.completed', 'e1'],
     ]);
-    expect(evidence.events[3]).toEqual({ id: 'e4', parentId: 'e3', type: 'tool.succeeded', name: 'getOrder', result: { status: 'shipped' } });
+    expect(evidence.events[3]).toEqual({
+      id: 'e4',
+      parentId: 'e3',
+      type: 'tool.succeeded',
+      name: 'getOrder',
+      result: { status: 'shipped' },
+    });
     expect(evidence.state).toEqual([expect.objectContaining({ id: 's1', name: 'order', value: { id: 7 } })]);
     expect(evidence).toMatchObject({
       status: 'completed',
@@ -94,7 +111,9 @@ describe('the reply', () => {
     const record = await toolRun();
     const { parse } = judgePrompt(record, { criterion: 'x' });
     for (const id of ['e6', record.id, record.events[0]!.id])
-      expect(() => parse(reply({ ids: ['e1', id] }))).toThrow(`The judge cited "${id}", which is not in the evidence it was given.`);
+      expect(() => parse(reply({ ids: ['e1', id] }))).toThrow(
+        `The judge cited "${id}", which is not in the evidence it was given.`,
+      );
   });
 });
 
@@ -111,9 +130,13 @@ describe('OpenAI and Ollama settings', () => {
 
   test('temperature and effort are sent only when set', async () => {
     const record = await runAgent(() => 'ok', { input: null });
-    const openai = await sent(record, (fetch) => openAIEvaluator({ apiKey: 'k', model: 'm', temperature: 0, effort: 'low', fetch }));
+    const openai = await sent(record, (fetch) =>
+      openAIEvaluator({ apiKey: 'k', model: 'm', temperature: 0, effort: 'low', fetch }),
+    );
     expect(openai).toMatchObject({ temperature: 0, reasoning_effort: 'low' });
-    const ollama = await sent(record, (fetch) => ollamaEvaluator({ model: 'm', temperature: 0.2, effort: 'none', fetch }));
+    const ollama = await sent(record, (fetch) =>
+      ollamaEvaluator({ model: 'm', temperature: 0.2, effort: 'none', fetch }),
+    );
     expect(ollama).toMatchObject({ temperature: 0.2, reasoning_effort: 'none' });
     const plain = await sent(record, (fetch) => openAIEvaluator({ apiKey: 'k', model: 'm', fetch }));
     expect(plain).not.toHaveProperty('temperature');

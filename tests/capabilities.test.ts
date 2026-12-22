@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest';
 import { controlled, createEnvironment, defineAdapter, runAgent } from '../src/core.js';
 
-const execute = async (input: string, ctx: Parameters<Parameters<typeof defineAdapter<string, string>>[0]['execute']>[1]) => {
+const execute = async (
+  input: string,
+  ctx: Parameters<Parameters<typeof defineAdapter<string, string>>[0]['execute']>[1],
+) => {
   await ctx.callTool('read', { input });
   const reply = await ctx.callModel({ input });
   return reply.type === 'text' ? reply.text : '';

@@ -26,8 +26,12 @@ function wrapped(log: string[], live?: MockLanguageModelV3) {
     name: 'support',
     live,
     run: async (input, { model, tools, signal }) =>
-      (await createSupportAgent({ model, tools: tools(supportTools(log)) }).generate({ prompt: input, abortSignal: signal }))
-        .text,
+      (
+        await createSupportAgent({ model, tools: tools(supportTools(log)) }).generate({
+          prompt: input,
+          abortSignal: signal,
+        })
+      ).text,
   });
 }
 
@@ -94,7 +98,11 @@ describe('wrapAiAgent tool errors', () => {
     const agent = wrapAiAgent<string, string>({
       name: 'one-step',
       run: async (input, { model, tools, signal }) => {
-        const result = await new ToolLoopAgent({ model, tools: tools(supportTools([])), stopWhen: stepCountIs(1) }).generate({
+        const result = await new ToolLoopAgent({
+          model,
+          tools: tools(supportTools([])),
+          stopWhen: stepCountIs(1),
+        }).generate({
           prompt: input,
           abortSignal: signal,
         });

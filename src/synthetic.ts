@@ -2,13 +2,7 @@
 // grade an output that was never recorded. The record is deterministic: the same content and ID
 // always give the same record, so a case is judged on the same evidence in every run.
 import { usageCoverage } from './internal.js';
-import {
-  metrics,
-  unknownMetadata,
-  validateExecution,
-  type Capabilities,
-  type CompletedExecution,
-} from './records.js';
+import { metrics, unknownMetadata, validateExecution, type Capabilities, type CompletedExecution } from './records.js';
 
 /** A tool call in a synthetic record. It succeeded with `result`, or failed with `error`. */
 export interface SyntheticToolCall {

@@ -40,7 +40,9 @@ describe('circuit init', () => {
     expect(await readFile(join(dir, 'circuit.config.ts'), 'utf8')).toBe(starterConfig);
     expect(starterConfig).toContain("include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}']");
     expect(starterConfig).toContain('// fileConcurrency: 1,');
-    expect(() => defineConfig({ include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}'], artifacts: 'on-failure' })).not.toThrow();
+    expect(() =>
+      defineConfig({ include: ['**/*.circuit.test.{ts,mts,cts,js,mjs,cjs}'], artifacts: 'on-failure' }),
+    ).not.toThrow();
   });
 
   test('prints the exclude and leaves package.json alone', async () => {
@@ -64,9 +66,12 @@ describe('circuit init', () => {
     expect(await ignoreEvidence(dir)).toBe('missing');
   });
 
-  test.each(['.circuit', '/.circuit/', '.circuit/', '.circuit/*', '.circuit/**', '  .circuit/  '])('treats %s as already ignored', async (line) => {
-    expect(await ignoreEvidence(await folder({ '.gitignore': line + '\n' }))).toBe('present');
-  });
+  test.each(['.circuit', '/.circuit/', '.circuit/', '.circuit/*', '.circuit/**', '  .circuit/  '])(
+    'treats %s as already ignored',
+    async (line) => {
+      expect(await ignoreEvidence(await folder({ '.gitignore': line + '\n' }))).toBe('present');
+    },
+  );
 
   test('keeps Windows line endings when it appends', async () => {
     const dir = await folder({ '.gitignore': 'node_modules\r\ndist' });

@@ -7,7 +7,9 @@ import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 let sandbox: CliSandbox;
 beforeAll(() => {
   sandbox = createCliSandbox('circuit-live-config-');
-  writeFileSync(join(sandbox.dir, 'scenario.test.js'), `
+  writeFileSync(
+    join(sandbox.dir, 'scenario.test.js'),
+    `
     import { writeFileSync } from 'node:fs';
     import { test, defineAdapter } from './dist/index.js';
     const bad = defineAdapter({ name: 'offline', capabilities: { tools: 'unavailable', models: 'unavailable' },
@@ -18,9 +20,12 @@ beforeAll(() => {
     test('plain', { mode: 'live' }, async ({ run }) => { await run(() => 'ok', { input: null }); });
     test('unrelated', { mode: 'live' }, async ({ run }) => { await run(good, { input: null }); });
     test('mock', { mode: 'mock' }, async ({ run }) => { await run(bad, { input: null }); });
-  `);
+  `,
+  );
   // Tests that catch the configuration error: it must still block them (36-1, 36-3).
-  writeFileSync(join(sandbox.dir, 'caught.test.js'), `
+  writeFileSync(
+    join(sandbox.dir, 'caught.test.js'),
+    `
     import { writeFileSync } from 'node:fs';
     import { test, defineAdapter } from './dist/index.js';
     const bad = defineAdapter({ name: 'offline', capabilities: { tools: 'unavailable', models: 'unavailable' },
@@ -37,13 +42,16 @@ beforeAll(() => {
       try { await run(good, { input: null, mode: 'live' }); } catch {}
     });
     test('mock still runs', { allowLive: false }, async ({ run }) => { await run(good, { input: null }); });
-  `);
+  `,
+  );
 }, 60000);
 afterAll(() => sandbox?.remove());
 
 test('keeps evidence a trial collected before a configuration error', { timeout: 60000 }, () => {
   // A separate file, so its diagnostic does not change the counts asserted for scenario.test.js.
-  writeFileSync(join(sandbox.dir, 'partial.test.js'), `
+  writeFileSync(
+    join(sandbox.dir, 'partial.test.js'),
+    `
     import { test, expect, defineAdapter } from './dist/index.js';
     const bad = defineAdapter({ name: 'offline', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: () => 'ok' });
     const good = defineAdapter({ name: 'online', capabilities: { tools: 'complete', models: 'unavailable', live: true },
@@ -53,10 +61,14 @@ test('keeps evidence a trial collected before a configuration error', { timeout:
       expect(first).not.toHaveCalledTool('issueRefund');
       await run(bad, { input: first.output });
     });
-  `);
-  const cli = (...args: string[]) => spawnSync(process.execPath, [sandbox.cli, 'test', 'partial.test.js', ...args], {
-    cwd: sandbox.dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' },
-  });
+  `,
+  );
+  const cli = (...args: string[]) =>
+    spawnSync(process.execPath, [sandbox.cli, 'test', 'partial.test.js', ...args], {
+      cwd: sandbox.dir,
+      encoding: 'utf8',
+      env: { ...process.env, FORCE_COLOR: '0' },
+    });
   const verbose = cli('--verbose');
   expect(verbose.status).toBe(2);
   expect(verbose.stdout).toContain('Trial 1 blocked after 1 execution');
@@ -72,7 +84,9 @@ test('keeps evidence a trial collected before a configuration error', { timeout:
   expect(report.trials[0].attempts[0].records).toHaveLength(1);
   expect(report.trials[0].attempts[0].findings.some((f: { verdict: string }) => f.verdict === 'pass')).toBe(true);
   expect(report.trials[1].attempts[0].records).toHaveLength(0);
-  expect(report.configurationErrors).toEqual([{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 2 }]);
+  expect(report.configurationErrors).toEqual([
+    { message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 2 },
+  ]);
   expect(JSON.stringify(json)).not.toContain('private-value');
   const junit = cli('--reporter', 'junit').stdout;
   expect(junit).toMatch(/<error type="error">[^<]*requires capabilities\.live/);
@@ -82,7 +96,9 @@ test('keeps evidence a trial collected before a configuration error', { timeout:
 
 function run(...args: string[]) {
   return spawnSync(process.execPath, [sandbox.cli, 'test', 'scenario.test.js', ...args], {
-    cwd: sandbox.dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' },
+    cwd: sandbox.dir,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0' },
   });
 }
 
@@ -101,23 +117,34 @@ test('groups live configuration errors and accounts for blocked trials', { timeo
   expect(terminal.stdout).toContain('Wrap the function in defineAdapter');
   const junit = run('--reporter', 'junit');
   expect(junit.status).toBe(2);
-  expect(junit.stdout).toMatch(/<error type="error">[^<]*Adapter &quot;offline&quot; requires capabilities\.live: true/);
+  expect(junit.stdout).toMatch(
+    /<error type="error">[^<]*Adapter &quot;offline&quot; requires capabilities\.live: true/,
+  );
   const json = run('--reporter', 'json');
   expect(json.status).toBe(2);
   const report = JSON.parse(json.stdout);
   const blocked = report.cases.find((c: { name: string }) => c.name === 'blocked');
   expect(blocked.report.trials).toHaveLength(5);
-  expect(blocked.report.configurationErrors).toEqual([{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 5 }]);
+  expect(blocked.report.configurationErrors).toEqual([
+    { message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 5 },
+  ]);
   expect(blocked.message).not.toContain('capabilities.live');
-  expect(blocked.report.trials.every((t: { configurationError: boolean; attempts: { records: unknown[] }[] }) => t.configurationError && !t.attempts[0]!.records.length)).toBe(true);
+  expect(
+    blocked.report.trials.every(
+      (t: { configurationError: boolean; attempts: { records: unknown[] }[] }) =>
+        t.configurationError && !t.attempts[0]!.records.length,
+    ),
+  ).toBe(true);
   expect(report.cases.find((c: { name: string }) => c.name === 'unrelated').verdict).toBe('pass');
   expect(report.cases.find((c: { name: string }) => c.name === 'mock').verdict).toBe('pass');
 });
 
 test('a configuration error the test catches still blocks its trials', { timeout: 60000 }, () => {
-  const json = spawnSync(process.execPath,
-    [sandbox.cli, 'test', 'caught.test.js', '--reporter', 'json'],
-    { cwd: sandbox.dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
+  const json = spawnSync(process.execPath, [sandbox.cli, 'test', 'caught.test.js', '--reporter', 'json'], {
+    cwd: sandbox.dir,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0' },
+  });
   expect(json.status).toBe(2);
   const report = JSON.parse(json.stdout);
   const byName = (name: string) => report.cases.find((c: { name: string }) => c.name === name);

@@ -2,7 +2,14 @@ import { describe, expect, test } from 'vitest';
 import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { commandFlags, nearestFlag, passedToVitest, refuseFlags, refuseLookalikes, takeFlags } from '../src/cli-flags.js';
+import {
+  commandFlags,
+  nearestFlag,
+  passedToVitest,
+  refuseFlags,
+  refuseLookalikes,
+  takeFlags,
+} from '../src/cli-flags.js';
 import { commandHelp, overview } from '../src/cli-help.js';
 import { commands, findCommand } from '../src/commands/index.js';
 import { testFlags } from '../src/commands/test-flags.js';
@@ -16,12 +23,20 @@ const flagsIn = (text: string) => [...new Set(text.match(/(?<![\w-])--[a-zA-Z][\
 describe('takeFlags', () => {
   const take = (...args: string[]) => {
     const { taken, rest } = takeFlags(args, testFlags);
-    return { trials: taken.value('--trials'), output: taken.value('--outputFile'), verbose: taken.has('--verbose'), rest };
+    return {
+      trials: taken.value('--trials'),
+      output: taken.value('--outputFile'),
+      verbose: taken.has('--verbose'),
+      rest,
+    };
   };
 
   test('takes values in both forms, an alias, and flags on either side of --', () => {
     expect(take('a.test.ts', '--trials=5', '-t', 'x', '--output-file', 'r.json', '--', '--verbose')).toEqual({
-      trials: '5', output: 'r.json', verbose: true, rest: ['a.test.ts', '-t', 'x', '--'],
+      trials: '5',
+      output: 'r.json',
+      verbose: true,
+      rest: ['a.test.ts', '-t', 'x', '--'],
     });
   });
 
@@ -55,9 +70,9 @@ describe('leftover flags', () => {
   });
 
   test('lists what goes to Vitest once, without values, short flags or anything after --', () => {
-    expect(passedToVitest(['a.test.ts', '--project=secret', '-t', 'x', '--bail', '1', '--bail', '2', '--', '--unrelated'])).toEqual([
-      '--project', '--bail',
-    ]);
+    expect(
+      passedToVitest(['a.test.ts', '--project=secret', '-t', 'x', '--bail', '1', '--bail', '2', '--', '--unrelated']),
+    ).toEqual(['--project', '--bail']);
   });
 
   test.each([
@@ -74,12 +89,15 @@ describe('help', () => {
     for (const command of commands) expect(overview(commands)).toContain('\n  ' + command.name + ' ');
   });
 
-  test.each(commands.map((command) => [command.name, command] as const))('describes the options of %s', (name, command) => {
-    const text = commandHelp(command);
-    expect(text).toContain('Usage: circuit ' + name);
-    for (const flag of command.helpFlags ?? command.flags) expect(text).toContain('  ' + flag.name);
-    expect(text.split('\n').filter((line) => line.length > 100)).toEqual([]);
-  });
+  test.each(commands.map((command) => [command.name, command] as const))(
+    'describes the options of %s',
+    (name, command) => {
+      const text = commandHelp(command);
+      expect(text).toContain('Usage: circuit ' + name);
+      for (const flag of command.helpFlags ?? command.flags) expect(text).toContain('  ' + flag.name);
+      expect(text.split('\n').filter((line) => line.length > 100)).toEqual([]);
+    },
+  );
 
   test('the reference documents every flag', () => {
     const reference = readFileSync(join(import.meta.dirname, '../docs/reference/cli.md'), 'utf8');
@@ -104,7 +122,10 @@ describe('help', () => {
     ]);
     expect([flag, named]).toEqual(Array(2).fill(commandHelp(findCommand('inspect'))));
     expect(own).toEqual(Array(3).fill(overview(commands)));
-    expect(unknown).toMatchObject({ code: 2, stderr: expect.stringContaining('Unknown command inspekt. Run circuit --help.') });
+    expect(unknown).toMatchObject({
+      code: 2,
+      stderr: expect.stringContaining('Unknown command inspekt. Run circuit --help.'),
+    });
   });
 });
 

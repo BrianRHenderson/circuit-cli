@@ -10,7 +10,8 @@ export interface ReportOutput {
   path?: string;
 }
 
-const isMachineFormat = (format: string): format is Exclude<Format, 'terminal'> => format === 'json' || format === 'junit';
+const isMachineFormat = (format: string): format is Exclude<Format, 'terminal'> =>
+  format === 'json' || format === 'junit';
 
 /** Reads `--output json=report.json`. */
 function readOutput(text: string): ReportOutput {
@@ -30,7 +31,9 @@ function fileOutputs(reporters: readonly Format[], flags: TestInput['flags']): R
   if (files.length) throw Error('Use --output for every report file, or only --outputFile.');
   const formats = reporters.filter(isMachineFormat);
   if (formats.length !== 1)
-    throw Error('--outputFile needs one machine reporter in --reporter. Use --output json=<path> or --output junit=<path>.');
+    throw Error(
+      '--outputFile needs one machine reporter in --reporter. Use --output json=<path> or --output junit=<path>.',
+    );
   return [{ format: formats[0]!, path }];
 }
 

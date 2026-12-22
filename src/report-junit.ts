@@ -12,7 +12,9 @@ function xml(value: string) {
     .replaceAll('"', '&quot;');
 }
 function element(name: string, attributes: Record<string, string | number | undefined>, ...children: string[]) {
-  const shown = Object.entries(attributes).flatMap(([key, value]) => (value === undefined ? [] : [` ${key}="${xml(String(value))}"`]));
+  const shown = Object.entries(attributes).flatMap(([key, value]) =>
+    value === undefined ? [] : [` ${key}="${xml(String(value))}"`],
+  );
   return `<${name}${shown.join('')}>${children.join('')}</${name}>`;
 }
 const output = (text: string) => element('system-out', {}, xml(text));
@@ -20,10 +22,17 @@ const seconds = (ms: number) => (ms / 1000).toFixed(3);
 
 function testCase(c: CaseReport) {
   const tag = { error: 'error', fail: 'failure', pass: undefined, inconclusive: 'skipped', skip: 'skipped' }[c.verdict];
-  const message = [...(c.report?.configurationErrors ?? []).map((d) => d.message), c.message].filter(Boolean).join('\n');
+  const message = [...(c.report?.configurationErrors ?? []).map((d) => d.message), c.message]
+    .filter(Boolean)
+    .join('\n');
   return element(
     'testcase',
-    { name: c.name, classname: c.location, time: c.durationMs === undefined ? undefined : seconds(c.durationMs), status: c.verdict },
+    {
+      name: c.name,
+      classname: c.location,
+      time: c.durationMs === undefined ? undefined : seconds(c.durationMs),
+      status: c.verdict,
+    },
     tag ? element(tag, { type: c.verdict }, xml(message)) : '',
     c.report ? output(caseLines(c).join('\n')) : '',
   );
@@ -36,7 +45,12 @@ function ruleCase(id: string, rule: RuleDecision) {
       : rule.status === 'inconclusive'
         ? element('skipped', { type: 'inconclusive' }, xml(details))
         : '';
-  return element('testcase', { name: id + ' - ' + rule.rule, classname: 'Baseline comparison', status: rule.status }, body, output(details));
+  return element(
+    'testcase',
+    { name: id + ' - ' + rule.rule, classname: 'Baseline comparison', status: rule.status },
+    body,
+    output(details),
+  );
 }
 
 export function junit(run: RunReport) {

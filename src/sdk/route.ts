@@ -23,7 +23,8 @@ function replaceMethods<T extends object>(root: T, routes: Routes, prefix = ''):
       const value = Reflect.get(target, key, receiver);
       const path = prefix + String(key);
       if (typeof value === 'function') return Object.hasOwn(routes, path) ? routes[path] : value;
-      const leads = value && typeof value === 'object' && Object.keys(routes).some((route) => route.startsWith(path + '.'));
+      const leads =
+        value && typeof value === 'object' && Object.keys(routes).some((route) => route.startsWith(path + '.'));
       return leads ? replaceMethods(value, routes, path + '.') : value;
     },
   });
@@ -37,7 +38,11 @@ export const isConfigurable = (client: object): client is ConfigurableClient =>
   typeof (client as Partial<ConfigurableClient>).withOptions === 'function';
 
 /** A copy of an SDK client that sends its requests through `fetch`. */
-function withFetch<T extends object>(client: T & ConfigurableClient, fetch: Fetch, options: Record<string, unknown> = {}): T {
+function withFetch<T extends object>(
+  client: T & ConfigurableClient,
+  fetch: Fetch,
+  options: Record<string, unknown> = {},
+): T {
   const copy = client.withOptions({ ...options, fetch }) as T & { fetch?: unknown };
   // A subclass with its own constructor can drop the option.
   if (copy !== client && 'fetch' in copy) copy.fetch = fetch;

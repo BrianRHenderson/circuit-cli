@@ -6,7 +6,13 @@ import { estimate, type Pricing } from './route.js';
 type Count = number | null | undefined;
 
 export function openAIUsage(
-  { input, output, total, cached, reasoning }: { input?: number; output?: number; total?: Count; cached?: Count; reasoning?: Count },
+  {
+    input,
+    output,
+    total,
+    cached,
+    reasoning,
+  }: { input?: number; output?: number; total?: Count; cached?: Count; reasoning?: Count },
   model: string | undefined,
   pricing?: Pricing,
 ): Usage {

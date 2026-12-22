@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
-import { commandFlags, refuseFlags, refuseLookalikes, takeFlags, type projectFlags, type TakenFlags } from './cli-flags.js';
+import {
+  commandFlags,
+  refuseFlags,
+  refuseLookalikes,
+  takeFlags,
+  type projectFlags,
+  type TakenFlags,
+} from './cli-flags.js';
 import { commandHelp, overview } from './cli-help.js';
 import { commands, findCommand } from './commands/index.js';
 import type { Command } from './commands/types.js';

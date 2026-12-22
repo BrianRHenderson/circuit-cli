@@ -9,7 +9,9 @@ import { wrapOpenAI, type OpenAIChatCompletion } from '../src/openai.js';
 const calls = [{ name: 'deleteAll', input: { sure: true } }];
 
 function openAIReply(content: string | null): OpenAIChatCompletion {
-  const tool_calls = [{ id: 'c', type: 'function' as const, function: { name: 'deleteAll', arguments: '{"sure":true}' } }];
+  const tool_calls = [
+    { id: 'c', type: 'function' as const, function: { name: 'deleteAll', arguments: '{"sure":true}' } },
+  ];
   return {
     id: 'r',
     object: 'chat.completion',
@@ -51,7 +53,9 @@ function aiReply(text: string): LanguageModelV3GenerateResult {
 /** One model call through each adapter. `text` is what the provider sends; the output is the reply the agent got. */
 const adapters: Record<string, (text: string, ctx: ExecutionContext) => Promise<unknown>> = {
   wrapOpenAI: async (text, ctx) => {
-    const client = { chat: { completions: { create: async (_params: object): Promise<OpenAIChatCompletion> => openAIReply(text) } } };
+    const client = {
+      chat: { completions: { create: async (_params: object): Promise<OpenAIChatCompletion> => openAIReply(text) } },
+    };
     const reply = await wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] });
     const { content, tool_calls } = reply.choices[0]!.message;
     return [content, tool_calls![0]!.function.name];

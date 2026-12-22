@@ -35,7 +35,10 @@ async function bounded(read: StateReader, { timeout, signal: external }: ReadOpt
   const signal = external ? AbortSignal.any([external, deadline.signal]) : deadline.signal;
   try {
     signal.throwIfAborted();
-    return await raceAbort(Promise.resolve().then(() => read(signal)), signal);
+    return await raceAbort(
+      Promise.resolve().then(() => read(signal)),
+      signal,
+    );
   } finally {
     clearTimeout(timer);
     deadline.abort(Error('state read has ended.'));

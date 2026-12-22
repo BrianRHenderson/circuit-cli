@@ -39,8 +39,7 @@ export interface OpenAIChatParams {
 function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
   const choice = reply.choices[0];
   if (!choice) throw Error('OpenAI returned no choices.');
-  if (!['stop', 'tool_calls'].includes(choice.finish_reason))
-    throw Error('Model interrupted: ' + choice.finish_reason);
+  if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw Error('Model interrupted: ' + choice.finish_reason);
   const calls = (choice.message.tool_calls ?? []).map((c) => ({
     name: c.function.name,
     input: JSON.parse(c.function.arguments || '{}') as Record<string, unknown>,
@@ -73,7 +72,9 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
       completion_tokens: usage.outputTokens ?? 0,
       total_tokens: usage.tokens ?? 0,
       ...(usage.cachedTokens !== undefined && { prompt_tokens_details: { cached_tokens: usage.cachedTokens } }),
-      ...(usage.reasoningTokens !== undefined && { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } }),
+      ...(usage.reasoningTokens !== undefined && {
+        completion_tokens_details: { reasoning_tokens: usage.reasoningTokens },
+      }),
     },
     choices: [
       {
@@ -99,7 +100,10 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
 }
 
 /** One `chat.completions.create` call, except for how it is sent. */
-export function chatCall(params: OpenAIChatParams, pricing?: Pricing): Omit<ProviderCall<OpenAIChatCompletion>, 'send'> {
+export function chatCall(
+  params: OpenAIChatParams,
+  pricing?: Pricing,
+): Omit<ProviderCall<OpenAIChatCompletion>, 'send'> {
   return {
     input: {
       model: params.model,

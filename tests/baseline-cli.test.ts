@@ -11,7 +11,9 @@ beforeAll(() => {
   sandbox = createCliSandbox('circuit-baseline-cli-');
   ({ dir, cli } = sandbox);
   // Leaves a marker when it runs, so a test can tell whether the run started.
-  writeFileSync(join(dir, 'a.test.js'), `
+  writeFileSync(
+    join(dir, 'a.test.js'),
+    `
     import { mkdirSync, writeFileSync } from 'node:fs';
     import { test } from './dist/index.js';
     test('works', () => {
@@ -23,7 +25,8 @@ beforeAll(() => {
       }
       if (process.env.BREAK) throw Object.assign(Error('down'), { name: 'InfrastructureError' });
     });
-  `);
+  `,
+  );
 }, 60000);
 afterAll(() => sandbox?.remove());
 beforeEach(() => {
@@ -33,7 +36,9 @@ beforeEach(() => {
 function circuit(args: string[], env: Record<string, string> = {}) {
   rmSync(join(dir, 'ran'), { force: true });
   const result = spawnSync(process.execPath, [cli, 'test', ...args], {
-    cwd: dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0', ...env },
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0', ...env },
   });
   return { ...result, ran: existsSync(join(dir, 'ran')) };
 }
@@ -61,7 +66,9 @@ test('checks baseline names before running, and replaces one only when asked', {
 
   const partial = circuit(['--save-baseline', 'base', '--update-baseline', '--rerun', 'report.json']);
   expect(partial).toMatchObject({ status: 2, ran: false });
-  expect(partial.stderr).toContain('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
+  expect(partial.stderr).toContain(
+    '--update-baseline cannot be used with --rerun, which runs only the selected cases.',
+  );
 });
 
 test('with checks configured, a run needs a baseline to compare with or to save', { timeout: 60000 }, () => {
@@ -83,7 +90,9 @@ test('with checks configured, a run needs a baseline to compare with or to save'
 });
 
 test('writes the reports even when the baseline is not saved', { timeout: 60000 }, () => {
-  const errored = circuit(['--save-baseline', 'base', '--reporter', 'terminal,json', '--outputFile', 'report.json'], { BREAK: '1' });
+  const errored = circuit(['--save-baseline', 'base', '--reporter', 'terminal,json', '--outputFile', 'report.json'], {
+    BREAK: '1',
+  });
   expect(errored).toMatchObject({ status: 2, ran: true });
   expect(errored.stdout).toContain('works');
   expect(errored.stderr).toContain('Baseline not saved: 1 test errored.');
@@ -95,9 +104,13 @@ test('writes the reports even when the baseline is not saved', { timeout: 60000 
   expect(json.stderr).toContain('Saved baseline base (');
 });
 
-test('exits 2 when the baseline cannot be written, while the report keeps the exit code of the tests', { timeout: 60000 }, () => {
-  const result = circuit(['--save-baseline', 'base', '--reporter', 'json'], { TAKE_NAME: '1' });
-  expect(result).toMatchObject({ status: 2, ran: true });
-  expect(JSON.parse(result.stdout).exitCode).toBe(0);
-  expect(result.stderr).toContain('Baseline not saved: Baseline base already exists');
-});
+test(
+  'exits 2 when the baseline cannot be written, while the report keeps the exit code of the tests',
+  { timeout: 60000 },
+  () => {
+    const result = circuit(['--save-baseline', 'base', '--reporter', 'json'], { TAKE_NAME: '1' });
+    expect(result).toMatchObject({ status: 2, ran: true });
+    expect(JSON.parse(result.stdout).exitCode).toBe(0);
+    expect(result.stderr).toContain('Baseline not saved: Baseline base already exists');
+  },
+);

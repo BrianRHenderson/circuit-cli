@@ -34,13 +34,17 @@ describe('critical criteria', () => {
   test('a caught failure still counts', async () => {
     const report = await trials(async () => {
       const result = await record();
-      await circuitExpect(result).toMeetCriterion(critical, judge('fail')).catch(() => {});
+      await circuitExpect(result)
+        .toMeetCriterion(critical, judge('fail'))
+        .catch(() => {});
     });
     expect(report).toMatchObject({ verdict: 'fail', failed: 1, criticalViolations: 1 });
   });
 
   test('a failure under .not counts, and a pass does not', async () => {
-    const negated = await trials(async () => circuitExpect(await record()).not.toMeetCriterion(critical, judge('pass')));
+    const negated = await trials(async () =>
+      circuitExpect(await record()).not.toMeetCriterion(critical, judge('pass')),
+    );
     expect(negated).toMatchObject({ verdict: 'fail', criticalViolations: 1 });
     const met = await trials(async () => circuitExpect(await record()).not.toMeetCriterion(critical, judge('fail')));
     expect(met).toMatchObject({ verdict: 'pass', criticalViolations: 0 });
@@ -79,7 +83,9 @@ describe('critical criteria', () => {
       trials(async () => circuitExpect(await record()).toMeetCriterion(requirement, judge('inconclusive')));
     expect(await undecided(critical)).toMatchObject({ verdict: 'inconclusive', passed: 2 });
     const caught = trials(async () =>
-      circuitExpect(await record()).toMeetCriterion(critical, judge('inconclusive')).catch(() => {}),
+      circuitExpect(await record())
+        .toMeetCriterion(critical, judge('inconclusive'))
+        .catch(() => {}),
     );
     expect(await caught).toMatchObject({ verdict: 'inconclusive', passed: 3 });
     expect(await undecided('Is polite.')).toMatchObject({ verdict: 'pass', passed: 2, inconclusive: 1 });
@@ -87,7 +93,9 @@ describe('critical criteria', () => {
 
   test('an outage after a caught failure is an error that still counts, without a retry', async () => {
     const report = await trials(async () => {
-      await circuitExpect(await record()).toMeetCriterion(critical, judge('fail')).catch(() => {});
+      await circuitExpect(await record())
+        .toMeetCriterion(critical, judge('fail'))
+        .catch(() => {});
       throw new InfrastructureError('Sandbox is down.');
     });
     expect(report).toMatchObject({ verdict: 'error', errors: 1, criticalViolations: 1 });

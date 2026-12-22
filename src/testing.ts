@@ -79,9 +79,7 @@ function valid(record: Execution | undefined): record is Execution {
 }
 
 /** Runs offline probes. Diagnostics intentionally exclude fixture values and thrown errors. */
-export async function checkAdapterConformance<I, O>(
-  fixtures: ConformanceFixtures<I, O>,
-): Promise<ConformanceResult[]> {
+export async function checkAdapterConformance<I, O>(fixtures: ConformanceFixtures<I, O>): Promise<ConformanceResult[]> {
   const results: ConformanceResult[] = [];
   const timeout = fixtures.timeout ?? 1000;
   if (!Number.isFinite(timeout) || timeout <= 0 || timeout > MAX_TIMER_MS)
@@ -207,17 +205,9 @@ export async function checkAdapterConformance<I, O>(
       const record = await bounded(work, timeout);
       if (!valid(record) || record.status !== 'completed')
         return 'Parallel calls did not produce a valid completed execution.';
-      const requests = record.events
-        .filter((e) => e.type === 'tool.requested')
-        .filter((e) => e.name === f.toolName);
-      const ends = record.events
-        .filter((e) => e.type === 'tool.succeeded')
-        .filter((e) => e.name === f.toolName);
-      if (
-        requests.length !== 2 ||
-        ends.length !== 2 ||
-        new Set(requests.map((e) => e.operationId)).size !== 2
-      )
+      const requests = record.events.filter((e) => e.type === 'tool.requested').filter((e) => e.name === f.toolName);
+      const ends = record.events.filter((e) => e.type === 'tool.succeeded').filter((e) => e.name === f.toolName);
+      if (requests.length !== 2 || ends.length !== 2 || new Set(requests.map((e) => e.operationId)).size !== 2)
         return 'Parallel tool requests lack distinct operation IDs or terminal events.';
       const a = requests.find((e) => isDeepStrictEqual(e.input, f.first));
       const b = requests.find((e) => isDeepStrictEqual(e.input, f.second));
@@ -236,9 +226,7 @@ export async function checkAdapterConformance<I, O>(
     async (f) => {
       const env = createEnvironment();
       env.model.respondWithText(f.reply ?? 'conformance response', usage);
-      const record = await runAgent(f.adapter, { input: f.input, mode: 'mock', timeout }, env).catch(
-        execution,
-      );
+      const record = await runAgent(f.adapter, { input: f.input, mode: 'mock', timeout }, env).catch(execution);
       if (!valid(record) || record.status !== 'completed')
         return 'Model call did not produce a valid completed execution.';
       const responses = record.events.filter((e) => e.type === 'model.responded');
@@ -255,14 +243,7 @@ export async function checkAdapterConformance<I, O>(
         return 'Recorded usage does not match the known model usage.';
     },
   );
-  for (const name of [
-    'memory',
-    'messages',
-    'conversation',
-    'streaming',
-    'interceptModels',
-    'live',
-  ] as const) {
+  for (const name of ['memory', 'messages', 'conversation', 'streaming', 'interceptModels', 'live'] as const) {
     const declared = caps[name] === true || caps[name] === 'complete' || caps[name] === 'partial';
     add(
       name,
@@ -273,10 +254,6 @@ export async function checkAdapterConformance<I, O>(
     );
   }
   if (caps.tools === 'partial' || caps.models === 'partial' || caps.usage === 'partial')
-    add(
-      'partialCoverage',
-      'unverified',
-      'Passing probes do not establish complete coverage for partial declarations.',
-    );
+    add('partialCoverage', 'unverified', 'Passing probes do not establish complete coverage for partial declarations.');
   return results;
 }

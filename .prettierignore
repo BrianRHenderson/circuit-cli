@@ -1,0 +1,10 @@
+# Code only. Prettier would rewrap every table and paragraph in the docs.
+*
+!*/
+!*.ts
+!*.mjs
+!*.js
+dist/
+docs/
+node_modules/
+internal/

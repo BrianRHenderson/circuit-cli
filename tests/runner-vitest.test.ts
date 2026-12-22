@@ -36,7 +36,10 @@ test('runCases runs only the chosen cases, from several files', async () => {
         result = run;
       },
     });
-    const passed = result!.cases.filter((c) => c.state === 'passed').map((c) => c.name).sort();
+    const passed = result!.cases
+      .filter((c) => c.state === 'passed')
+      .map((c) => c.name)
+      .sort();
     expect(passed).toEqual(['a1', 'b2']);
     expect(result!.errors).toEqual([]);
   } finally {

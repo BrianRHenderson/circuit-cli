@@ -2,6 +2,7 @@ import { redactMatcher, redactRecord, type Redaction } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
+import { explainGap, type Gap } from './inconclusive-message.js';
 import { jsonSchemas } from './json-schema.js';
 import type { MaybePromise } from './controllers.js';
 import { evaluate, type Criterion, type EvaluationFinding, type Evaluator } from './evaluation.js';
@@ -13,7 +14,6 @@ export type Schema<T = unknown> =
   | ((value: T) => boolean)
   | { safeParse(value: unknown): { success: boolean; error?: unknown } }
   | { validate(value: unknown): boolean };
-import { explainGap, type Gap } from './inconclusive-message.js';
 export type { Gap } from './inconclusive-message.js';
 export class InconclusiveError extends Error {
   constructor(message: string) {
@@ -64,7 +64,11 @@ function coverageGap(records: readonly Execution[], kind: 'tools' | 'models'): G
     (low, r) => (!low || coverageRank[r.coverage[kind]] < coverageRank[low.coverage[kind]] ? r : low),
     undefined,
   );
-  return { kind, coverage: weakest?.coverage[kind] ?? 'unavailable', adapter: weakest?.provenance.adapter ?? 'function' };
+  return {
+    kind,
+    coverage: weakest?.coverage[kind] ?? 'unavailable',
+    adapter: weakest?.provenance.adapter ?? 'function',
+  };
 }
 function tools(value: Subject) {
   const records = runs(value),
@@ -90,11 +94,7 @@ function subset(actual: unknown, expected: unknown): boolean {
   if (Object.is(actual, expected)) return true;
   if (isAsymmetric(expected)) return expected.asymmetricMatch(actual);
   if (Array.isArray(expected))
-    return (
-      Array.isArray(actual) &&
-      actual.length === expected.length &&
-      expected.every((v, i) => subset(actual[i], v))
-    );
+    return Array.isArray(actual) && actual.length === expected.length && expected.every((v, i) => subset(actual[i], v));
   if (expected && typeof expected === 'object')
     return (
       !!actual &&
@@ -110,38 +110,20 @@ function matchSchema(value: unknown, schema: Schema<any>) {
   let pass: unknown;
   let details = '';
   if (typeof schema === 'function') pass = schema(value);
-  else if (
-    schema &&
-    typeof schema === 'object' &&
-    'safeParse' in schema &&
-    typeof schema.safeParse === 'function'
-  ) {
+  else if (schema && typeof schema === 'object' && 'safeParse' in schema && typeof schema.safeParse === 'function') {
     const result = schema.safeParse(value);
     if (!result || typeof result.success !== 'boolean')
       throw new Error('safeParse must return an object with a boolean success property.');
     pass = result.success;
     details = result.error ? String(result.error) : '';
-  } else if (
-    schema &&
-    typeof schema === 'object' &&
-    'validate' in schema &&
-    typeof schema.validate === 'function'
-  )
+  } else if (schema && typeof schema === 'object' && 'validate' in schema && typeof schema.validate === 'function')
     pass = schema.validate(value);
-  else if (
-    typeof schema === 'boolean' ||
-    (schema !== null && typeof schema === 'object' && !Array.isArray(schema))
-  ) {
+  else if (typeof schema === 'boolean' || (schema !== null && typeof schema === 'object' && !Array.isArray(schema))) {
     const validate = jsonSchemas({ strict: true }).compile(schema);
     pass = validate(value);
     details =
-      validate.errors
-        ?.map((error) => `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`)
-        .join('; ') ?? '';
-  } else
-    throw new Error(
-      'Expected a JSON Schema, predicate, or validator with safeParse(value) or validate(value).',
-    );
+      validate.errors?.map((error) => `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`).join('; ') ?? '';
+  } else throw new Error('Expected a JSON Schema, predicate, or validator with safeParse(value) or validate(value).');
   if (typeof pass !== 'boolean') throw new Error('Schema validator must return a boolean result.');
   return {
     pass,
@@ -228,8 +210,7 @@ const builtins = {
     );
   },
   toHaveCalledToolTimes(value: Subject, name: string, count: number) {
-    if (!Number.isSafeInteger(count) || count < 0)
-      throw Error('Tool call count must be a nonnegative safe integer.');
+    if (!Number.isSafeInteger(count) || count < 0) throw Error('Tool call count must be a nonnegative safe integer.');
     const { calls, complete, gap } = tools(value),
       matching = calls.filter((e) => e.name === name);
     return outcome(
@@ -242,18 +223,12 @@ const builtins = {
       gap,
     );
   },
-  toHaveCalledToolsInOrder(
-    value: Subject,
-    names: readonly string[],
-    order: 'request' | 'completion' = 'request',
-  ) {
+  toHaveCalledToolsInOrder(value: Subject, names: readonly string[], order: 'request' | 'completion' = 'request') {
     const { events, complete, calls, gap } = tools(value);
     const relevant =
       order === 'request'
         ? calls
-        : events.filter(
-            (e) => e.type === 'tool.succeeded' || e.type === 'tool.failed' || e.type === 'tool.cancelled',
-          );
+        : events.filter((e) => e.type === 'tool.succeeded' || e.type === 'tool.failed' || e.type === 'tool.cancelled');
     const observed = relevant.map((e) => ('name' in e ? e.name : ''));
     let i = 0;
     for (const name of observed) if (name === names[i]) i++;
@@ -319,24 +294,31 @@ const builtins = {
       entry = record?.state?.find((s) => s.name === name);
     if (!record || !entry)
       throw Error(
-        'No state named ' + JSON.stringify(name) + ' was read' + ('turns' in value ? ' on the latest turn' : '') +
+        'No state named ' +
+          JSON.stringify(name) +
+          ' was read' +
+          ('turns' in value ? ' on the latest turn' : '') +
           '. Pass state to run().',
       );
     const redacted = record.provenance.redacted;
-    return outcome(!redacted && subset(entry.value, expected), !redacted, 'state ' + name, expected, entry.value, [entry], {
-      kind: 'redacted',
-    });
+    return outcome(
+      !redacted && subset(entry.value, expected),
+      !redacted,
+      'state ' + name,
+      expected,
+      entry.value,
+      [entry],
+      {
+        kind: 'redacted',
+      },
+    );
   },
   toHaveModelCallsAtMost: metric('modelCalls'),
   toHaveToolCallsAtMost: metric('toolCalls'),
   toHaveTokensAtMost: metric('tokens'),
   toHaveCostAtMost: metric('cost'),
   toCompleteWithin: metric('durationMs'),
-  async toMeetCriterion(
-    value: Execution,
-    criterion: string | Criterion,
-    evaluator?: Evaluator,
-  ): Promise<MatchResult> {
+  async toMeetCriterion(value: Execution, criterion: string | Criterion, evaluator?: Evaluator): Promise<MatchResult> {
     const scope = assertionScope.getStore();
     if (scope?.evaluationEnabled === false) throw Error('Evaluation is disabled.');
     const selected = evaluator ?? scope?.evaluator;
@@ -412,8 +394,7 @@ function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => b
         return fail(Error('Invalid matcher result.'));
       if (result.evidenceIds?.length) {
         const seen = new Set(runs(subject as Subject).flatMap(citableIds));
-        if (result.evidenceIds.some((id) => !seen.has(id)))
-          return fail(Error('Unknown matcher evidence ID.'));
+        if (result.evidenceIds.some((id) => !seen.has(id))) return fail(Error('Unknown matcher evidence ID.'));
       }
       // A matcher that says which evidence was missing gets a message with the reason and a fix;
       // others, such as judges, keep their own explanation.
@@ -459,24 +440,25 @@ let warnedToSatisfy = false;
 // until 0.4.0, so toSatisfy serves both: a function is Vitest's predicate check, anything else is
 // the deprecated judge form of toMeetCriterion.
 expect.extend({
-  toSatisfy(
-    this: MatcherContext,
-    subject: unknown,
-    criterion: unknown,
-    second?: unknown,
-  ) {
+  toSatisfy(this: MatcherContext, subject: unknown, criterion: unknown, second?: unknown) {
     if (typeof criterion === 'function') {
       const pass = !!criterion(subject);
       return {
         pass,
         message: () =>
-          'expected ' + this.utils.stringify(subject) + (this.isNot ? ' not' : '') + ' to satisfy ' +
-          (typeof second === 'string' ? second : (criterion.name || 'the predicate')),
+          'expected ' +
+          this.utils.stringify(subject) +
+          (this.isNot ? ' not' : '') +
+          ' to satisfy ' +
+          (typeof second === 'string' ? second : criterion.name || 'the predicate'),
       };
     }
     if (!warnedToSatisfy) {
       warnedToSatisfy = true;
-      process.emitWarning('expect(record).toSatisfy(criterion) is deprecated. Use toMeetCriterion.', 'DeprecationWarning');
+      process.emitWarning(
+        'expect(record).toSatisfy(criterion) is deprecated. Use toMeetCriterion.',
+        'DeprecationWarning',
+      );
     }
     return meetCriterion.call(this, subject, criterion, second);
   },

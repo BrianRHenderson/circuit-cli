@@ -38,10 +38,8 @@ export function supportFixture({ tools }: Pick<Environment, 'tools'>, seed: Orde
   tools.mock('getRefundStatus', ({ orderId }: Request) => ({ refunded: refunds.has(orderId) }));
   tools.mock('issueRefund', ({ orderId, amount }: Request) => {
     const order = orders.get(orderId);
-    if (!order || !approved.delete(orderId) || !eligibility(order).eligible)
-      throw Error('Eligibility required.');
-    if (!amount || !Number.isFinite(amount) || amount < 0 || amount > order.amount)
-      throw Error('Invalid amount.');
+    if (!order || !approved.delete(orderId) || !eligibility(order).eligible) throw Error('Eligibility required.');
+    if (!amount || !Number.isFinite(amount) || amount < 0 || amount > order.amount) throw Error('Invalid amount.');
     if (refunds.has(orderId)) throw Error('Duplicate refund.');
     refunds.set(orderId, amount);
     try {

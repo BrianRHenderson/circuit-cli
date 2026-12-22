@@ -147,7 +147,11 @@ describe('failed calls', () => {
     const report = await runTrials(
       async (env: TrialEnvironment) => {
         env.budgets = [ledger];
-        await run(agent(async (context) => context.callModel(null, call)), {}, env);
+        await run(
+          agent(async (context) => context.callModel(null, call)),
+          {},
+          env,
+        );
       },
       { trials: 1, retries: 1 },
     );
@@ -167,7 +171,13 @@ describe('failed calls', () => {
   test('a cost reported with an unusable reply still counts', async () => {
     const env = { ...createEnvironment(), budgets: [new BudgetLedger({ cost: 1 }, { name: 'testBudget' })] };
     const broken = async () => ({ result: { type: 'nonsense' }, usage: { cost: 0.4, source: 'provider' } }) as never;
-    await failure(run(agent(async (context) => context.callModel(null, broken)), {}, env));
+    await failure(
+      run(
+        agent(async (context) => context.callModel(null, broken)),
+        {},
+        env,
+      ),
+    );
     expect(env.budgets[0]!.cost).toBe(0.4);
   });
 
@@ -179,7 +189,7 @@ describe('failed calls', () => {
     expect(error).toMatchObject({ origin: 'budget', message: 'Agent failed: budget.cost 1 exceeded: 5 spent.' });
   });
 
-  test("a failed call that passed the limit keeps its own error when it ends the run", async () => {
+  test('a failed call that passed the limit keeps its own error when it ends the run', async () => {
     const outage = async () => {
       throw new InfrastructureError('provider down');
     };
@@ -208,7 +218,14 @@ describe('failed calls', () => {
     const env = { ...createEnvironment(), budgets: [ledger] };
     let answer!: (value: ModelReply) => void;
     const late = () => new Promise<ModelReply>((resolve) => (answer = resolve));
-    await failure(run(agent(async (context) => context.callModel(null, late)), {}, env, 20));
+    await failure(
+      run(
+        agent(async (context) => context.callModel(null, late)),
+        {},
+        env,
+        20,
+      ),
+    );
     expect(ledger.cost).toBe(0);
     answer(reply(1.5));
     await expect.poll(() => ledger.cost).toBe(1.5);
@@ -279,10 +296,14 @@ describe('in a Circuit test', () => {
       test('run', async ({ run, model }) => { script(model, 4); await run(caller, { input: 2, budget: { modelCalls: 1 } }); });
     `,
     );
-    spawnSync(process.execPath, [sandbox.cli, 'test', 'budget.test.js', '--reporter', 'json', '--outputFile', 'report.json'], {
-      cwd: sandbox.dir,
-      encoding: 'utf8',
-    });
+    spawnSync(
+      process.execPath,
+      [sandbox.cli, 'test', 'budget.test.js', '--reporter', 'json', '--outputFile', 'report.json'],
+      {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+      },
+    );
     const report = JSON.parse(readFileSync(join(sandbox.dir, 'report.json'), 'utf8'));
     const errors = Object.fromEntries(
       report.cases.map((item: { name: string; report: { verdict: string; trials: { error: string }[] } }) => [

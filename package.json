@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.39.2",
+  "version": "0.39.3",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
@@ -59,7 +59,10 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.tests.json",
     "test": "vitest run",
-    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "oxlint --deny-warnings",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "pretest:package": "npm run build",
     "test:package": "npm run test:package:consumer",
     "test:package:consumer": "node scripts/packed-consumer.mjs"
@@ -78,6 +81,7 @@
     "@types/node": "^22.10.2",
     "ai": "^6.0.347",
     "openai": "^7.77.0",
+    "oxlint": "1.99.0",
     "prettier": "^3.10.2",
     "typescript": "^5.7.2"
   },

@@ -10,20 +10,23 @@ const capabilities = { tools: 'complete', models: 'complete' } as const;
 test('an agent that changes its input does not affect later trials or the caller', async () => {
   const input = { items: ['a'], nested: { count: 0 } };
   const seen: unknown[] = [];
-  const report = await runTrials(async (env) => {
-    const record = await runAgent(
-      async (value: typeof input) => {
-        seen.push(structuredClone(value));
-        value.items.push('b');
-        value.nested.count++;
-        return value;
-      },
-      { input },
-      env,
-    );
-    expect(record.input).toEqual({ items: ['a'], nested: { count: 0 } });
-    expect(record.output).toEqual({ items: ['a', 'b'], nested: { count: 1 } });
-  }, { trials: 2 });
+  const report = await runTrials(
+    async (env) => {
+      const record = await runAgent(
+        async (value: typeof input) => {
+          seen.push(structuredClone(value));
+          value.items.push('b');
+          value.nested.count++;
+          return value;
+        },
+        { input },
+        env,
+      );
+      expect(record.input).toEqual({ items: ['a'], nested: { count: 0 } });
+      expect(record.output).toEqual({ items: ['a', 'b'], nested: { count: 1 } });
+    },
+    { trials: 2 },
+  );
   expect(report.verdict).toBe('pass');
   expect(seen).toEqual([input, input]);
   expect(input).toEqual({ items: ['a'], nested: { count: 0 } });

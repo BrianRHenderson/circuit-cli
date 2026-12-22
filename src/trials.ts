@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ExecutionError } from './core.js';
 import { createEnvironment, type Environment, type MaybePromise } from './controllers.js';
-import { EvidenceError, evidenceErrorOf, serializeError, type Execution } from './records.js';
+import { evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import { unusedScripts, unusedScriptsFailure, type UnusedScripts } from './unused-scripts.js';
@@ -132,9 +132,7 @@ export function summarizeMetrics(attempts: Attempt[]) {
     evaluations = attempts.flatMap((t) => t.findings.flatMap((f) => (f.evaluation ? [f.evaluation] : [])));
   const durations = records.map((r) => r.metrics.durationMs).sort((a, b) => a - b);
   function sum(values: (number | null | undefined)[]) {
-    return values.length && values.every((v) => v != null)
-      ? values.reduce<number>((a, b) => a + b!, 0)
-      : null;
+    return values.length && values.every((v) => v != null) ? values.reduce<number>((a, b) => a + b!, 0) : null;
   }
   // Keep subtotals separate from complete totals used for comparisons and averages.
   function subtotal(field: 'tokens' | 'cost' | TokenField) {
@@ -225,8 +223,7 @@ export function wilsonInterval(successes: number, total: number) {
     successes,
     total,
     lower: successes === 0 ? 0 : Math.max(0, (center - margin) / denominator),
-    upper:
-      successes === total ? 1 : Math.min(1, (center + margin) / denominator),
+    upper: successes === total ? 1 : Math.min(1, (center + margin) / denominator),
   };
 }
 /** A failure for the forbidden tools the agent tried to call, or undefined when there are none. */
@@ -252,7 +249,9 @@ export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate
     criticalViolations = outcomes.filter((o) => o.critical).length,
     // An undecided critical criterion may hide a violation, which fails the test at any rate.
     // It counts even if the test caught it, as a violation does.
-    undecidedCritical = outcomes.some((o) => o.attempts.at(-1)?.findings.some((f) => f.critical && f.verdict === 'inconclusive'));
+    undecidedCritical = outcomes.some((o) =>
+      o.attempts.at(-1)?.findings.some((f) => f.critical && f.verdict === 'inconclusive'),
+    );
   const verdict: Verdict =
     errors || missing
       ? 'error'
@@ -362,7 +361,15 @@ export async function runTrials(
       try {
         signal.throwIfAborted();
         if (options.timeout)
-          timer = setTimeout(() => abort.abort(Error(`Trial timed out after ${options.timeout} ms. Raise trialTimeout, or timeout if you call runTrials.`)), options.timeout);
+          timer = setTimeout(
+            () =>
+              abort.abort(
+                Error(
+                  `Trial timed out after ${options.timeout} ms. Raise trialTimeout, or timeout if you call runTrials.`,
+                ),
+              ),
+            options.timeout,
+          );
         await raceAbort(
           (async () => {
             await options.setup?.(env);
@@ -421,8 +428,17 @@ export async function runTrials(
   // Unscheduled trials have no environment, so they skip setup, cleanup and finalization.
   if (blocked && !options.signal?.aborted) {
     while (next <= trials) {
-      const attempt: Attempt = { trialId: randomUUID(), verdict: 'error', critical: false,
-        error: blocked, configurationError: true, cleanupErrors: [], records: [], findings: [], artifacts: [] };
+      const attempt: Attempt = {
+        trialId: randomUUID(),
+        verdict: 'error',
+        critical: false,
+        error: blocked,
+        configurationError: true,
+        cleanupErrors: [],
+        records: [],
+        findings: [],
+        artifacts: [],
+      };
       outcomes.push(trialOutcome(next++, [attempt]));
     }
   }

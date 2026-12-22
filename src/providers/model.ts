@@ -44,7 +44,9 @@ type TokenUsage = Partial<Record<(typeof usageFields)[number], number>>;
  * A cached or reasoning count above its total is dropped, as the built-in adapters do, so a paid call never fails on it.
  */
 function tokenUsage(reply: TransportReply): TokenUsage {
-  const usage: TokenUsage = Object.fromEntries(usageFields.flatMap((field) => (reply[field] === undefined ? [] : [[field, reply[field]]])));
+  const usage: TokenUsage = Object.fromEntries(
+    usageFields.flatMap((field) => (reply[field] === undefined ? [] : [[field, reply[field]]])),
+  );
   const cachedTokens = partOf(reply.cachedTokens, reply.inputTokens);
   const reasoningTokens = partOf(reply.reasoningTokens, reply.outputTokens);
   if (cachedTokens === undefined) delete usage.cachedTokens;
@@ -65,7 +67,10 @@ function addUsage(first: TokenUsage, second: TokenUsage): TokenUsage {
 }
 
 /** The verdict in a reply, or why it can't be used. */
-function readVerdict(reply: TransportReply, parse: (text: string | undefined) => VerdictReply): VerdictReply | UnusableReplyError {
+function readVerdict(
+  reply: TransportReply,
+  parse: (text: string | undefined) => VerdictReply,
+): VerdictReply | UnusableReplyError {
   if (reply.refusal !== undefined) return { verdict: 'inconclusive', explanation: reply.refusal, ids: [] };
   try {
     return parse(reply.text);

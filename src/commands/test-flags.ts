@@ -62,8 +62,18 @@ const settingFlags = [
 
 export const testFlags = [
   ...settingFlags,
-  { name: '--output', value: '<format=path>', repeat: true, help: 'Write a json or junit report to a file. Repeatable' },
-  { name: '--outputFile', alias: '--output-file', value: '<path>', help: 'Write the one machine report in --reporter to a file' },
+  {
+    name: '--output',
+    value: '<format=path>',
+    repeat: true,
+    help: 'Write a json or junit report to a file. Repeatable',
+  },
+  {
+    name: '--outputFile',
+    alias: '--output-file',
+    value: '<path>',
+    help: 'Write the one machine report in --reporter to a file',
+  },
   { name: '--save-baseline', value: '<name>', help: 'Save results as a baseline' },
   { name: '--update-baseline', help: 'With --save-baseline, replace it if it exists' },
   { name: '--compare', value: '<name>', help: 'Compare with a saved baseline' },
@@ -98,7 +108,9 @@ export function cliSettings(flags: TestInput['flags']): CircuitConfig {
   return settings;
 }
 
-export const passedOptions = (command: string) => `Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
+export const passedOptions = (
+  command: string,
+) => `Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
 and --no-file-parallelism. Run circuit ${command} --help --vitest to list them. An option that looks
 like a mistyped Circuit option stops the run.`;
 

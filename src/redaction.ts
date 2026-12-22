@@ -10,7 +10,7 @@ const sensitive =
   /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
 
 const patterns = [
-  /\b(Bearer\s+|Basic\s+)[\w.~+\/-]+=*/gi,
+  /\b(Bearer\s+|Basic\s+)[\w.~+/-]+=*/gi,
   /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g,
   /\b((?:password|secret|api[_-]?key|access[_-]?token|token|cookie)\s*[:=]\s*)[^\s,;]+/gi,
 ];
@@ -78,8 +78,7 @@ export function redactionPolicy(schema: z.ZodType): Policy {
   }
   if (schema instanceof z.ZodObject) {
     const fields = new Map<string, Policy>();
-    for (const [key, child] of Object.entries(schema.shape))
-      fields.set(key, redactionPolicy(child as z.ZodType));
+    for (const [key, child] of Object.entries(schema.shape)) fields.set(key, redactionPolicy(child as z.ZodType));
     return (_, key) => fields.get(key) ?? 'dynamic';
   }
   if (schema instanceof z.ZodDiscriminatedUnion) {

@@ -2,14 +2,7 @@ import { afterAll, expect, test as unit } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  dataset,
-  fingerprint,
-  loadDataset,
-  selectDataset,
-  suiteTest,
-  type TestReport,
-} from '../src/index.js';
+import { dataset, fingerprint, loadDataset, selectDataset, suiteTest, type TestReport } from '../src/index.js';
 
 const values = [
   { id: 'a', tags: ['fast'], value: 1 },
@@ -50,9 +43,7 @@ unit('replays the same seeded selection across shuffled JSON and JSONL and detec
     );
     expect(changed.map((row) => row.id)).toEqual(['d', 'c']);
     expect(changed[1]!.fingerprint).not.toBe(first[1]!.fingerprint);
-    expect(selectDataset(dataset([{ value: 1 }]))[0]!.id).not.toBe(
-      selectDataset(dataset([{ value: 2 }]))[0]!.id,
-    );
+    expect(selectDataset(dataset([{ value: 1 }]))[0]!.id).not.toBe(selectDataset(dataset([{ value: 2 }]))[0]!.id);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -66,10 +57,7 @@ unit('checks the tags of every row and intersects IDs with any requested tag', (
       tags: ['fast', 'slow'],
     }).map((r) => r.id),
   ).toEqual(['a', 'b', 'd']);
-  expect(selectDataset(rows, { ids: ['d', 'a'], tags: ['slow', 'fast'] }).map((r) => r.id)).toEqual([
-    'a',
-    'd',
-  ]);
+  expect(selectDataset(rows, { ids: ['d', 'a'], tags: ['slow', 'fast'] }).map((r) => r.id)).toEqual(['a', 'd']);
   expect(() =>
     selectDataset(
       dataset([
@@ -83,8 +71,7 @@ unit('checks the tags of every row and intersects IDs with any requested tag', (
   expect(() => selectDataset([{ id: 'a', tags: ['fast'] }] as never)).toThrow('dataset or loadDataset returns');
   expect(() => selectDataset(rows, { ids: ['missing'] })).toThrow('Unknown');
   expect(() => selectDataset(rows, { tags: ['missing'] })).toThrow('no rows');
-  for (const sample of [0, -1, 1.5, 5])
-    expect(() => selectDataset(rows, { sample, seed: 'fixed' })).toThrow();
+  for (const sample of [0, -1, 1.5, 5]) expect(() => selectDataset(rows, { sample, seed: 'fixed' })).toThrow();
   expect(() => selectDataset(rows, { sample: 1 })).toThrow('seed');
   expect(() => selectDataset(rows, { ids: [] })).toThrow();
 });

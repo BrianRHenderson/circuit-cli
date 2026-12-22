@@ -114,7 +114,9 @@ export class BudgetLedger {
   private stop(metric: keyof Budget, what: string, detail = ''): never {
     const { name = 'budget', setIn } = this.label;
     const place = setIn?.[metric];
-    throw new BudgetError(`${name}.${metric} ${this.limit[metric]} ${what}${place ? ` (set in ${place})` : ''}${detail}.`);
+    throw new BudgetError(
+      `${name}.${metric} ${this.limit[metric]} ${what}${place ? ` (set in ${place})` : ''}${detail}.`,
+    );
   }
 }
 

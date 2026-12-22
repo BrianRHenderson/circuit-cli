@@ -35,7 +35,11 @@ export async function ignoreEvidence(cwd = process.cwd()): Promise<'added' | 'pr
   const folder = evidenceFolder();
   const text = await readFile(file, 'utf8');
   // `.circuit`, `/.circuit/`, `.circuit/*` and `.circuit/**` all ignore the folder.
-  const entry = (line: string) => line.trim().replace(/^\//, '').replace(/\/(\*\*?)?$/, '');
+  const entry = (line: string) =>
+    line
+      .trim()
+      .replace(/^\//, '')
+      .replace(/\/(\*\*?)?$/, '');
   if (text.split(/\r?\n/).some((line) => entry(line) === folder)) return 'present';
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   await appendFile(file, (text === '' || text.endsWith('\n') ? '' : eol) + folder + '/' + eol);
@@ -53,7 +57,9 @@ export async function init(cwd = process.cwd(), log: (line: string) => void = (l
   const ignored = await ignoreEvidence(cwd);
   if (ignored === 'added') log('Added ' + evidenceFolder() + '/ to .gitignore');
   if (ignored === 'missing') log('Tip: add ' + evidenceFolder() + '/ to .gitignore. Circuit saves evidence there.');
-  log("If a script in package.json runs plain vitest, add this to its command, so it doesn't load Circuit's test files:");
+  log(
+    "If a script in package.json runs plain vitest, add this to its command, so it doesn't load Circuit's test files:",
+  );
   log('  ' + excludeFlag);
 }
 

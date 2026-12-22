@@ -152,7 +152,9 @@ describe('appeals', () => {
       evaluator: scripted('first', 'inconclusive', true).evaluator,
       appeal: scripted('appeals', 'pass', true).evaluator,
     });
-    const finding = await evaluate(record, 'Answers', judge, undefined, { budget: new RunBudgetCounter({ modelCalls: 1 }) });
+    const finding = await evaluate(record, 'Answers', judge, undefined, {
+      budget: new RunBudgetCounter({ modelCalls: 1 }),
+    });
     expect(finding).toMatchObject({
       verdict: 'inconclusive',
       evaluator: { model: 'first' },
@@ -192,7 +194,9 @@ describe('appeals', () => {
       evaluator: judgeFor('first', 'inconclusive'),
       appeal: judgeFor('appeals', 'pass'),
     });
-    const error = await evaluate(record, 'Answers', judge, undefined, { signal: trial.signal, budget }).catch((e: unknown) => e);
+    const error = await evaluate(record, 'Answers', judge, undefined, { signal: trial.signal, budget }).catch(
+      (e: unknown) => e,
+    );
     expect(error).toBeInstanceOf(AppealError);
     expect((error as AppealError).cause).toBe(trial.signal.reason);
     expect(calls).toBe(0);
@@ -217,7 +221,15 @@ describe('appeal reports', () => {
       evidence: [],
       evaluator: { provider: 'local', model: appeal && 'original' in appeal ? 'appeals' : 'first' },
       judge: { name: 'support', hash: 'a'.repeat(64) },
-      usage: { tokens: 5, inputTokens: 3, outputTokens: 2, cachedTokens: 1, reasoningTokens: 0, cost: 0.02, source: 'provider' },
+      usage: {
+        tokens: 5,
+        inputTokens: 3,
+        outputTokens: 2,
+        cachedTokens: 1,
+        reasoningTokens: 0,
+        cost: 0.02,
+        source: 'provider',
+      },
       ...(appeal ? { appeal } : {}),
     },
   });
@@ -251,8 +263,13 @@ describe('appeal reports', () => {
     const { summarizeMetrics } = await import('../src/trials.js');
     const metrics = summarizeMetrics(trial.trials[0]!.attempts);
     expect(metrics.evaluator).toMatchObject({
-      calls: 4, tokens: 26, cost: expect.closeTo(0.1, 10),
-      inputTokens: 16, outputTokens: 10, partialCachedTokens: 4, partialReasoningTokens: 0,
+      calls: 4,
+      tokens: 26,
+      cost: expect.closeTo(0.1, 10),
+      inputTokens: 16,
+      outputTokens: 10,
+      partialCachedTokens: 4,
+      partialReasoningTokens: 0,
     });
     expect(metrics.inputTokens).toBeUndefined();
 
@@ -305,11 +322,17 @@ describe('appeal reports', () => {
   });
 
   it('changing only the appeals judge changes the first judge’s hash, even when nothing is appealed', async () => {
-    const withModel = (model: string) => Object.assign(scripted(model, 'pass').evaluator, { identity: { provider: 'local', model } });
+    const withModel = (model: string) =>
+      Object.assign(scripted(model, 'pass').evaluator, { identity: { provider: 'local', model } });
     const first = withModel('first');
     const hashWith = async (appeal?: Parameters<typeof defineJudge>[0]['appeal']) =>
-      (await evaluate(record, 'States the window', defineJudge({ name: 'support', evaluator: first, ...(appeal ? { appeal } : {}) })))
-        .judge!.hash;
+      (
+        await evaluate(
+          record,
+          'States the window',
+          defineJudge({ name: 'support', evaluator: first, ...(appeal ? { appeal } : {}) }),
+        )
+      ).judge!.hash;
     const plain = await hashWith();
     const small = await hashWith(withModel('small'));
     expect(small).not.toBe(plain);
@@ -321,7 +344,12 @@ describe('appeal reports', () => {
     // A judge without an appeal keeps the hash it had before appeals were part of it.
     const { fingerprint } = await import('../src/records.js');
     expect(plain).toBe(
-      fingerprint({ instructions: null, criterion: { criterion: 'States the window' }, provider: 'local', model: 'first' }),
+      fingerprint({
+        instructions: null,
+        criterion: { criterion: 'States the window' },
+        provider: 'local',
+        model: 'first',
+      }),
     );
   });
 });

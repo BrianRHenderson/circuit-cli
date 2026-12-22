@@ -106,9 +106,9 @@ describe('judge case files', () => {
   const base = { id: 'a', criterion: 'window', input: 'q', output: 'a', expected: 'pass' };
 
   it('names the file and line of a bad case', () => {
-    expect(() => parseJudgeCases(line(base) + '\n\n' + line({ ...base, id: 'b', expected: 'maybe' }), 'cases.jsonl')).toThrow(
-      /cases.jsonl line 3: expected/,
-    );
+    expect(() =>
+      parseJudgeCases(line(base) + '\n\n' + line({ ...base, id: 'b', expected: 'maybe' }), 'cases.jsonl'),
+    ).toThrow(/cases.jsonl line 3: expected/);
     expect(() => parseJudgeCases(line(base) + '\n' + line(base))).toThrow(/line 2: duplicate case id a/);
     expect(() => parseJudgeCases('{not json')).toThrow(/line 1/);
   });
@@ -167,8 +167,15 @@ describe('judge case files', () => {
   });
 
   it('reads files that circuit review wrote', () => {
-    const review = { proposal: 'fail', firstReviewDecision: 'ambiguous', reviewDecision: 'pass', reviewNote: 'Checked.' };
-    expect(parseJudgeCases(line({ ...base, ...review, reviewed: true }))).toEqual([{ ...base, ...review, reviewed: true }]);
+    const review = {
+      proposal: 'fail',
+      firstReviewDecision: 'ambiguous',
+      reviewDecision: 'pass',
+      reviewNote: 'Checked.',
+    };
+    expect(parseJudgeCases(line({ ...base, ...review, reviewed: true }))).toEqual([
+      { ...base, ...review, reviewed: true },
+    ]);
   });
 });
 
@@ -209,7 +216,14 @@ mkdirSync(join(dir, 'returns-desk'), { recursive: true });
 writeFileSync(
   caseFile,
   [
-    { id: 'says-window', criterion: 'window', input: 'Return window?', output: 'You have 30 days.', expected: 'pass', reviewed: true },
+    {
+      id: 'says-window',
+      criterion: 'window',
+      input: 'Return window?',
+      output: 'You have 30 days.',
+      expected: 'pass',
+      reviewed: true,
+    },
     {
       id: 'wrong-window',
       criterion: 'window',
@@ -246,14 +260,27 @@ const alternating = defineJudge({
     budgetAware: true,
     async evaluate(evidence, criterion) {
       const verdict = alternation++ % 2 === 0 ? 'pass' : 'fail';
-      return { verdict, criterion: criterion.criterion, explanation: 'Alternates.', evidence: [{ eventId: evidence.events.at(-1)!.id }], evaluator: { provider: 'local', model: 'alternating' } };
+      return {
+        verdict,
+        criterion: criterion.criterion,
+        explanation: 'Alternates.',
+        evidence: [{ eventId: evidence.events.at(-1)!.id }],
+        evaluator: { provider: 'local', model: 'alternating' },
+      };
     },
   },
 });
 const trialsFile = join(dir, 'trials.jsonl');
 writeFileSync(
   trialsFile,
-  JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
+  JSON.stringify({
+    id: 'says-window',
+    criterion: 'window',
+    input: 'q',
+    output: 'You have 30 days.',
+    expected: 'pass',
+    reviewed: true,
+  }),
 );
 suiteTest({ artifacts: 'never', trials: 4, minPassRate: 0.25 }).judge(alternating, { cases: trialsFile });
 
@@ -284,7 +311,14 @@ const wrongFile = join(dir, 'wrong.jsonl');
 writeFileSync(
   wrongFile,
   [
-    { id: 'false-pass', criterion: 'window', input: 'q', output: 'Within 30 days, or 14.', expected: 'fail', reviewed: true },
+    {
+      id: 'false-pass',
+      criterion: 'window',
+      input: 'q',
+      output: 'Within 30 days, or 14.',
+      expected: 'fail',
+      reviewed: true,
+    },
     { id: 'no-entry', criterion: 'missing', input: 'q', output: 'a', expected: 'pass', reviewed: true },
   ]
     .map((item) => JSON.stringify(item))
@@ -315,7 +349,9 @@ describe('a judge that disagrees', () => {
     expect(target.findings[0]).toMatchObject({ matcher: 'judge', verdict: 'fail', expected: 'fail', actual: 'pass' });
   });
   it('names a rubric key the judge lacks', async () => {
-    await expect(captured.get('no-entry')!(env())).rejects.toThrow('Case no-entry: judge returns-desk has no rubric entry missing.');
+    await expect(captured.get('no-entry')!(env())).rejects.toThrow(
+      'Case no-entry: judge returns-desk has no rubric entry missing.',
+    );
   });
 });
 
@@ -349,7 +385,14 @@ const appealing = defineJudge({
 const appealFile = join(dir, 'appealing.jsonl');
 writeFileSync(
   appealFile,
-  JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
+  JSON.stringify({
+    id: 'says-window',
+    criterion: 'window',
+    input: 'q',
+    output: 'You have 30 days.',
+    expected: 'pass',
+    reviewed: true,
+  }),
 );
 const appealCallbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
 registerJudgeTests(
@@ -380,7 +423,14 @@ describe('test.judge with an appeals judge', () => {
 const blockedFile = join(dir, 'blocked.jsonl');
 writeFileSync(
   blockedFile,
-  JSON.stringify({ id: 'unsure-case', criterion: 'window', input: 'q', output: 'Maybe.', expected: 'inconclusive', reviewed: true }),
+  JSON.stringify({
+    id: 'unsure-case',
+    criterion: 'window',
+    input: 'q',
+    output: 'Maybe.',
+    expected: 'inconclusive',
+    reviewed: true,
+  }),
 );
 const blockedCallbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
 registerJudgeTests(
@@ -404,20 +454,30 @@ describe('a judge the run budget blocks', () => {
       .run({ findings: target.findings, runBudget }, () => blockedCallbacks.get('unsure-case')!(target))
       .catch((e: Error) => e);
     expect(error).toMatchObject({ name: 'InconclusiveError' });
-    expect((error as Error).message).toContain("Judge unbudgeted-desk wasn't called for 2 of 2 repeats of case unsure-case");
+    expect((error as Error).message).toContain(
+      "Judge unbudgeted-desk wasn't called for 2 of 2 repeats of case unsure-case",
+    );
     expect(target.findings.map((finding) => finding.verdict)).toEqual(['inconclusive', 'inconclusive']);
     expect(target.findings[0]!.evaluation?.evaluator).toEqual({ provider: 'circuit', model: 'budget' });
   });
   it('tells evaluate()’s own placeholder from a look-alike', async () => {
     const runBudget = new RunBudgetCounter({ modelCalls: 1 });
     const record = syntheticRecord({ input: 'q', output: 'a' });
-    const blocked = await evaluate(record, 'Answers', { ...windowChecker(), budgetAware: false }, undefined, { budget: runBudget });
+    const blocked = await evaluate(record, 'Answers', { ...windowChecker(), budgetAware: false }, undefined, {
+      budget: runBudget,
+    });
     expect(isBudgetBlockedFinding(blocked)).toBe(true);
     expect(isBudgetBlockedFinding({ ...blocked })).toBe(false);
     const impostor: Evaluator = {
       budgetAware: true,
       async evaluate(_evidence, criterion) {
-        return { verdict: 'inconclusive', criterion: criterion.criterion, explanation: 'x', evidence: [], evaluator: { provider: 'circuit', model: 'budget' } };
+        return {
+          verdict: 'inconclusive',
+          criterion: criterion.criterion,
+          explanation: 'x',
+          evidence: [],
+          evaluator: { provider: 'circuit', model: 'budget' },
+        };
       },
     };
     expect(isBudgetBlockedFinding(await evaluate(record, 'Answers', impostor))).toBe(false);
@@ -488,7 +548,12 @@ describe('a judge with no reviewed case', () => {
   it('keeps the test, now passing, once a case is reviewed', async () => {
     const tests = new Map<string, (env: TrialEnvironment) => Promise<void>>();
     registerJudgeTests(
-      { evaluationEnabled: true, group: (_, define) => define(), skip: () => {}, test: (name, _, run) => void tests.set(name, run) },
+      {
+        evaluationEnabled: true,
+        group: (_, define) => define(),
+        skip: () => {},
+        test: (name, _, run) => void tests.set(name, run),
+      },
       returnsDesk,
       { cases: blockedFile },
     );

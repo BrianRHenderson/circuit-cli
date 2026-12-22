@@ -38,7 +38,11 @@ const registry: Record<ProviderName, ProviderEntry> = {
 };
 
 /** Picks the provider's entry and its API key. The environment key never goes to a custom baseURL. */
-function resolve(options: CreateEvaluatorOptions): { name: ProviderName; entry: ProviderEntry; settings: ProviderSettings } {
+function resolve(options: CreateEvaluatorOptions): {
+  name: ProviderName;
+  entry: ProviderEntry;
+  settings: ProviderSettings;
+} {
   const { provider, apiKey, ...settings } = options;
   const name = normalizeProvider(provider);
   const entry = registry[name];

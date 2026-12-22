@@ -15,6 +15,7 @@ import {
   type Adapter,
 } from '../src/core.js';
 import { validateExecution } from '../src/records.js';
+import { checkAdapterConformance, type ConformanceFixtures } from '../src/testing.js';
 import { fileURLToPath } from 'node:url';
 
 function contract(
@@ -46,9 +47,9 @@ function contract(
       await expect(runAgent(agent, { input: 'hello' }, env)).rejects.toMatchObject({
         execution: { status: 'failed', error: { message: expect.stringContaining('transient') } },
       });
-      await expect(
-        runAgent(agent, { input: 'hello', signal: AbortSignal.abort() }, env),
-      ).rejects.toMatchObject({ execution: { status: 'cancelled' } });
+      await expect(runAgent(agent, { input: 'hello', signal: AbortSignal.abort() }, env)).rejects.toMatchObject({
+        execution: { status: 'cancelled' },
+      });
     });
   });
 }
@@ -106,9 +107,7 @@ test('blocks malformed responses, invalid calls, step overflow and interrupted s
     const env = createEnvironment();
     env.tools.mock('read', true);
     script(env);
-    await expect(runAgent(aiAgent({ tools, maxSteps: 1 }), { input: 'x' }, env)).rejects.toBeInstanceOf(
-      ExecutionError,
-    );
+    await expect(runAgent(aiAgent({ tools, maxSteps: 1 }), { input: 'x' }, env)).rejects.toBeInstanceOf(ExecutionError);
   }
 });
 test('requires explicit live mode and never falls through to connected services', async () => {
@@ -193,7 +192,14 @@ test('intercepts SDK provider calls, captures usage and preserves requested and 
     promptHash: expect.any(String),
     toolDefinitions: { read: { type: 'object' } },
   });
-  expect(record.metrics).toMatchObject({ tokens: 30, inputTokens: 20, outputTokens: 10, cachedTokens: 0, reasoningTokens: 0, cost: 0.00004 });
+  expect(record.metrics).toMatchObject({
+    tokens: 30,
+    inputTokens: 20,
+    outputTokens: 10,
+    cachedTokens: 0,
+    reasoningTokens: 0,
+    cost: 0.00004,
+  });
   expect(record.events.find((e) => e.type === 'model.responded')?.usage).toMatchObject({
     model: 'provider-version',
     source: 'estimate',
@@ -212,8 +218,6 @@ test.skipIf(!process.env.CIRCUIT_LIVE_MODEL)(
   },
   30000,
 );
-
-import { checkAdapterConformance, type ConformanceFixtures } from '../src/testing.js';
 
 type ScenarioInput = 'cancel' | 'block' | 'parallel' | 'usage';
 function conformanceFixtures(
@@ -236,10 +240,7 @@ function conformanceFixtures(
           await ctx.callTool('blocked', {});
         }
         if (input === 'parallel') {
-          await Promise.all([
-            ctx.callTool('parallel', 1),
-            ctx.callTool('parallel', broken === 'parallel' ? 1 : 2),
-          ]);
+          await Promise.all([ctx.callTool('parallel', 1), ctx.callTool('parallel', broken === 'parallel' ? 1 : 2)]);
         }
         if (input === 'usage') {
           if (broken === 'usage') return 'no model';
@@ -345,11 +346,20 @@ test('the model probe can script a reply for an adapter that parses it', async (
       },
     });
   const check = async (reply?: string) => {
-    const results = await checkAdapterConformance({ createAdapter, modelUsage: () => ({ adapter: createAdapter(), input: 'claim', reply }) });
+    const results = await checkAdapterConformance({
+      createAdapter,
+      modelUsage: () => ({ adapter: createAdapter(), input: 'claim', reply }),
+    });
     return results.filter((r) => r.status !== 'unsupported').map((r) => [r.scenario, r.status]);
   };
-  expect(await check('{"verdict":"valid"}')).toEqual([['modelUsage', 'pass'], ['partialCoverage', 'unverified']]);
-  expect(await check()).toEqual([['modelUsage', 'fail'], ['partialCoverage', 'unverified']]);
+  expect(await check('{"verdict":"valid"}')).toEqual([
+    ['modelUsage', 'pass'],
+    ['partialCoverage', 'unverified'],
+  ]);
+  expect(await check()).toEqual([
+    ['modelUsage', 'fail'],
+    ['partialCoverage', 'unverified'],
+  ]);
 });
 test('validation rejects reused operation IDs in parallel recordings', async () => {
   const env = createEnvironment();
@@ -370,26 +380,39 @@ test('validation rejects reused operation IDs in parallel recordings', async () 
   const first = requests[0]!.operationId,
     second = requests[1]!.operationId;
   for (const event of altered.events) {
-    if ('operationId' in event && event.operationId === second)
-      (event as { operationId: string }).operationId = first;
+    if ('operationId' in event && event.operationId === second) (event as { operationId: string }).operationId = first;
   }
   expect(() => validateExecution(altered)).toThrow('duplicate operation');
 });
 test('declarations the helper cannot check are unverified while undeclared capabilities remain unsupported', async () => {
   let calls = 0;
-  const createAdapter = () => defineAdapter({
-    name: 'declared',
-    capabilities: {
-      tools: 'unavailable', models: 'unavailable', memory: 'complete', messages: 'partial',
-      conversation: true, streaming: true, interceptModels: true, live: true,
-    },
-    execute(_input: null) { calls++; return 'done'; },
-  });
+  const createAdapter = () =>
+    defineAdapter({
+      name: 'declared',
+      capabilities: {
+        tools: 'unavailable',
+        models: 'unavailable',
+        memory: 'complete',
+        messages: 'partial',
+        conversation: true,
+        streaming: true,
+        interceptModels: true,
+        live: true,
+      },
+      execute(_input: null) {
+        calls++;
+        return 'done';
+      },
+    });
   const results = await checkAdapterConformance({ createAdapter });
   for (const scenario of ['memory', 'messages', 'conversation', 'streaming', 'interceptModels', 'live']) {
-    expect(results).toContainEqual(expect.objectContaining({
-      scenario, status: 'unverified', diagnostic: expect.stringContaining('cannot be verified'),
-    }));
+    expect(results).toContainEqual(
+      expect.objectContaining({
+        scenario,
+        status: 'unverified',
+        diagnostic: expect.stringContaining('cannot be verified'),
+      }),
+    );
   }
   for (const scenario of ['cancellation', 'blockedTool', 'parallelTools', 'modelUsage']) {
     expect(results).toContainEqual(expect.objectContaining({ scenario, status: 'unsupported' }));

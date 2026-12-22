@@ -9,7 +9,11 @@ class FakeOpenAI {
   readonly chat = {
     completions: {
       owner: this,
-      async create(this: { owner: FakeOpenAI }, params: { model: string; messages: unknown[]; stream?: boolean }, options?: { signal?: AbortSignal }) {
+      async create(
+        this: { owner: FakeOpenAI },
+        params: { model: string; messages: unknown[]; stream?: boolean },
+        options?: { signal?: AbortSignal },
+      ) {
         this.owner.calls++;
         if (!options?.signal) throw Error('no signal');
         return {
@@ -18,7 +22,13 @@ class FakeOpenAI {
           created: 0,
           model: params.model + '-2026',
           choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'from the API' } }],
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 2 } },
+          usage: {
+            prompt_tokens: 10,
+            completion_tokens: 5,
+            total_tokens: 15,
+            prompt_tokens_details: { cached_tokens: 4 },
+            completion_tokens_details: { reasoning_tokens: 2 },
+          },
         } satisfies OpenAIChatCompletion;
       },
     },
@@ -27,7 +37,11 @@ class FakeOpenAI {
 }
 
 /** A hand-written loop as it might ship: the client and tools are parameters. */
-async function openAILoop(question: string, client: FakeOpenAI, tools: { getOrder(input: { id: string }): Promise<unknown> }) {
+async function openAILoop(
+  question: string,
+  client: FakeOpenAI,
+  tools: { getOrder(input: { id: string }): Promise<unknown> },
+) {
   const messages: unknown[] = [{ role: 'user', content: question }];
   for (let step = 0; step < 4; step++) {
     const reply = await client.chat.completions.create({ model: 'gpt-test', messages });
@@ -35,7 +49,11 @@ async function openAILoop(question: string, client: FakeOpenAI, tools: { getOrde
     if (!message.tool_calls?.length) return message.content ?? '';
     messages.push(message);
     for (const call of message.tool_calls)
-      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(await tools.getOrder(JSON.parse(call.function.arguments))) });
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        content: JSON.stringify(await tools.getOrder(JSON.parse(call.function.arguments))),
+      });
   }
   return 'gave up';
 }
@@ -49,7 +67,11 @@ function openAIAgent(client: FakeOpenAI) {
     name: 'loop',
     capabilities: { tools: 'complete', models: 'complete', interceptTools: true, interceptModels: true, live: true },
     execute: (question, ctx: ExecutionContext) =>
-      openAILoop(question, wrapOpenAI(client, ctx, { pricing: { perMillionInput: 1, perMillionOutput: 2, reference: 'fixture' } }), controlledTools(ctx, realTools)),
+      openAILoop(
+        question,
+        wrapOpenAI(client, ctx, { pricing: { perMillionInput: 1, perMillionOutput: 2, reference: 'fixture' } }),
+        controlledTools(ctx, realTools),
+      ),
   });
 }
 
@@ -73,7 +95,14 @@ describe('wrapOpenAI', () => {
     const record = await runAgent(openAIAgent(client), { input: 'hi', mode: 'live' }, createEnvironment());
     expect(record.output).toBe('from the API');
     expect(client.calls).toBe(1);
-    expect(record.metrics).toMatchObject({ tokens: 15, inputTokens: 10, outputTokens: 5, cachedTokens: 4, reasoningTokens: 2, cost: 0.00002 });
+    expect(record.metrics).toMatchObject({
+      tokens: 15,
+      inputTokens: 10,
+      outputTokens: 5,
+      cachedTokens: 4,
+      reasoningTokens: 2,
+      cost: 0.00002,
+    });
   });
 
   test('a cached or reasoning count above its total is dropped, not failed', async () => {
@@ -129,7 +158,11 @@ describe('wrapAnthropic', () => {
       async execute(question, ctx) {
         const claude = wrapAnthropic(client, ctx);
         const tools = controlledTools(ctx, realTools);
-        let reply = await claude.messages.create({ model: 'claude-test', max_tokens: 100, messages: [{ role: 'user', content: question }] } as never);
+        let reply = await claude.messages.create({
+          model: 'claude-test',
+          max_tokens: 100,
+          messages: [{ role: 'user', content: question }],
+        } as never);
         seen.push(reply);
         const use = reply.content.find((b) => b.type === 'tool_use') as unknown as { input: { id: string } };
         await tools.getOrder(use.input);
@@ -168,7 +201,9 @@ function openAIReply(message: Partial<OpenAIChatCompletion['choices'][0]['messag
 
 describe('wrapped replies', () => {
   test('an OpenAI refusal fails the call and says so', async () => {
-    const client = { chat: { completions: { create: async (_params: unknown) => openAIReply({ refusal: 'not allowed' }) } } };
+    const client = {
+      chat: { completions: { create: async (_params: unknown) => openAIReply({ refusal: 'not allowed' }) } },
+    };
     const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
     await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow(
       'The model refused: not allowed',
@@ -189,7 +224,11 @@ describe('wrapped replies', () => {
     env.model.respondWithText('hi');
     const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
     const record = await runAgent(agent, { input: 'x' }, env);
-    expect((record.output as OpenAIChatCompletion).usage).toEqual({ prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
+    expect((record.output as OpenAIChatCompletion).usage).toEqual({
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      total_tokens: 0,
+    });
   });
 
   test('scripted breakdowns reach the application in the provider format', async () => {
@@ -199,8 +238,11 @@ describe('wrapped replies', () => {
     const agent = singleCall((ctx) => wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }));
     const record = await runAgent(agent, { input: 'x' }, env);
     expect((record.output as OpenAIChatCompletion).usage).toEqual({
-      prompt_tokens: 10, completion_tokens: 4, total_tokens: 14,
-      prompt_tokens_details: { cached_tokens: 3 }, completion_tokens_details: { reasoning_tokens: 0 },
+      prompt_tokens: 10,
+      completion_tokens: 4,
+      total_tokens: 14,
+      prompt_tokens_details: { cached_tokens: 3 },
+      completion_tokens_details: { reasoning_tokens: 0 },
     });
   });
 
@@ -236,7 +278,12 @@ describe('wrapped replies', () => {
           content: [{ type: 'text', text: 'ok' }],
           stop_reason: 'end_turn',
           stop_sequence: null,
-          usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000 },
+          usage: {
+            input_tokens: 10,
+            output_tokens: 5,
+            cache_creation_input_tokens: 100,
+            cache_read_input_tokens: 1000,
+          },
         }),
       },
     };
@@ -245,7 +292,13 @@ describe('wrapped replies', () => {
       wrapAnthropic(client, ctx, { pricing }).messages.create({ model: 'claude-test', max_tokens: 10, messages: [] }),
     );
     const record = await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
-    expect(record.metrics).toMatchObject({ tokens: 1115, inputTokens: 1110, outputTokens: 5, cachedTokens: 1000, cost: (1110 + 10) / 1e6 });
+    expect(record.metrics).toMatchObject({
+      tokens: 1115,
+      inputTokens: 1110,
+      outputTokens: 5,
+      cachedTokens: 1000,
+      cost: (1110 + 10) / 1e6,
+    });
   });
 
   test('an Anthropic refusal fails the call and says so', async () => {
@@ -266,7 +319,9 @@ describe('wrapped replies', () => {
     const agent = singleCall((ctx) =>
       wrapAnthropic(client, ctx).messages.create({ model: 'claude-test', max_tokens: 10, messages: [] }),
     );
-    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow('The model refused');
+    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow(
+      'The model refused',
+    );
   });
 
   test('Anthropic rejects streaming', async () => {

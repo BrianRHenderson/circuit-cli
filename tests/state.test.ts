@@ -141,9 +141,7 @@ test('judges see state, may cite it, and still need a tool event to establish an
   await expect(expect(record).toMeetCriterion(criterion, verdict('fail', [stateId]))).rejects.toThrow();
   await expect(record).toMeetCriterion(criterion, verdict('pass', [stateId]));
   const claimed = { criterion: 'Address updated', actions: ['updateAddress'] };
-  await expect(expect(record).toMeetCriterion(claimed, verdict('pass', [stateId]))).rejects.toThrow(
-    /INCONCLUSIVE/,
-  );
+  await expect(expect(record).toMeetCriterion(claimed, verdict('pass', [stateId]))).rejects.toThrow(/INCONCLUSIVE/);
 });
 
 test('skips state after a timeout or cancellation, when the agent may still be writing', async () => {
@@ -211,7 +209,9 @@ test('rejects state that would silently record nothing or is not JSON', async ()
     [() => ({ row: { a: 1, b: undefined } }), /state "row": Unsupported evidence at \$\.b/],
     [async () => Promise.reject(Error('db down')), /Reading state after the run failed: db down/],
   ] as const) {
-    const error = (await runAgent(() => 'ok', { input: null, state: state as never }).catch((e) => e)) as ExecutionError;
+    const error = (await runAgent(() => 'ok', { input: null, state: state as never }).catch(
+      (e) => e,
+    )) as ExecutionError;
     expect(error).toBeInstanceOf(ExecutionError);
     expect(error.origin).toBe('harness');
     expect(error.message).toMatch(message);

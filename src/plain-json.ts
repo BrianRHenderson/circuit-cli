@@ -4,11 +4,12 @@ export class EvidenceError extends Error {
   readonly diagnostic;
 
   constructor(path: string, reason: string) {
-    const hint = reason === 'negative zero'
-      ? 'Use 0 instead of -0.'
-      : reason === 'undefined'
-        ? 'Omit undefined optional properties or use null, including for array items.'
-        : 'Use plain JSON data with finite numbers and no circular references.';
+    const hint =
+      reason === 'negative zero'
+        ? 'Use 0 instead of -0.'
+        : reason === 'undefined'
+          ? 'Omit undefined optional properties or use null, including for array items.'
+          : 'Use plain JSON data with finite numbers and no circular references.';
     super('Unsupported evidence at ' + path + ': ' + reason + '. ' + hint);
     this.name = 'EvidenceError';
     this.diagnostic = { code: 'EVIDENCE_SERIALIZATION', path, reason, hint } as const;
@@ -49,8 +50,7 @@ function copyPlainJson(value: unknown, seal: (built: object) => object): unknown
       if (typeof key !== 'string' || (array && key !== String(entries.length)))
         return invalid('symbol or non-index array key');
       const descriptor = Object.getOwnPropertyDescriptor(v, key)!;
-      if (!descriptor.enumerable || !('value' in descriptor))
-        return invalid('hidden property or accessor ' + key);
+      if (!descriptor.enumerable || !('value' in descriptor)) return invalid('hidden property or accessor ' + key);
       const child = array || plainKey.test(key) ? path + '.' + key : path + '[' + JSON.stringify(key) + ']';
       entries.push([key, copy(descriptor.value, child)]);
     }

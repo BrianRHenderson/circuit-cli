@@ -62,8 +62,7 @@ try {
   const { packages } = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'));
   for (const [path, entry] of Object.entries(packages)) {
     const name = path.split('node_modules/').at(-1);
-    if ([packageName, 'vitest', 'vite', 'rolldown', 'es-module-lexer'].includes(name))
-      console.log(path, entry.version);
+    if ([packageName, 'vitest', 'vite', 'rolldown', 'es-module-lexer'].includes(name)) console.log(path, entry.version);
     if (name.startsWith('@rolldown/binding-') && existsSync(join(dir, path)))
       console.log('Installed binding candidate (loading unverified)', name, entry.version);
   }
@@ -140,8 +139,7 @@ test('trial override', async ({run}) => {
   if (!passed.includes('installed package passes') && !passed.includes('1 passed'))
     throw new Error(`Passing test was not reported:\n${passed}`);
   const failed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package fails'], dir, 1);
-  if (!failed.includes('installed package fails'))
-    throw new Error(`Failing assertion was not reported:\n${failed}`);
+  if (!failed.includes('installed package fails')) throw new Error(`Failing assertion was not reported:\n${failed}`);
   const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
   const invoke = (args, code = 0) => run(cli, args, dir, code);
   const invokeJson = (args, code = 0) => parseStdout(spawnNode(cli, args, dir, code));
@@ -233,10 +231,15 @@ test('trial override', async ({run}) => {
   // Use the consumer's installed Vitest, with no config filtering discovery for us.
   const suiteDir = await mkdtemp(join(dir, 'mixed-'));
   const manifest = join(suiteDir, 'package.json');
-  await writeFile(manifest, JSON.stringify({
-    private: true, type: 'module', scripts: { test: 'vitest run' },
-    devDependencies: { vitest: packages['node_modules/vitest'].version },
-  }));
+  await writeFile(
+    manifest,
+    JSON.stringify({
+      private: true,
+      type: 'module',
+      scripts: { test: 'vitest run' },
+      devDependencies: { vitest: packages['node_modules/vitest'].version },
+    }),
+  );
   // Stop Vitest from inheriting the parent fixture's projects config.
   await writeFile(join(suiteDir, 'vitest.config.ts'), 'export default {};');
   const ordinary = 'ordinary.test.ts';
@@ -252,10 +255,16 @@ test('trial override', async ({run}) => {
   // Paste the flag that init prints into the raw file, as a user would.
   const flag = run(cli, ['init'], suiteDir).match(/--exclude .*/)[0];
   const consumer = await readFile(manifest, 'utf8');
-  await writeFile(manifest, consumer.replace('"vitest run"', () => '"vitest run ' + flag + '"'));
+  await writeFile(
+    manifest,
+    consumer.replace('"vitest run"', () => '"vitest run ' + flag + '"'),
+  );
   run(npm, ['test', '--', '--reporter=json', '--outputFile=unit.json'], suiteDir);
   const unit = JSON.parse(await readFile(join(suiteDir, 'unit.json'), 'utf8'));
-  assert.deepEqual(unit.testResults.flatMap((r) => r.assertionResults.map((a) => a.title)), [ordinary]);
+  assert.deepEqual(
+    unit.testResults.flatMap((r) => r.assertionResults.map((a) => a.title)),
+    [ordinary],
+  );
   const circuit = parseStdout(spawnNode(cli, ['test', '--reporter', 'json'], suiteDir));
   assert.deepEqual(circuit.cases.map((c) => c.name).sort(), agents.sort());
   console.log('Mixed Vitest and Circuit discovery passed.');

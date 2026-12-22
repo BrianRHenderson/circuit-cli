@@ -7,7 +7,10 @@ function columns(rows: readonly (readonly [string, string])[]) {
   const longest = 30;
   const width = Math.max(...rows.map(([left]) => left.length).filter((length) => length <= longest));
   return rows
-    .map(([left, right]) => '  ' + (left.length > width ? left + '\n  ' + ' '.repeat(width) : left.padEnd(width)) + '  ' + right)
+    .map(
+      ([left, right]) =>
+        '  ' + (left.length > width ? left + '\n  ' + ' '.repeat(width) : left.padEnd(width)) + '  ' + right,
+    )
     .join('\n');
 }
 

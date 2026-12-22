@@ -68,7 +68,11 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
         name: test.fullName,
         location: test.file + (test.line ? ':' + test.line : ''),
         ...(test.durationMs === undefined ? {} : { durationMs: test.durationMs }),
-        verdict: classifyTestOutcome(test.state, test.errors.map((e) => e.name), report?.verdict),
+        verdict: classifyTestOutcome(
+          test.state,
+          test.errors.map((e) => e.name),
+          report?.verdict,
+        ),
         message: test.errors.map((e) => e.message).join('\n'),
         ...(report ? { report } : {}),
       };
@@ -157,17 +161,19 @@ function evaluatorFingerprints(attempts: Attempt[]) {
 function agentFingerprints(records: Execution[]) {
   const hashes = new Set<string>();
   for (const { provenance } of records) {
-    hashes.add(fingerprint({
-      adapter: provenance.adapter,
-      agentHash: provenance.agentHash,
-      promptHash: provenance.promptHash,
-      requestedModel: provenance.requestedModel,
-      modelVersion: provenance.modelVersion,
-      sampling: provenance.sampling,
-      tools: provenance.tools,
-      toolDefinitions: provenance.toolDefinitions,
-      seed: provenance.seed,
-    }));
+    hashes.add(
+      fingerprint({
+        adapter: provenance.adapter,
+        agentHash: provenance.agentHash,
+        promptHash: provenance.promptHash,
+        requestedModel: provenance.requestedModel,
+        modelVersion: provenance.modelVersion,
+        sampling: provenance.sampling,
+        tools: provenance.tools,
+        toolDefinitions: provenance.toolDefinitions,
+        seed: provenance.seed,
+      }),
+    );
   }
   return [...hashes].sort();
 }
@@ -183,11 +189,8 @@ export function baselineData(run: RunReport): Baseline {
       const attempts = caseAttempts(c);
       const records = attempts.flatMap((a) => a.records);
       const outcomesComplete =
-        !!r &&
-        r.trials.length === r.planned &&
-        r.trials.every((t) => t.verdict === 'pass' || t.verdict === 'fail');
-      const executionsComplete =
-        outcomesComplete && attempts.length > 0 && attempts.every((a) => a.records.length > 0);
+        !!r && r.trials.length === r.planned && r.trials.every((t) => t.verdict === 'pass' || t.verdict === 'fail');
+      const executionsComplete = outcomesComplete && attempts.length > 0 && attempts.every((a) => a.records.length > 0);
       return {
         id: c.id,
         name: c.name,
@@ -281,11 +284,7 @@ const rules: {
   },
 ];
 /** Compares a run with a saved baseline, case by case. */
-export function compareBaseline(
-  prior: Baseline,
-  run: RunReport,
-  checks?: BaselineChecks,
-): Comparison[] {
+export function compareBaseline(prior: Baseline, run: RunReport, checks?: BaselineChecks): Comparison[] {
   const current = baselineData(run);
   const beforeById = new Map(prior.cases.map((row) => [row.id, row]));
   const afterById = new Map(current.cases.map((row) => [row.id, row]));
@@ -301,10 +300,8 @@ export function compareBaseline(
           ? 'fixture changed'
           : 'matched';
     const configChanged = !!before && !!after && before.config !== after.config;
-    const agentChanged =
-      !!before && !!after && !isDeepStrictEqual(before.agents, after.agents);
-    const evaluatorChanged =
-      !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
+    const agentChanged = !!before && !!after && !isDeepStrictEqual(before.agents, after.agents);
+    const evaluatorChanged = !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
     const decisions =
       checks &&
       rules.flatMap((spec): RuleDecision[] => {
@@ -319,8 +316,7 @@ export function compareBaseline(
         else if (before.fixture !== after.fixture) reason = 'fixture_changed';
         else if (before.completed < checks.minSamples || after.completed < checks.minSamples)
           reason = 'insufficient_samples';
-        else if (before.completed !== before.sample || after.completed !== after.sample)
-          reason = 'incomplete_samples';
+        else if (before.completed !== before.sample || after.completed !== after.sample) reason = 'incomplete_samples';
         else if (spec.total && before.sample !== after.sample) reason = 'exposure_changed';
         else if (spec.evaluator && evaluatorChanged) reason = 'evaluator_changed';
         else if (
@@ -337,8 +333,10 @@ export function compareBaseline(
               ? baselineValue - observed
               : observed - baselineValue;
         // Allow for floating-point rounding at an exactly configured decimal boundary.
-        const rounding = threshold === 0 ? 0 : Number.EPSILON * 4 *
-          Math.max(Math.abs(baselineValue ?? 0), Math.abs(observed ?? 0), threshold);
+        const rounding =
+          threshold === 0
+            ? 0
+            : Number.EPSILON * 4 * Math.max(Math.abs(baselineValue ?? 0), Math.abs(observed ?? 0), threshold);
         return [
           {
             rule: spec.rule,
@@ -366,8 +364,5 @@ export function compareBaseline(
 export function applyBaselineChecks(run: RunReport, comparison: Comparison[]): void {
   run.comparison = comparison;
   const outcomes: Outcome[] = comparison.flatMap((c) => (c.rules ?? []).map((r) => r.status));
-  run.exitCode = exitCode(
-    [...run.cases.map((c) => c.verdict), ...outcomes],
-    run.exitCode === 2 || !!run.errors.length,
-  );
+  run.exitCode = exitCode([...run.cases.map((c) => c.verdict), ...outcomes], run.exitCode === 2 || !!run.errors.length);
 }
