@@ -133,14 +133,28 @@ interface EvaluationRequest {
 }
 type Consultation = { finding: EvaluationFinding } | { blocked: BudgetBlockedError };
 
+/** Decides whether one evaluator's model calls may still start. */
+function callGate(signal?: AbortSignal) {
+  let closed = false;
+  return {
+    assertOpen() {
+      if (closed) throw Error('Evaluation has ended');
+      signal?.throwIfAborted();
+    },
+    close() {
+      closed = true;
+    },
+  };
+}
+
 /** Runs one evaluator with a budget-tracked context and checks its finding. */
 async function consult(evaluator: Evaluator, request: EvaluationRequest): Promise<Consultation> {
   const { execution, packet, requirement, brief, budget, signal, options } = request;
-  signal?.throwIfAborted();
+  const gate = callGate(signal);
+  gate.assertOpen();
   let blocked: BudgetBlockedError | undefined;
   let budgetFailure: unknown;
   let pendingCalls = 0;
-  let acceptingCalls = true;
   const budgetOperation = async (endpoint: BudgetEndpoint, command: Parameters<typeof budgetRequest>[1]) => {
     try {
       return await budgetRequest(endpoint, command);
@@ -150,12 +164,20 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
       throw error;
     }
   };
+  // A call can close while the coordinator answers. Nothing was sent, so release its reservation.
+  const openOrRelease = async (endpoint: BudgetEndpoint, release: Parameters<typeof budgetRequest>[1]) => {
+    try {
+      gate.assertOpen();
+    } catch (error) {
+      await budgetOperation(endpoint, release);
+      throw error;
+    }
+  };
   const context: EvaluationContext = {
     brief,
     signal,
     async modelCall(call, maximum) {
-      if (!acceptingCalls) throw Error('Evaluation has ended');
-      signal?.throwIfAborted();
+      gate.assertOpen();
       pendingCalls++;
       try {
         if (!budget) return (await call()).value;
@@ -176,15 +198,9 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
           category: 'evaluator',
           maximum,
         });
-        if (!acceptingCalls) {
-          await budgetOperation(endpoint, { action: 'cancel', generation, id });
-          throw Error('Evaluation has ended');
-        }
+        await openOrRelease(endpoint, { action: 'cancel', generation, id });
         await budgetOperation(endpoint, { action: 'dispatch', generation, id });
-        if (!acceptingCalls) {
-          await budgetOperation(endpoint, { action: 'settle', generation, id });
-          throw Error('Evaluation has ended');
-        }
+        await openOrRelease(endpoint, { action: 'settle', generation, id, cost: 0 });
         let reply;
         try {
           try {
@@ -210,12 +226,12 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
     if (budget && !evaluator.budgetAware)
       throw new BudgetBlockedError('Evaluator must declare budget-aware model dispatch');
     evaluated = await evaluator.evaluate(packet, requirement, context);
-    acceptingCalls = false;
+    gate.close();
     if (budgetFailure) throw budgetFailure;
     if (blocked) throw blocked;
     if (pendingCalls) throw Error('Evaluator returned with unfinished model calls');
   } catch (error) {
-    acceptingCalls = false;
+    gate.close();
     if (budgetFailure) throw budgetFailure;
     if (!(error instanceof BudgetBlockedError)) throw error;
     return { blocked: error };

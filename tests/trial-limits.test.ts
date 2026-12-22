@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCliSandbox } from './support/cli-sandbox.js';
+import { abortingCoordinator } from './support/aborting-coordinator.js';
 import { evaluate, type Evaluator } from '../src/evaluation.js';
 import { resolveConfig, runAgent, runTrials } from '../src/index.js';
 import { InfrastructureError } from '../src/trials.js';
@@ -91,6 +92,26 @@ describe('judges stop with their trial', () => {
     await expect(evaluate(await record(), 'is polite', judge, undefined, { signal })).rejects.toThrow('stopped');
     expect(asked).toBe(false);
   });
+});
+
+test.each([
+  ['reserve', 0],
+  // A dispatched call can't be cancelled, so it stays counted and settles at no cost.
+  ['dispatch', 1],
+] as const)('a trial that ends during the %s step sends nothing and holds no budget', async (action, calls) => {
+  const trial = new AbortController();
+  const coordinator = await abortingCoordinator({ cost: 1 }, action, trial);
+  try {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const judge = openAIEvaluator({ apiKey: 'k', model: 'm', maxModelCallCost: 0.5, fetch });
+    const { endpoint, generation } = coordinator;
+    const scope = { signal: trial.signal, budget: { endpoint, generation } };
+    await expect(evaluate(await record(), 'is polite', judge, undefined, scope)).rejects.toThrow(/abort/i);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(coordinator.snapshot().evaluator).toMatchObject({ calls, pendingUnits: '0', spentUnits: '0', missingCosts: 0 });
+  } finally {
+    await coordinator.close();
+  }
 });
 
 describe('a judge has its own limit', () => {
