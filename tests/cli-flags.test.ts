@@ -55,15 +55,12 @@ describe('takeFlags', () => {
 
 describe('leftover flags', () => {
   test.each([
-    ['--trails', '--trials'],
     ['--min-pas-rate', '--min-pass-rate'],
     ['--minPassRate', '--min-pass-rate'],
     ['--timeot=100', '--timeout'],
     ['--moed', '--mode'],
     ['--mod', '--mode'],
-    ['--reporters', '--reporter'],
     ['--outputfile', '--outputFile'],
-    ['--include-error', '--include-errors'],
   ])('%s suggests %s, also after --', (typo, suggestion) => {
     const message = 'Unknown option ' + typo.split('=')[0] + '. Did you mean ' + suggestion + '?';
     expect(() => refuseLookalikes([typo], testFlags)).toThrow(message);

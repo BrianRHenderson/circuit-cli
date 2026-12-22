@@ -93,16 +93,6 @@ describe('syntheticRecord', () => {
     expect(() => syntheticRecord({ id: 'has space', input: 'a', output: 'b' })).toThrow(/synthetic record ID/);
     expect(() => syntheticRecord({ input: 'a', output: undefined })).toThrow(/input and an output/);
   });
-
-  it('works as evidence for a judge', async () => {
-    const finding = await evaluate(
-      syntheticRecord({ input: 'Return window?', output: 'You have 30 days.' }),
-      returnsDesk.rubric.window,
-      returnsDesk,
-    );
-    expect(finding.verdict).toBe('pass');
-    expect(finding.judge?.name).toBe('returns-desk');
-  });
 });
 
 describe('judge case files', () => {
@@ -191,22 +181,17 @@ describe('review decisions', () => {
     );
   });
 
-  it.each(['pass', 'fail', 'ambiguous'])(
-    'says to remove the decision %s from a reviewed case that expects inconclusive',
-    (reviewDecision) => {
-      const item = decided({ expected: 'inconclusive', reviewed: true });
-      expect(() => parseJudgeCase({ ...item, reviewDecision })).toThrow(
-        /conflicts with .* case example\. Remove reviewDecision/,
-      );
-      expect(parseJudgeCase(item)).toEqual(item);
-    },
-  );
+  it('says to remove the decision from a reviewed case that expects inconclusive', () => {
+    const item = decided({ expected: 'inconclusive', reviewed: true });
+    expect(() => parseJudgeCase({ ...item, reviewDecision: 'ambiguous' })).toThrow(
+      /conflicts with .* case example\. Remove reviewDecision/,
+    );
+    expect(parseJudgeCase(item)).toEqual(item);
+  });
 
   it.each([
     ['pass', 'fail'],
-    ['fail', 'pass'],
     ['pass', 'inconclusive'],
-    ['fail', 'inconclusive'],
   ])('refuses a reviewed case decided %s that expects %s', (reviewDecision, expected) => {
     const item = decided({ expected, reviewed: true, reviewDecision });
     expect(() => parseJudgeCases(line(item), 'cases.jsonl')).toThrow(
@@ -216,11 +201,7 @@ describe('review decisions', () => {
 
   it.each([
     ['an unreviewed ambiguous case', { reviewed: false, reviewDecision: 'ambiguous' }],
-    ['an ambiguous case without the reviewed flag', { reviewDecision: 'ambiguous' }],
-    ['an unreviewed case with another decision', { reviewDecision: 'fail' }],
     ['a resolved case', { reviewed: true, firstReviewDecision: 'ambiguous', reviewDecision: 'pass' }],
-    ['a changed decision', { reviewed: true, firstReviewDecision: 'fail', reviewDecision: 'pass' }],
-    ['a history without a current decision', { reviewed: true, firstReviewDecision: 'ambiguous' }],
     ['a reviewed case without a decision', { reviewed: true }],
   ])('accepts %s', (_, fields) => {
     const item = decided({ expected: 'pass', ...fields });

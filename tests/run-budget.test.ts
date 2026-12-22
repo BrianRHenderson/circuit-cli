@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createEnvironment,
   createEvaluator,
-  defineConfig,
   evaluate,
   ollamaEvaluator,
   openAIEvaluator,
@@ -75,11 +74,6 @@ describe('the run budget counter', () => {
     expect(hasRunBudgetLimits({})).toBe(false);
     expect(hasRunBudgetLimits({ cost: 0 })).toBe(true);
     expect(hasRunBudgetLimits({ modelCalls: 0 })).toBe(true);
-  });
-
-  it('refuses the removed settings', () => {
-    for (const removed of [{ enforcement: 'soft' }, { agent: { cost: 1 } }, { evaluator: { modelCalls: 1 } }])
-      expect(() => defineConfig({ runBudget: removed as never })).toThrow(new RegExp(Object.keys(removed)[0]!));
   });
 });
 

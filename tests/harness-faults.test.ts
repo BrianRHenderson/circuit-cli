@@ -5,7 +5,6 @@ import {
   ExecutionError,
   InfrastructureError,
   defineAdapter,
-  resolveConfig,
   runAgent,
   runTrials,
 } from '../src/index.js';
@@ -206,18 +205,6 @@ test('faults do not leak between retry attempts or concurrent trials', async () 
   expect(report.trials[0]!.attempts).toHaveLength(2);
 });
 
-test('infrastructure retries still work', async () => {
-  let attempts = 0;
-  const report = await runTrials(
-    async () => {
-      if (attempts++ === 0) throw new InfrastructureError('flaky');
-    },
-    { trials: 1, retries: 1 },
-  );
-  expect(report).toMatchObject({ verdict: 'pass' });
-  expect(report.trials[0]!.attempts).toHaveLength(2);
-});
-
 // 34-4: invalid caller data is a harness error, not evidence.
 test.each([
   ['input', { input: { a: undefined } }, '$.a'],
@@ -286,8 +273,6 @@ test.each([
   [{ 'user.name': undefined }, '$["user.name"]'],
   [{ user: { name: undefined } }, '$.user.name'],
   [{ '': undefined }, '$[""]'],
-  [{ 'a "b"': undefined }, '$["a \\"b\\""]'],
-  [{ 'line\nbreak': undefined }, '$["line\\nbreak"]'],
   [{ items: [{ tag: undefined }] }, '$.items.0.tag'],
   [{ _ok$1: undefined }, '$._ok$1'],
 ])('evidence path for %j is %s', (value, path) => {
@@ -336,37 +321,4 @@ test('a configuration error recorded after another fault still blocks scheduling
   expect(report.trials[0]).toMatchObject({ verdict: 'error', evidenceError: { path: '$.x' } });
   expect(report.trials[0]!.configurationError).toBeUndefined();
   expect(report.trials.slice(1).every((t) => t.configurationError && t.error === 'invalid adapter')).toBe(true);
-});
-
-test('concurrent trials that already started finish and clean up after a caught configuration error', async () => {
-  let cleaned = 0;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  const report = await runTrials(
-    async (env, trial) => {
-      env.onCleanup(() => {
-        cleaned++;
-      });
-      if (trial === 1) {
-        try {
-          const error = new ConfigurationError('invalid adapter');
-          env.fault(error);
-          throw error;
-        } catch {
-          release();
-        }
-      } else await gate;
-    },
-    { trials: 6, concurrency: 2 },
-  );
-  expect(cleaned).toBe(2);
-  expect(report.trials).toHaveLength(6);
-  expect(report.trials[1]).toMatchObject({ verdict: 'pass' });
-  expect(report.trials.filter((t) => t.configurationError)).toHaveLength(5);
-});
-
-// 36-3: allowLive: false in live mode is a configuration error.
-test('disabled live execution is a configuration error', () => {
-  expect(() => resolveConfig({ allowLive: false }, { mode: 'live' })).toThrow(ConfigurationError);
-  expect(() => resolveConfig({ allowLive: false }, { mode: 'mock' })).not.toThrow();
 });

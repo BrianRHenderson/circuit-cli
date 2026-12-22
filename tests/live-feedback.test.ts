@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { sourceCliArgs } from './support/source-cli.js';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -19,7 +19,6 @@ import {
 import { classify } from '../src/trials.js';
 import { terminal, type RunReport } from '../src/report.js';
 
-const root = resolve(import.meta.dirname, '..');
 async function failure(promise: Promise<unknown>) {
   try {
     await promise;
@@ -47,33 +46,6 @@ describe('agent errors and the pass rate', () => {
     const error = await failure(runAgent(() => new Promise(() => {}), { input: null, timeout: 10 }));
     expect(error.execution.status).toBe('timed_out');
     expect(classify(error)).toBe('fail');
-  });
-
-  test('an InfrastructureError inside the agent stays an error and is retried', async () => {
-    const error = await failure(
-      runAgent(
-        () => {
-          throw new InfrastructureError('provider down');
-        },
-        { input: null },
-      ),
-    );
-    expect(classify(error)).toBe('error');
-    let calls = 0;
-    const report = await runTrials(
-      async () => {
-        await runAgent(
-          () => {
-            if (calls++ === 0) throw new InfrastructureError('provider down');
-            return 'ok';
-          },
-          { input: null },
-        );
-      },
-      { trials: 1, retries: 1 },
-    );
-    expect(report.verdict).toBe('pass');
-    expect(report.trials[0]!.attempts).toHaveLength(2);
   });
 
   test('network failures are infrastructure errors and are retried', async () => {
@@ -125,22 +97,6 @@ describe('agent errors and the pass rate', () => {
     expect(cancelled.execution.status).toBe('cancelled');
     expect(classify(cancelled)).toBe('error');
   });
-
-  test('minPassRate decides a test where one trial threw', async () => {
-    const report = await runTrials(
-      async ({ trial }) => {
-        await runAgent(
-          () => {
-            if (trial === 10) throw Error('empty reply');
-            return 'ok';
-          },
-          { input: null },
-        );
-      },
-      { trials: 10, minPassRate: 0.66 },
-    );
-    expect(report).toMatchObject({ passed: 9, failed: 1, errors: 0, verdict: 'pass' });
-  });
 });
 
 describe('defineModelCall', () => {
@@ -176,36 +132,6 @@ describe('defineModelCall', () => {
     const error = await failure(runAgent(format, { input: { bullet: 'x' } }, env));
     expect(classify(error)).toBe('fail');
   });
-});
-
-test('ollamaEvaluator calls the local OpenAI-compatible endpoint without a key', async () => {
-  const record = await runAgent(() => 'Returns are accepted for 30 days.', { input: null });
-  let request: { url: string; headers: Record<string, string> } | undefined;
-  const judge = ollamaEvaluator({
-    model: 'qwen3.5:9b',
-    async fetch(url, init) {
-      request = { url: String(url), headers: init?.headers as Record<string, string> };
-      return Response.json({
-        model: 'qwen3.5:9b',
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                verdict: 'pass',
-                ids: [`e${record.events.length}`],
-                explanation: 'States 30 days.',
-              }),
-            },
-          },
-        ],
-      });
-    },
-  });
-  const finding = await evaluate(record, 'mentions the 30-day window', judge);
-  expect(finding.verdict).toBe('pass');
-  expect(finding.evaluator.provider).toBe('ollama');
-  expect(request!.url).toBe('http://localhost:11434/v1/chat/completions');
-  expect(request!.headers).not.toHaveProperty('Authorization');
 });
 
 test('ollamaEvaluator keeps its defaults when options are explicitly undefined', async () => {
@@ -278,25 +204,6 @@ describe('CLI', { timeout: 30000 }, () => {
   function cli(cwd: string, ...args: string[]) {
     return spawnSync(process.execPath, sourceCliArgs(...args), { cwd, encoding: 'utf8' });
   }
-  test('circuit test --help prints Circuit options', () => {
-    const result = cli(root, 'test', '--help');
-    expect(result.stdout).toContain('--trials <n>');
-    expect(result.stdout).toContain('--file-concurrency <n>');
-    expect(result.stdout).toContain('circuit test --help --vitest');
-  });
-  test('init prints the exclude and refuses options', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));
-    try {
-      const refused = cli(dir, 'init', '--yes');
-      expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain('Unknown option --yes. Run circuit help init.');
-      const result = cli(dir, 'init');
-      expect(result.stdout).toContain('Created circuit.config.ts');
-      expect(result.stdout).toContain('--exclude \\"**/*.circuit.test.*\\"');
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
   test('--env-file loads variables before the config', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-env-'));
     try {

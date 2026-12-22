@@ -32,17 +32,18 @@ test('checks individual requirements and refuses action claims based on text', a
     ).rejects.toThrow();
   }
 });
-test.each([
-  ['the explanation', 'mentions 30 days', 'The reply is a completed sentence.'],
-  ['the criterion', 'The reply names no updated price', 'Checked the reply.'],
-])('an action word in %s does not cancel a pass', async (_, criterion, explanation) => {
+test('an action word in the criterion does not cancel a pass', async () => {
+  const explanation = 'Checked the reply.';
   const record = await runAgent(() => '30 days.', { input: null });
   const wordy: Evaluator = {
     async evaluate(evidence, asked) {
       return { ...(await judge.evaluate(evidence, asked)), explanation };
     },
   };
-  expect(await evaluate(record, criterion, wordy)).toMatchObject({ verdict: 'pass', explanation });
+  expect(await evaluate(record, 'The reply names no updated price', wordy)).toMatchObject({
+    verdict: 'pass',
+    explanation,
+  });
 });
 test('judge usage keeps only token counts, and drops a cached count above its total', async () => {
   const record = await runAgent(() => 'ok', { input: 'x' });

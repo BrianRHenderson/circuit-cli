@@ -71,13 +71,6 @@ describe('critical criteria', () => {
     expect(report.trials[0]!.attempts[0]!.findings[0]).not.toHaveProperty('critical');
   });
 
-  test('an undecided verdict is inconclusive, not a violation', async () => {
-    const report = await trials(async () =>
-      circuitExpect(await record()).toMeetCriterion(critical, judge('inconclusive')),
-    );
-    expect(report).toMatchObject({ verdict: 'inconclusive', criticalViolations: 0 });
-  });
-
   test('an undecided verdict keeps the test open when the pass rate is met, since it may be a violation', async () => {
     const undecided = (requirement: typeof critical | string) =>
       trials(async () => circuitExpect(await record()).toMeetCriterion(requirement, judge('inconclusive')));

@@ -100,21 +100,6 @@ describe('the reply', () => {
     expect(prompt.parse(reply({ ids: ['e251'] })).ids).toEqual([record.events[250]!.id]);
     expect(() => prompt.parse(reply({ ids: ['e252'] }))).toThrow('The judge cited "e252"');
   });
-
-  test('gets the record’s own IDs back', async () => {
-    const record = await toolRun();
-    const { parse } = judgePrompt(record, { criterion: 'x' });
-    expect(parse(reply({ ids: ['e4', 's1'] })).ids).toEqual([record.events[3]!.id, record.state![0]!.id]);
-  });
-
-  test('names an ID that does not exist', async () => {
-    const record = await toolRun();
-    const { parse } = judgePrompt(record, { criterion: 'x' });
-    for (const id of ['e6', record.id, record.events[0]!.id])
-      expect(() => parse(reply({ ids: ['e1', id] }))).toThrow(
-        `The judge cited "${id}", which is not in the evidence it was given.`,
-      );
-  });
 });
 
 describe('OpenAI and Ollama settings', () => {

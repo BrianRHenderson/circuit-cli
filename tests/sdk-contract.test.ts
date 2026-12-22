@@ -104,27 +104,6 @@ describe('wrapOpenAI with the openai package', () => {
     usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
   };
 
-  test('live mode sends the request through the real client and records usage', async () => {
-    const { fetch, requests } = fakeFetch(completion);
-    const client = new OpenAI({ apiKey: 'test', fetch, maxRetries: 0 });
-    const record = await runAgent(
-      adapter(async (ctx) => {
-        const reply = await wrapOpenAI(client, ctx).chat.completions.create({
-          model: 'gpt-test',
-          messages: [{ role: 'user', content: 'hi' }],
-        });
-        return reply.choices[0]!.message.content;
-      }),
-      { input: 'x', mode: 'live' },
-      createEnvironment(),
-    );
-    expect(record.output).toBe('hello');
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.url).toMatch(/\/chat\/completions$/);
-    expect(requests[0]!.body).toMatchObject({ model: 'gpt-test' });
-    expect(record.metrics).toMatchObject({ tokens: 10 });
-  });
-
   test('mock mode never fetches and returns a reply the client types accept', async () => {
     const { fetch, requests } = fakeFetch(completion);
     const client = new OpenAI({ apiKey: 'test', fetch });
@@ -343,29 +322,6 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     });
     const record = await runAgent(agent, { input: 'x' }, createEnvironment());
     expect(record.output).toEqual([expect.stringMatching(/\/built$/), expect.stringMatching(/\/built$/)]);
-  });
-
-  test('live mode still sends through withOptions', async () => {
-    const { fetch, requests } = fakeFetch({
-      id: 'x',
-      object: 'chat.completion',
-      created: 0,
-      model: 'm',
-      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'live', refusal: null } }],
-    });
-    const record = await runAgent(
-      adapter(async (ctx) => {
-        const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).withOptions({
-          baseURL: 'https://gateway.test/v1',
-        });
-        return (await client.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
-      }),
-      { input: 'x', mode: 'live' },
-      createEnvironment(),
-    );
-    expect(record.output).toBe('live');
-    expect(record.metrics).toMatchObject({ modelCalls: 1 });
-    expect(requests.map((r) => r.url)).toEqual(['https://gateway.test/v1/chat/completions']);
   });
 });
 

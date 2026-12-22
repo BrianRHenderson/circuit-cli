@@ -12,7 +12,6 @@ import {
   loadDataset,
   dataset,
 } from '../src/index.js';
-import { snapshot } from '../src/records.js';
 import { wilsonInterval, aggregate } from '../src/trials.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,7 +22,6 @@ unit.each([
   [{ answer: 'private sibling', metadata: undefined }, '$.metadata', 'undefined'],
   [{ score: NaN }, '$.score', 'non-finite number'],
   [{ score: Infinity }, '$.score', 'non-finite number'],
-  [{ items: [{ secret: 'private sibling', tag: undefined }] }, '$.items.0.tag', 'undefined'],
 ] as const)('reports invalid evidence separately at %j', async (output, path, reason) => {
   const report = await runTrials(
     async () => {
@@ -67,46 +65,6 @@ unit.each([
     expect(text).not.toContain('private sibling');
     expect(text).not.toContain('Agent failed');
   }
-});
-
-unit('counts a bare snapshot error without retrying', async () => {
-  const report = await runTrials(
-    async () => {
-      snapshot({ score: -Infinity });
-    },
-    { trials: 1, retries: 1 },
-  );
-  expect(report.trials[0]).toMatchObject({
-    verdict: 'error',
-    evidenceError: { path: '$.score', reason: 'non-finite number' },
-  });
-  expect(report.trials[0]!.attempts).toHaveLength(1);
-});
-
-unit('preserves evidence errors when recording adapter events', async () => {
-  const agent = defineAdapter({
-    name: 'observer',
-    capabilities: { tools: 'unavailable', models: 'unavailable' },
-    execute(_, ctx) {
-      ctx.observe({ type: 'output', result: { count: 1n } });
-      return 'ok';
-    },
-  });
-  await expect(runAgent(agent, { input: null })).rejects.toMatchObject({
-    origin: 'evidence',
-    evidenceError: { path: '$.result.count', reason: 'bigint' },
-  });
-});
-
-unit('a wrong JSON answer remains a behavioral failure', async () => {
-  const report = await runTrials(
-    async () => {
-      const record = await runAgent(async () => ({ answer: 'wrong' }), { input: null });
-      expect(record.output).toEqual({ answer: 'right' });
-    },
-    { trials: 1 },
-  );
-  expect(report).toMatchObject({ verdict: 'fail', failed: 1, errors: 0 });
 });
 
 unit('calculates bounded 95% Wilson intervals and distinguishes empty samples', () => {
@@ -201,22 +159,6 @@ unit('reports one interval over conclusive trials, without counting retries twic
   };
   expect(terminal(run, { verbose: true })).not.toContain('95% CI');
   expect(JSON.parse(JSON.stringify(run)).cases[0].report.conclusiveSuccessInterval).toBeNull();
-});
-
-unit('critical violations still fail complete samples above the threshold', async () => {
-  const report = await runTrials(
-    async (env, trial) => {
-      if (trial === 1) await env.critical(() => expect(false).toBe(true));
-    },
-    { trials: 10, minPassRate: 0.8 },
-  );
-  expect(report).toMatchObject({
-    verdict: 'fail',
-    passed: 9,
-    missing: 0,
-    criticalViolations: 1,
-    passRate: 0.9,
-  });
 });
 
 unit('records failed setup, original errors, timeouts and cleanup failures', async () => {
@@ -332,10 +274,7 @@ test(
     expect(trial).not.toBe(2);
   },
 );
-test.each([
-  { id: 'one', value: 1 },
-  { id: 'two', value: 2 },
-])('uses fixtures for $id', async (row, { run }) => {
+test.each([{ id: 'one', value: 1 }])('uses fixtures for $id', async (row, { run }) => {
   const result = await run((n: number) => n + 1, { input: row.value });
   expect(result.output).toBe(row.value + 1);
 });

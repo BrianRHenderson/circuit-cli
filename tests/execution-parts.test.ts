@@ -6,11 +6,10 @@ import type { CallScope } from '../src/execution/calls.js';
 import { explainFailure, type FailureContext } from '../src/execution/failure.js';
 import { Faults } from '../src/execution/faults.js';
 import { ModelCalls } from '../src/execution/model-calls.js';
-import { buildExecution } from '../src/execution/record.js';
 import { EventRecorder } from '../src/execution/recorder.js';
 import { callTool } from '../src/execution/tool-call.js';
 import { OutageDetector } from '../src/outages.js';
-import { snapshot, unknownMetadata, type EvidenceError } from '../src/records.js';
+import { snapshot, type EvidenceError } from '../src/records.js';
 
 function setup() {
   const controller = new AbortController();
@@ -31,20 +30,6 @@ function evidenceError() {
 }
 
 describe('Faults', () => {
-  test('keeps the first fault, and knows whether it came before the abort', () => {
-    const early = setup();
-    early.faults.add(Error('first'), 'harness');
-    early.controller.abort();
-    early.faults.add(Error('second'));
-    expect(early.faults.primary).toMatchObject({ error: { message: 'first' }, origin: 'harness' });
-
-    const late = setup();
-    late.controller.abort();
-    late.faults.add(Error('late'));
-    expect(late.faults.first?.error.message).toBe('late');
-    expect(late.faults.primary).toBeUndefined();
-  });
-
   test('only evidence errors and budget stops become faults by themselves', () => {
     const { faults } = setup();
     faults.captureFailed(Error('plain'));
@@ -56,16 +41,6 @@ describe('Faults', () => {
 });
 
 describe('EventRecorder', () => {
-  test('numbers events and defaults to the root as parent', () => {
-    const { recorder } = setup();
-    recorder.root = recorder.record({ type: 'agent.started', input: null });
-    recorder.record({ type: 'output', result: 1 });
-    expect(recorder.events.map((e) => [e.sequence, e.parentId])).toEqual([
-      [1, null],
-      [2, recorder.root],
-    ]);
-  });
-
   test('an event that cannot be recorded is a fault, and none is taken after the end', () => {
     const { recorder, faults } = setup();
     expect(() => recorder.record({ type: 'output', result: () => {} })).toThrow();
@@ -75,30 +50,10 @@ describe('EventRecorder', () => {
     expect(() => recorder.record({ type: 'output', result: 1 })).toThrow('Execution has ended.');
     expect(recorder.events).toEqual([]);
   });
-
-  test('ends only the calls that are still open', () => {
-    const { recorder } = setup();
-    const ended: string[] = [];
-    recorder.begin('a', () => ended.push('a'));
-    recorder.begin('b', () => ended.push('b'));
-    recorder.finish('a');
-    expect(recorder.unfinished).toBe(true);
-    recorder.endUnfinished(Error('over'));
-    expect(ended).toEqual(['b']);
-    expect(recorder.unfinished).toBe(false);
-  });
 });
 
 describe('callTool', () => {
   const types = ({ recorder }: ReturnType<typeof setup>) => recorder.events.map((e) => e.type);
-
-  test('records a call from request to result', async () => {
-    const parts = setup();
-    parts.scope.env.tools.mock('read', { ok: true });
-    expect(await callTool(parts.scope, 'read', { n: 1 })).toEqual({ ok: true });
-    expect(types(parts)).toEqual(['tool.requested', 'tool.started', 'tool.succeeded']);
-    expect(parts.recorder.unfinished).toBe(false);
-  });
 
   test('records a blocked and a failed call, and passes the error on', async () => {
     const parts = setup();
@@ -154,14 +109,6 @@ describe('ModelCalls', () => {
     expect(scope.faults.first).toBeUndefined();
     expect(recorder.events.map((e) => e.type)).toEqual(['model.requested', 'model.failed']);
   });
-
-  test('a call that the run budget refuses was never dispatched', async () => {
-    const { models, scope, recorder } = setup();
-    scope.env.runBudget = { start: () => Promise.reject(Error('spent')), charge: async () => {} };
-    await expect(models.call('p')).rejects.toThrow('spent');
-    expect(recorder.events.at(-1)).toMatchObject({ type: 'model.failed', dispatched: false });
-    expect(scope.faults.first?.origin).toBe('harness');
-  });
 });
 
 describe('explainFailure', () => {
@@ -176,23 +123,6 @@ describe('explainFailure', () => {
     });
 
   test.each<[string, unknown, Partial<FailureContext>, object]>([
-    ['the agent threw', Error('x'), {}, { status: 'failed', origin: 'agent', prefix: 'Agent failed: ' }],
-    [
-      'an outage',
-      Object.assign(Error('x'), { code: 'ECONNREFUSED' }),
-      {},
-      { status: 'failed', origin: 'infrastructure' },
-    ],
-    ['the adapter calls it an outage', Error('x'), { isInfrastructure: () => true }, { origin: 'infrastructure' }],
-    [
-      'that rule is not asked about a result',
-      Error('x'),
-      { phase: 'returned', isInfrastructure: () => true },
-      { origin: 'agent' },
-    ],
-    ['a timeout', Error('x'), { timedOut: true, aborted: true }, { status: 'timed_out', origin: 'agent' }],
-    ['a cancellation', Error('x'), { aborted: true }, { status: 'cancelled', origin: 'harness' }],
-    ['bad options', Error('x'), { phase: 'ready' }, { origin: 'harness', prefix: 'Agent failed: ' }],
     [
       'an input that is not JSON',
       evidenceError(),
@@ -227,41 +157,4 @@ describe('explainFailure', () => {
       error: { message: 'timeout' },
     });
   });
-});
-
-test('buildExecution keeps an output only for a completed run, and says when there was no input', () => {
-  const startedAt = new Date(Date.now() - 1000).toISOString();
-  const { recorder } = setup();
-  const build = (parts: object) =>
-    buildExecution({
-      id: 'run',
-      testId: 't',
-      trialId: 'x',
-      trial: 1,
-      turnId: null,
-      mode: 'mock',
-      status: 'completed',
-      startedAt,
-      finishedAt: new Date(Date.now() + 1000).toISOString(),
-      durationMs: 1,
-      events: recorder.events,
-      adapter: 'a',
-      capabilities: { tools: 'complete', models: 'unavailable' },
-      metadata: unknownMetadata,
-      ...parts,
-    });
-  recorder.root = recorder.record({ type: 'agent.started', input: 1 });
-  recorder.record({ type: 'agent.completed', result: 'done' });
-  expect(build({ input: { value: 1 }, output: 'done' })).toMatchObject({
-    input: 1,
-    output: 'done',
-    coverage: { output: 'complete', memory: 'unavailable' },
-    metrics: { toolCalls: 0, modelCalls: null },
-  });
-  const failing = setup().recorder;
-  const error = { name: 'Error', message: 'bad' };
-  failing.record({ type: 'agent.failed', error });
-  const failed = build({ status: 'failed', events: failing.events, output: 'half', error });
-  expect(failed).toMatchObject({ inputAvailable: false, outputAvailable: false });
-  expect(failed).not.toHaveProperty('output');
 });

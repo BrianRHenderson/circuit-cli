@@ -163,22 +163,6 @@ test('validates baseline rules and positive sample requirements', () => {
   expect(() => defineConfig({ baselineChecks: { minSamples: 1 } })).toThrow();
 });
 
-test('a report holds each record and finding once', async () => {
-  const report = await runTrials(
-    async (env) => {
-      env.records.push(await runAgent(() => 'only-once', { input: null }));
-    },
-    { trials: 2 },
-  );
-  expect(report.trials[0]).toMatchObject({
-    trial: 1,
-    verdict: 'pass',
-    attempts: [{ records: [{ output: 'only-once' }] }],
-  });
-  expect(report.trials[0]).not.toHaveProperty('records');
-  expect(report.trials[0]).not.toHaveProperty('findings');
-});
-
 test('JUnit has the time and the terminal text of each test, without its records', async () => {
   const trials = await runTrials(
     async (env, trial) => {

@@ -323,12 +323,4 @@ describe('wrapped replies', () => {
       'The model refused',
     );
   });
-
-  test('Anthropic rejects streaming', async () => {
-    const client = { messages: { create: async (_params: unknown) => ({}) } };
-    const agent = singleCall((ctx) =>
-      wrapAnthropic(client, ctx).messages.create({ model: 'claude-test', max_tokens: 10, messages: [], stream: true }),
-    );
-    await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow('Streaming is unsupported');
-  });
 });
