@@ -30,6 +30,14 @@ describe('Vitest matchers inside expected values', () => {
     expect(record).not.toHaveCalledToolWith('save', { missing: vitestExpect.anything() });
   });
 
+  test('match in toHaveState, inside an object or as the whole value', async () => {
+    const record = await runAgent((n: number) => n, { input: 1, state: () => ({ order: { id: 'c1a7' } }) });
+    expect(record).toHaveState('order', { id: vitestExpect.any(String) });
+    expect(record).toHaveState('order', vitestExpect.objectContaining({ id: 'c1a7' }));
+    expect(record).not.toHaveState('order', { id: vitestExpect.any(Number) });
+    expect(record).not.toHaveState('order', vitestExpect.any(String));
+  });
+
   test('are stored in the finding as text', async () => {
     const record = await saved();
     vitestExpect(() =>
