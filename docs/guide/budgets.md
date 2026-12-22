@@ -117,7 +117,7 @@ Run budget (hard)
   agent: 12 model calls, cost 0.18
 ```
 
-It adds reserved cost, calls without a confirmed cost, appeals, and how many calls were blocked and why, when there are any. The JSON report's `runBudget` has the exact figures, in billionths, and every blocked operation. Its `appeals` field shows appeals admitted and refused under `maxAppeals`.
+When there are any, it adds reserved cost, calls without a confirmed cost, how far a scope went over its cost limit (`over by`), appeals, how many calls were blocked and why, and why the budget halted (`halted:`). The JSON report's `runBudget` has the exact figures, in billionths, and every blocked operation. Its `appeals` field shows appeals admitted and refused under `maxAppeals`.
 
 ### Restrictions
 
