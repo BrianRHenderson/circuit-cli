@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.34.0) - 2026-12-22
+
+### Breaking changes
+
+- `selectDataset` returns the chosen cases as an array. Use the result where you used `selection.rows`. `test.each(selection)` works as before, and a seed picks the same cases. The manifest is removed, with its copy in each test report (`datasetSelection`) and the types `DatasetSelection` and `DatasetSelectionManifest`.
+- Reports have one confidence interval, `conclusiveSuccessInterval`. `recordedSuccessInterval` is removed: it counted errored, inconclusive and missing trials as failures. `passed`, `planned` and the other counts are still there.
+
+### Changed
+
+- The terminal prints the interval in the same words with and without `--verbose`.
+- `selectDataset` no longer recomputes each case's ID and fingerprint. It expects the cases that `dataset` or `loadDataset` returns.
+
 ## [0.33.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.33.0) - 2026-12-22
 
 ### Breaking changes

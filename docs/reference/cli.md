@@ -113,7 +113,7 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
 | `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. Any command. |
-| `--verbose` | | Terminal reporter: print every count, both confidence intervals, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line. |
+| `--verbose` | | Terminal reporter: print every count, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line. |
 
 Other Vitest CLI options are passed through to Vitest. Run `circuit test --help --vitest` to list them. It prints the help of the Vitest that Circuit runs, which may not be on your `PATH`.
 
@@ -124,7 +124,7 @@ Circuit prints the names of the options it passes on, such as `Passed to Vitest:
 | Reporter | Output |
 | --- | --- |
 | `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test, plus a line for each test setting a CLI flag replaced. Metrics the adapter can't observe are left out; `?` marks one that should have been observable but wasn't. |
-| `json` | The full run report: every case, trial and attempt, findings, metrics, confidence intervals, dataset selection manifests, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced |
+| `json` | The full run report: every case, trial and attempt, findings, metrics, a confidence interval, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced |
 | `junit` | JUnit XML. Inconclusive tests are `<skipped type="inconclusive">`; trial details go in `<system-out>`. |
 
 `--outputFile` requires exactly one of `json` or `junit`. `terminal` can be combined with it:

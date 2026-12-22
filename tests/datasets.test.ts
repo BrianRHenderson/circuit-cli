@@ -42,35 +42,34 @@ unit('replays the same seeded selection across shuffled JSON and JSONL and detec
       ...options,
       ids: ['c', 'a', 'd'],
     });
-    expect(first.manifest).toEqual(shuffled.manifest);
-    expect(first.manifest.cases.map((row) => row.id)).toEqual(['d', 'c']);
+    expect(first).toEqual(shuffled);
+    expect(first.map((row) => row.id)).toEqual(['d', 'c']);
     const changed = selectDataset(
       dataset(values.map((row) => (row.id === 'c' ? { ...row, value: 99 } : row))),
       options,
     );
-    expect(changed.manifest.cases.map((row) => row.id)).toEqual(['d', 'c']);
-    expect(changed.manifest.cases[1]!.fingerprint).not.toBe(first.manifest.cases[1]!.fingerprint);
-    expect(selectDataset(dataset([{ value: 1 }])).rows[0]!.id).not.toBe(
-      selectDataset(dataset([{ value: 2 }])).rows[0]!.id,
+    expect(changed.map((row) => row.id)).toEqual(['d', 'c']);
+    expect(changed[1]!.fingerprint).not.toBe(first[1]!.fingerprint);
+    expect(selectDataset(dataset([{ value: 1 }]))[0]!.id).not.toBe(
+      selectDataset(dataset([{ value: 2 }]))[0]!.id,
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-unit('validates the complete dataset and intersects IDs with any requested tag', () => {
+unit('checks the tags of every row and intersects IDs with any requested tag', () => {
   const rows = dataset(values);
   expect(
     selectDataset(rows, {
       ids: ['d', 'a', 'b'],
       tags: ['fast', 'slow'],
-    }).rows.map((r) => r.id),
+    }).map((r) => r.id),
   ).toEqual(['a', 'b', 'd']);
-  expect(selectDataset(rows, { ids: ['d', 'a'], tags: ['slow', 'fast'] }).rows.map((r) => r.id)).toEqual([
+  expect(selectDataset(rows, { ids: ['d', 'a'], tags: ['slow', 'fast'] }).map((r) => r.id)).toEqual([
     'a',
     'd',
   ]);
-  expect(() => selectDataset([...rows, rows[3]!], { ids: ['a'] })).toThrow('duplicate');
   expect(() =>
     selectDataset(
       dataset([
@@ -79,8 +78,9 @@ unit('validates the complete dataset and intersects IDs with any requested tag',
       ]),
       { ids: ['a'] },
     ),
-  ).toThrow('Tags');
-  expect(() => selectDataset([{ ...rows[0]!, fingerprint: 'wrong' }])).toThrow('fingerprint');
+  ).toThrow('Case b: tags must be an array of strings.');
+  expect(() => selectDataset([...rows, rows[3]!], { ids: ['a'] })).toThrow('Duplicate case ID: d');
+  expect(() => selectDataset([{ id: 'a', tags: ['fast'] }] as never)).toThrow('dataset or loadDataset returns');
   expect(() => selectDataset(rows, { ids: ['missing'] })).toThrow('Unknown');
   expect(() => selectDataset(rows, { tags: ['missing'] })).toThrow('no rows');
   for (const sample of [0, -1, 1.5, 5])
@@ -89,32 +89,13 @@ unit('validates the complete dataset and intersects IDs with any requested tag',
   expect(() => selectDataset(rows, { ids: [] })).toThrow();
 });
 
-const selection = selectDataset(dataset([{ id: 'secret-id', tags: ['secret-tag'], value: 1 }]), {
-  tags: ['secret-tag'],
-});
-const circuit = suiteTest({
-  artifacts: 'never',
-  redaction: { secrets: ['secret'] },
-});
-const tasks: (() => TestReport)[] = [];
-circuit.each(selection)('stable $id', async (row, ctx) => {
-  expect(row.value.value).toBe(1);
-  tasks.push(() => (ctx.task.meta as { circuit: TestReport }).circuit);
-});
-circuit.each(selection.rows)('stable $id', async (_row, ctx) => {
-  tasks.push(() => (ctx.task.meta as { circuit: TestReport }).circuit);
+const selection = selectDataset(dataset(values), { ids: ['b'] });
+const reports: (() => TestReport)[] = [];
+suiteTest({ artifacts: 'never' }).each(selection)('selected $id', async (row, ctx) => {
+  expect(row.value.value).toBe(2);
+  reports.push(() => (ctx.task.meta as { circuit: TestReport }).circuit);
 });
 afterAll(() => {
-  expect(tasks).toHaveLength(2);
-  const [selected, array] = tasks.map((task) => task());
-  expect(selected!.testId).toBe(array!.testId);
-  expect(selected!.fixtureHash).toBe(array!.fixtureHash);
-  expect(selected!.fixtureHash).toBe(fingerprint(selection.rows[0]));
-  expect(selected!.datasetSelection).toEqual({
-    ...selection.manifest,
-    filters: { ids: null, tags: ['[REDACTED]-tag'] },
-    cases: [{ id: '[REDACTED]-id', fingerprint: selection.rows[0]!.fingerprint }],
-  });
-  expect(JSON.stringify(selected)).not.toContain('secret');
-  expect(array!.datasetSelection).toBeUndefined();
+  expect(reports).toHaveLength(1);
+  expect(reports[0]!().fixtureHash).toBe(fingerprint(selection[0]));
 });

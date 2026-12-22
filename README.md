@@ -92,7 +92,7 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 
 | Feature | Guide |
 | --- | --- |
-| Repeated trials, pass-rate thresholds and Wilson intervals | [Trials and pass rates](https://brianrhenderson.github.io/circuit-cli/guide/trials) |
+| Repeated trials, pass-rate thresholds and a Wilson interval | [Trials and pass rates](https://brianrhenderson.github.io/circuit-cli/guide/trials) |
 | Per-trial fixtures and cleanup | [Fixtures and cleanup](https://brianrhenderson.github.io/circuit-cli/guide/fixtures) |
 | Checking the real record after a run (`state`, `toHaveState`), so a tool that reports success without writing is caught | [Checking the record, not just the trace](https://brianrhenderson.github.io/circuit-cli/guide/fixtures#checking-the-record-not-just-the-trace) |
 | Multi-turn conversations, branching and simulated users | [Conversations](https://brianrhenderson.github.io/circuit-cli/guide/conversations) |

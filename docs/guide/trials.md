@@ -103,16 +103,11 @@ Every attempt is kept in the report.
 
 ## Confidence intervals
 
-19 passes out of 20 is a 95% pass rate, but with only 20 trials the agent's true rate could plausibly be much lower. Each report includes two-sided 95% [Wilson score intervals](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) so you can see how much the sample actually tells you.
+19 passes out of 20 is a 95% pass rate, but with only 20 trials the agent's true rate could plausibly be much lower. Each report includes a two-sided 95% [Wilson score interval](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) so you can see how much the sample actually tells you.
 
-| Interval | Successes / denominator | Answers |
-| --- | --- | --- |
-| `recordedSuccessInterval` | `passed / planned` | How often did a scheduled trial produce a recorded pass? |
-| `conclusiveSuccessInterval` | `passed / (passed + failed)` | Among trials with a clear pass or fail, how often did it pass? |
+`conclusiveSuccessInterval` covers the trials that passed or failed: `passed / (passed + failed)`. Missing, errored and inconclusive trials have no pass-or-fail outcome, so they're left out, and the counts beside the interval show how many there were. If no trial was conclusive, the interval is `null`.
 
-Missing, errored and inconclusive trials count in the planned denominator but have no pass-or-fail outcome, so they're left out of the conclusive interval. If no trial was conclusive, that interval is `null`.
-
-The terminal shows the conclusive interval as `95% CI`. It adds the recorded interval only when the two differ, that is, when some trials were inconclusive, errored or never ran. `circuit test --verbose` prints both intervals for every test. The JSON report always has both.
+The terminal shows it as `95% CI` for a test with several trials, and with `circuit test --verbose` for every test.
 
 ```ts
 import assert from 'node:assert/strict';
@@ -133,7 +128,7 @@ console.log(report.conclusiveSuccessInterval);
 JSON reports keep the unrounded bounds. The terminal rounds them to one decimal place.
 
 ::: warning Descriptive only
-Intervals don't change the verdict or the `minPassRate` check. They assume trials are independent and similarly distributed. Correlated trials, such as ones sharing a cache or a rate-limited provider, or outcomes that go missing selectively, can make the bounds misleading.
+The interval doesn't change the verdict or the `minPassRate` check. It assumes trials are independent and similarly distributed. Correlated trials, such as ones sharing a cache or a rate-limited provider, or outcomes that go missing selectively, can make the bounds misleading.
 :::
 
 As a rule of thumb, even 20 out of 20 passes only rules out true pass rates below about 84%. If you need to tell 95% from 99%, you need far more trials.
@@ -168,5 +163,5 @@ const report = await runTrials(
   { trials: 10, minPassRate: 0.9 },
 );
 
-console.log(report.verdict, report.passed, report.planned, report.recordedSuccessInterval);
+console.log(report.verdict, report.passed, report.planned, report.conclusiveSuccessInterval);
 ```

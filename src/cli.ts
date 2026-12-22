@@ -80,7 +80,7 @@ Circuit options:
     --include-errors, --include-inconclusive, --allow-fallback-ids
   --env-file <path>          Load environment variables before the run
   --circuit-config <path>    Config file (default circuit.config.ts)
-  --verbose                  Print every count, both intervals and passing trials' evidence
+  --verbose                  Print every count and passing trials' evidence
 
 Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
 and --no-file-parallelism. Run circuit test --help --vitest to list them. An option that looks

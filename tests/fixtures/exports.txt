@@ -94,8 +94,6 @@ circuit-cli
   type CreateEvaluatorOptions
   type Criterion
   type DatasetCase
-  type DatasetSelection
-  type DatasetSelectionManifest
   type DatasetSelectionOptions
   type Environment
   type EvaluationContext

@@ -15,7 +15,7 @@ The entry point for test files. Importing it registers Circuit's matchers on Vit
 ```ts
 test(name: string, fn: (ctx) => void | Promise<void>, timeout?: number): void
 test(name: string, options: CircuitTestOptions, fn: (ctx) => void | Promise<void>): void
-test.each(rows | selection, options?: CircuitEachOptions)(name, (row, ctx) => void | Promise<void>): void
+test.each(rows, options?: CircuitEachOptions)(name, (row, ctx) => void | Promise<void>): void
 test.judge(judge, options?): void
 ```
 
@@ -67,7 +67,7 @@ runTrials(
 ): Promise<TrialReport>
 ```
 
-The trial lifecycle without a Vitest test. `timeout` limits each trial here, like `trialTimeout` in a Circuit test. Without it, a trial has no limit. `strictScripts` fails a trial that leaves scripted replies unused. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
+The trial lifecycle without a Vitest test. `timeout` limits each trial here, like `trialTimeout` in a Circuit test. Without it, a trial has no limit. `strictScripts` fails a trial that leaves scripted replies unused. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
 
 ### `dataset(rows, schema?)` and `loadDataset(path, schema?)`
 
@@ -97,7 +97,7 @@ Types: `JudgeCase`, `JudgeTestOptions`.
 selectDataset<T>(
   cases: readonly DatasetCase<T>[],
   options?: { ids?: string[]; tags?: string[]; sample?: number; seed?: string },
-): { rows: DatasetCase<T>[]; manifest: DatasetSelectionManifest }
+): DatasetCase<T>[]
 ```
 
 Filters and deterministically samples a dataset. Pass the result to `test.each`. See [Selecting cases](/guide/datasets#selecting-cases).

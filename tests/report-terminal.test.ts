@@ -60,20 +60,18 @@ describe('terminal reporter', () => {
     expect(terminal(run([failed]))).toContain('3/4 passed (75.0%), 1 failed, 1 critical violation');
   });
 
-  test('several trials show counts, the intervals that differ and the failing trial', async () => {
+  test('several trials show counts, the interval and the failing trial', async () => {
     const text = terminal(run([await testCase('flaky', 4, [2])]));
     // A plain Error from the test body is a harness error, not an agent failure.
     expect(text).toContain('3/4 passed (75.0%), 1 error');
     expect(text).toMatch(/95% CI [\d.]+% to [\d.]+% \(3 of 3 conclusive trials\)/);
-    expect(text).toMatch(/95% CI [\d.]+% to [\d.]+% counting inconclusive, errored and missing trials as failures/);
     expect(text).toContain('Trial 2 error Agent said no on trial 2');
   });
 
   test('verbose keeps the full output', async () => {
     const text = terminal(run([await testCase('greets', 1)]), { verbose: true });
     expect(text).toContain('1/1 passed (100.0%), 0 failed, 0 critical violations, 0 errors, 0 inconclusive, 0 missing');
-    expect(text).toContain('Recorded success (1/1): 95% Wilson interval');
-    expect(text).toContain('Conclusive success (1/1): 95% Wilson interval');
+    expect(text).toMatch(/95% CI [\d.]+% to 100.0% \(1 of 1 conclusive trials\)/);
   });
 
   test('the summary counts verdicts and leaves out zeros', async () => {
