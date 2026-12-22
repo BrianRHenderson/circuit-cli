@@ -259,6 +259,24 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     expect(requests).toHaveLength(0);
   });
 
+  test.each(['mock', 'live'] as const)('a method a subclass adds still goes through Circuit in %s mode', async (mode) => {
+    const { fetch } = fakeFetch({
+      id: 'x', object: 'chat.completion', created: 0, model: 'm',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'reply', refusal: null } }],
+    });
+    class TeamClient extends OpenAI {
+      async ask() {
+        return (await this.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
+      }
+    }
+    const env = createEnvironment();
+    env.model.respondWithText('reply');
+    const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).ask());
+    const record = await runAgent(agent, { input: 'x', mode }, env);
+    expect(record.output).toBe('reply');
+    expect(record.metrics).toMatchObject({ modelCalls: 1 });
+  });
+
   test('live mode still sends through withOptions', async () => {
     const { fetch, requests } = fakeFetch({
       id: 'x', object: 'chat.completion', created: 0, model: 'm',

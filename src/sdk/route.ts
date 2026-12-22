@@ -61,6 +61,13 @@ function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrappe
 }
 
 /**
+ * The SDK client's own request methods. They read private fields, which a proxy as `this` doesn't
+ * have, so they run on the client. Methods a subclass adds keep the proxy, so their calls to the
+ * replaced method still go through Circuit.
+ */
+const requestMethods: ReadonlySet<string | symbol> = new Set(['get', 'post', 'patch', 'put', 'delete', 'request']);
+
+/**
  * `client` with the method at `path` replaced for one execution. In mock mode every other method is
  * cut off from the network. `withOptions()` returns another wrapped client. `replacement` gets the
  * client the wrapped one stands for.
@@ -78,17 +85,10 @@ export function wrapClient<T extends object>(
       if (key === 'withOptions' && isConfigurable(base))
         return (options: Record<string, unknown>) =>
           wrapClient(base.withOptions(options) as T, ctx, wrapper, path, replacement);
-      return boundTo(base, key, Reflect.get(target, key, receiver));
+      const value = Reflect.get(target, key, receiver);
+      return requestMethods.has(key) && typeof value === 'function' ? value.bind(base) : value;
     },
   });
-}
-
-/**
- * A method of the client itself, such as `post`, bound to it: the SDKs read private fields, which a
- * proxy as `this` doesn't have. `constructor` stays the class.
- */
-function boundTo(client: object, key: string | symbol, value: unknown): unknown {
-  return typeof value === 'function' && key !== 'constructor' ? value.bind(client) : value;
 }
 
 /** Calls the method at `path` on the real client, with `this` set to its owner. */
