@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Text next to tool calls stays in the record (0.17.1)
+
+- **`tool_calls` responses get an optional `text`.** One model reply stays one event. **Rejected:** a separate output event for the text, because it would break the link between the text and the calls it explains.
+- **The record version stays the same.** Earlier optional fields were added in the same way, and only records that have the text are unreadable to older versions.
+- **Blank text is dropped.** Some models send an empty string or a line break with every tool call.
+
 ## 2026-12-22: Judges explain first and cite short IDs (0.17.0)
 
 - **The reply is explanation, IDs, verdict.** Models write a structured reply in the order of its schema. With the verdict first, a small model committed to `fail` and then reasoned its way to a pass. **Rejected:** a second call to check the verdict, which doubles the cost.

@@ -1,7 +1,7 @@
 // OpenAI Chat Completions: client.chat.completions.create, through Circuit.
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { partOf, toolCalls } from '../internal.js';
+import { partOf, replyText, toolCallReply, toolCalls } from '../internal.js';
 import { callOriginal, estimate, requireText, routeModelCall, withSignal, wrapClient, type Pricing } from './route.js';
 
 /** The parts of an OpenAI chat completion Circuit reads and writes. */
@@ -55,7 +55,7 @@ function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
     input: JSON.parse(c.function.arguments || '{}') as Record<string, unknown>,
   }));
   const result: ModelResponse = calls.length
-    ? { type: 'tool_calls', calls }
+    ? toolCallReply(calls, choice.message.content ?? '')
     : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
   const usage = reply.usage ? estimate(reply.usage.prompt_tokens, reply.usage.completion_tokens, pricing) : {};
   const cached = partOf(reply.usage?.prompt_tokens_details?.cached_tokens, reply.usage?.prompt_tokens);
@@ -86,7 +86,7 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
         finish_reason: calls.length ? 'tool_calls' : 'stop',
         message: {
           role: 'assistant',
-          content: response.type === 'text' ? response.text : null,
+          content: replyText(response) ?? null,
           refusal: null,
           ...(calls.length
             ? {

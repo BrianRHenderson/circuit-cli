@@ -121,7 +121,7 @@ Calls the model and resolves with a normalized response:
 type ModelResponse =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; name: string; input: Record<string, unknown> }
-  | { type: 'tool_calls'; calls: { name: string; input: Record<string, unknown> }[] };
+  | { type: 'tool_calls'; text?: string; calls: { name: string; input: Record<string, unknown> }[] };
 ```
 
 In mock mode this consumes one [scripted response](/guide/scripting-models). In live mode it uses `provider` if given, otherwise the provider connected with `model.connect`.

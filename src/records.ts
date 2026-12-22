@@ -125,10 +125,12 @@ export const messageSchema = z.strictObject({
 });
 export type Message = z.infer<typeof messageSchema>;
 const toolCall = z.strictObject({ name: z.string().trim().min(1), input: dictionary });
+const replyText = z.string().refine((s) => !!s.trim());
 export const responseSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('text'), text: z.string().refine((s) => !!s.trim()) }),
+  z.strictObject({ type: z.literal('text'), text: replyText }),
   toolCall.extend({ type: z.literal('tool_call') }),
-  z.strictObject({ type: z.literal('tool_calls'), calls: z.array(toolCall).min(1) }),
+  /** `text` is what the model wrote next to the calls, if anything. */
+  z.strictObject({ type: z.literal('tool_calls'), text: replyText.optional(), calls: z.array(toolCall).min(1) }),
 ]);
 export type ModelResponse = z.infer<typeof responseSchema>;
 const base = {

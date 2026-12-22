@@ -137,7 +137,7 @@ Values the test read after the agent finished, through `run`'s [`state` option](
 | `observedAt` | ISO 8601 string | When it was read, no earlier than `finishedAt` |
 | `value` | JSON | The value read. `undefined` is stored as `null`. |
 
-Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Older strict readers only load version 2 records that lack the token usage fields (`inputTokens`, `outputTokens`, `cachedTokens`, `reasoningTokens`) and the `dispatched: false` failure marker. Circuit 0.6.0 wrote state at version 2; newer versions still read those records.
+Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject them as an unsupported version instead of failing on an unknown field. Records without state stay at version 2. Older strict readers only load version 2 records that lack the token usage fields (`inputTokens`, `outputTokens`, `cachedTokens`, `reasoningTokens`), the `dispatched: false` failure marker and `text` next to tool calls. Circuit 0.6.0 wrote state at version 2; newer versions still read those records.
 
 ## Types
 
@@ -145,7 +145,9 @@ Records with `state` are `schemaVersion: 3`, so Circuit 0.6.0 and older reject t
 type ModelResponse =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; name: string; input: Record<string, unknown> }
-  | { type: 'tool_calls'; calls: { name: string; input: Record<string, unknown> }[] };
+  | { type: 'tool_calls'; text?: string; calls: { name: string; input: Record<string, unknown> }[] };
+
+// `text` can't be blank. In `tool_calls`, leave it out when the model wrote none.
 
 type Usage = {
   tokens?: number;

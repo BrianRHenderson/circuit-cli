@@ -27,7 +27,7 @@ test('looks up, then answers', async ({ run, tools, model }) => {
 | `respondWithText(text, usage?)` | `{ type: 'text', text }` |
 | `respondWithToolCall(name, input)` | `{ type: 'tool_call', name, input }` |
 | `respondWithToolCalls(calls)` | `{ type: 'tool_calls', calls }`, for parallel tool calls |
-| `respond(result, usage?)` | Any valid `ModelResponse` |
+| `respond(result, usage?)` | Any valid `ModelResponse`, such as `{ type: 'tool_calls', text: 'Let me check.', calls }` for text next to tool calls |
 | `stream(chunks)` | Collects an iterable or async iterable of strings into a text response |
 | `rejectOnce(error)` | A provider failure |
 
