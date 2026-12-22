@@ -106,7 +106,7 @@ For Chat Completions, Circuit reads prompt and completion counts and their cache
 
 A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors from a model call that carry an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.
 
-The HTTP part applies only to calls that go through Circuit, such as a wrapped client or `context.callModel`. The same status on any other error is the agent's failure, because an app may use 502 for a reply it can't use. If your agent calls the provider directly, tell Circuit which errors are outages:
+The HTTP part applies only to calls that go through Circuit, such as `chat.completions.create` or `messages.create` on a wrapped client, or `context.callModel`. The same status on any other error is the agent's failure, because an app may use 502 for a reply it can't use. If your agent calls the provider directly, tell Circuit which errors are outages:
 
 ```ts
 import { defineAdapter, isTransportFailure } from 'circuit-cli';

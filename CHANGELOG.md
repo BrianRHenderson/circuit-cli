@@ -4,7 +4,7 @@
 
 ### Breaking changes
 
-- An HTTP 429 or 5xx `status` on an error counts as an outage only when the error came from a model call. Apps use the same statuses for their own errors, such as 502 for a model reply they can't use, and those agent failures were retried as outages. They now fail the trial. If your agent calls its provider without going through Circuit, throw an `InfrastructureError`, or set `isInfrastructure` on the adapter. Network failures such as `ECONNREFUSED` still count wherever they come from.
+- An HTTP 429 or 5xx `status` on an error counts as an outage only when the error came from a model call. Apps use the same statuses for their own errors, such as 502 for a model reply they can't use, and those agent failures were retried as outages. They now fail the trial. A wrapped client sends only `chat.completions.create` or `messages.create` through Circuit, so other methods, such as `responses.create` or `embeddings.create`, need `isInfrastructure`. If your agent calls its provider without going through Circuit, throw an `InfrastructureError`, or set `isInfrastructure` on the adapter. Network failures such as `ECONNREFUSED` still count wherever they come from.
 
 ### Added
 
