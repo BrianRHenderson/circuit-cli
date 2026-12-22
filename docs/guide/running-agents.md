@@ -67,6 +67,7 @@ You don't rewrite your agent. Have it take its model and tools as parameters, th
 | `capabilities` | `Capabilities` | What the adapter observes and controls. See below. |
 | `metadata` | `Partial<Metadata>` | Optional extra provenance, such as `requestedModel` or `promptHash` |
 | `maxModelCallCost` | `number` | Optional guaranteed upper bound on each model call's cost. Required for hard [run budgets](/guide/budgets#run-budgets) with a cost limit. |
+| `isInfrastructure` | `(error) => boolean` | Optional. Marks more errors as [outages](/guide/live-mode#when-the-provider-is-down), which are retried instead of failing the trial |
 | `execute` | `(input, context) => Output` | Runs the agent once |
 
 ### Capabilities

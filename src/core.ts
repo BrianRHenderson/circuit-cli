@@ -1,5 +1,6 @@
 import { manifest } from './package.js';
 import { budgetRequest } from './run-budget-ipc.js';
+import { OutageDetector } from './outages.js';
 import { mutableCopy } from './plain-json.js';
 import { eventSchema, recordVersion } from './records.js';
 import { randomUUID } from 'node:crypto';
@@ -42,6 +43,7 @@ import { readState, type StateReader } from './state.js';
 export type { StateReader } from './state.js';
 export * from './records.js';
 export * from './controllers.js';
+export { isTransportFailure } from './outages.js';
 export { controlledTools } from './sdk/tools.js';
 
 export interface Adapter<I, O> {
@@ -50,6 +52,12 @@ export interface Adapter<I, O> {
   metadata?: Partial<Metadata>;
   /** Guaranteed upper bound for each model dispatch, in the run currency. */
   maxModelCallCost?: number;
+  /**
+   * Marks more of what `execute` throws as an outage, which is retried and isn't the agent's fault.
+   * Circuit already recognizes network failures, and HTTP 429 and 5xx from model calls.
+   * It must return `true` or `false`, and isn't asked about timeouts or Circuit's own faults.
+   */
+  isInfrastructure?(error: unknown): boolean;
   execute(input: I, context: ExecutionContext): MaybePromise<O>;
 }
 export type Agent<I, O> = ((input: I) => MaybePromise<O>) | Adapter<I, O>;
@@ -98,44 +106,12 @@ export interface RunOptions<I> {
 }
 /**
  * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
- * exhausted its budget. `infrastructure` means the failure was an `InfrastructureError` or a
- * transport failure (see `isTransportFailure`), anywhere in its `cause` chain. `harness` means
+ * exhausted its budget. `infrastructure` means an outage: an `InfrastructureError`, a network failure,
+ * an HTTP 429 or 5xx from a model call, or what the adapter's `isInfrastructure` accepts. `harness` means
  * Circuit or the run around the agent failed: invalid run options, cancellation from outside, or a
  * run budget the agent didn't own. `evidence` means strict JSON capture failed.
  */
 export type FailureOrigin = 'agent' | 'infrastructure' | 'harness' | 'evidence';
-const transportCodes = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EPIPE',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'UND_ERR_SOCKET',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_BODY_TIMEOUT',
-]);
-/**
- * True when `error`, or any error in its `cause` chain, is an `InfrastructureError` or a transport
- * failure: Node's `fetch failed`, a network error code such as `ECONNREFUSED`, or an error carrying
- * an HTTP 429 or 5xx `status`/`statusCode` (as provider SDKs such as the AI SDK do).
- */
-export function isTransportFailure(error: unknown): boolean {
-  for (let current = error, depth = 0; current && typeof current === 'object' && depth < 8; depth++) {
-    const e = current as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; statusCode?: unknown; cause?: unknown };
-    if (e.name === 'InfrastructureError') return true;
-    if (e.name === 'TypeError' && e.message === 'fetch failed') return true;
-    if (typeof e.code === 'string' && transportCodes.has(e.code)) return true;
-    const status = typeof e.statusCode === 'number' ? e.statusCode : e.status;
-    if (typeof status === 'number' && (status === 429 || (status >= 500 && status < 600))) return true;
-    current = e.cause;
-  }
-  return false;
-}
 export class ExecutionError extends Error {
   constructor(
     message: string,
@@ -264,7 +240,10 @@ export async function runAgent<I, O>(
   // `afterAbort` marks a fault that arrived once a timeout or cancellation had already ended the run.
   let fatal: { error: Error; origin?: 'harness' | 'evidence'; afterAbort: boolean } | undefined;
   let executing = false,
-    transport = false;
+    returned = false,
+    outage = false;
+  const outages = new OutageDetector();
+  let isInfrastructure: Adapter<I, O>['isInfrastructure'];
   let adapterMaximum: number | undefined;
   const pending = new Map<string, (error: unknown) => void>();
   const ledgers = [...(env.budgets ?? [])];
@@ -298,6 +277,15 @@ export async function runAgent<I, O>(
       return await fn();
     } catch (error) {
       harnessFatal(error);
+      throw error;
+    }
+  }
+  /** Runs one model call. What it throws came from the provider, so its HTTP status can be trusted. */
+  async function callProvider(call: () => MaybePromise<ModelReply>) {
+    try {
+      return await call();
+    } catch (error) {
+      outages.modelCallFailed(error);
       throw error;
     }
   }
@@ -483,9 +471,9 @@ export async function runAgent<I, O>(
         invoked = true;
         let result: ModelResponse, usage: Usage;
         try {
-          const reply = await (mode === 'live' && provider
-            ? provider(signal)
-            : env.model.invoke(prompt, signal, mode));
+          const reply = await callProvider(() =>
+            mode === 'live' && provider ? provider(signal) : env.model.invoke(prompt, signal, mode),
+          );
           signal.throwIfAborted();
           result = responseSchema.parse(snapshot(reply.result));
           usage = usageSchema.parse(snapshot(reply.usage ?? {}));
@@ -532,6 +520,7 @@ export async function runAgent<I, O>(
     const adapter = typeof agent === 'function' ? functionAdapter(agent) : agent;
     name = z.string().trim().min(1).parse(adapter.name);
     adapterMaximum = adapter.maxModelCallCost;
+    isInfrastructure = adapter.isInfrastructure?.bind(adapter);
     const identifier = z.string().trim().min(1);
     testId = identifier.parse(options.testId ?? name);
     trialId = identifier.parse(options.trialId ?? trialId);
@@ -576,6 +565,7 @@ export async function runAgent<I, O>(
     const own = mutableCopy(input) as I;
     const work = Promise.resolve().then(() => adapter.execute(own, context));
     const result = await raceAbort(work, signal);
+    returned = true;
     signal.throwIfAborted();
     if (fatal) throw fatal.error;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
@@ -602,7 +592,12 @@ export async function runAgent<I, O>(
       failure = { ...failure, message: failure.message + ' (the execution then ' + (timedOut ? 'timed out' : 'was cancelled') + ')' };
     faultOrigin = primary?.origin;
     evidenceError = evidenceErrorOf(error)?.diagnostic;
-    transport = isTransportFailure(error);
+    // Timeouts, cancellation and Circuit's own faults already have an origin, so the rule skips them.
+    const agentThrew = executing && !returned && ended === 'failed' && !fatal && !evidenceError;
+    const verdict = outages.judge(error, agentThrew ? isInfrastructure : undefined);
+    outage = verdict.outage;
+    if (verdict.broken)
+      failure = { ...failure, message: failure.message + '; isInfrastructure also failed: ' + errorMessage(verdict.broken.error) };
     finishPending(error);
     record({ type: 'agent.failed', error: failure });
   } finally {
@@ -670,7 +665,7 @@ export async function runAgent<I, O>(
     // are evidence errors.
     const origin: FailureOrigin = !executing
       ? 'harness'
-      : faultOrigin ?? (evidenceError ? 'evidence' : status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent');
+      : faultOrigin ?? (evidenceError ? 'evidence' : status === 'cancelled' ? 'harness' : outage ? 'infrastructure' : 'agent');
     const prefix =
       origin === 'evidence' ? 'Evidence error: ' : !executing && evidenceError ? 'Invalid run options: ' : 'Agent ' + status + ': ';
     throw new ExecutionError(

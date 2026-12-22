@@ -123,6 +123,7 @@ defineAdapter<I, O>(adapter: {
   capabilities: Capabilities;
   metadata?: Partial<Metadata>;
   maxModelCallCost?: number;
+  isInfrastructure?(error: unknown): boolean;
   execute(input: I, context: ExecutionContext): O | Promise<O>;
 }): Adapter<I, O>
 ```
@@ -301,4 +302,4 @@ Merges config layers with Circuit's [precedence rules](/reference/config#precede
 | Helper | Description |
 | --- | --- |
 | `isInfrastructureError(error)` | True for an `InfrastructureError` (also as a `cause`), or an `ExecutionError` whose `origin` is `'infrastructure'`. These are the errors Circuit retries. |
-| `isTransportFailure(error)` | True when the error or its `cause` chain is an `InfrastructureError`, Node's `fetch failed`, a network code such as `ECONNREFUSED`, or an HTTP 429 or 5xx `status`/`statusCode` |
+| `isTransportFailure(error)` | True when the error or its `cause` chain is an `InfrastructureError`, Node's `fetch failed`, a network code such as `ECONNREFUSED`, or an HTTP 429 or 5xx `status`/`statusCode`. Circuit trusts the HTTP part only on errors from a model call. Set it as an adapter's `isInfrastructure` to trust it on everything the agent throws. |

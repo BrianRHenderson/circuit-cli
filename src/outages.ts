@@ -1,0 +1,103 @@
+// Which failures are an outage, so that Circuit retries them instead of blaming the agent.
+
+const networkCodes = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+interface ErrorFields {
+  name?: unknown;
+  message?: unknown;
+  code?: unknown;
+  status?: unknown;
+  statusCode?: unknown;
+  cause?: unknown;
+  lastError?: unknown;
+}
+// The AI SDK's mark on its `RetryError`. A registered symbol, so it matches any copy of the `ai` package.
+const retryError = Symbol.for('vercel.ai.error.AI_RetryError');
+/** What led to `error`. A `RetryError` has no `cause`: the provider's error is its `lastError`. */
+function causeOf(error: ErrorFields) {
+  if (error.cause !== undefined) return error.cause;
+  return (error as Record<symbol, unknown>)[retryError] === true ? error.lastError : undefined;
+}
+/** `error` and what caused it, outermost first. Limited, because a chain can loop. */
+function chain(error: unknown): ErrorFields[] {
+  const links: ErrorFields[] = [];
+  for (let current = error; current && typeof current === 'object' && links.length < 8; ) {
+    links.push(current);
+    current = causeOf(current as ErrorFields);
+  }
+  return links;
+}
+/** An `InfrastructureError`, or a request that got no answer. It means an outage wherever it was thrown. */
+function isNetworkFailure(error: unknown) {
+  return chain(error).some(
+    (e) =>
+      e.name === 'InfrastructureError' ||
+      (e.name === 'TypeError' && e.message === 'fetch failed') ||
+      (typeof e.code === 'string' && networkCodes.has(e.code)),
+  );
+}
+/** An HTTP status that says the server is busy or down. Apps use the same statuses for their own errors. */
+function hasOutageStatus(error: unknown) {
+  return chain(error).some((e) => {
+    const status = typeof e.statusCode === 'number' ? e.statusCode : e.status;
+    return typeof status === 'number' && (status === 429 || (status >= 500 && status < 600));
+  });
+}
+/**
+ * True when `error`, or any error in its `cause` chain, is an `InfrastructureError`, a network
+ * failure such as Node's `fetch failed` or `ECONNREFUSED`, or carries an HTTP 429 or 5xx
+ * `status`/`statusCode`. Circuit applies the HTTP part only to errors from a model call. Pass this
+ * function as an adapter's `isInfrastructure` to apply all of it to everything the agent throws.
+ */
+export function isTransportFailure(error: unknown): boolean {
+  return isNetworkFailure(error) || hasOutageStatus(error);
+}
+
+/** An adapter's `isInfrastructure`. Its answer is checked, because tests often run without type checks. */
+type Rule = (error: unknown) => unknown;
+
+/** The rule's answer. A promise is always truthy, so anything but a boolean is a broken rule. */
+function askRule(rule: Rule, error: unknown) {
+  const answer = rule(error);
+  if (typeof answer === 'boolean') return answer;
+  // An async rule that rejects would otherwise end the whole run.
+  Promise.resolve(answer).catch(() => {});
+  throw Error('isInfrastructure must return true or false');
+}
+
+/** Tells outages from the agent's own failures, for one execution. */
+export class OutageDetector {
+  private readonly fromModel = new WeakSet<object>();
+
+  /** Notes that a model call threw `error`, so an HTTP status on it is the provider's. */
+  modelCallFailed(error: unknown) {
+    if (error && typeof error === 'object') this.fromModel.add(error);
+  }
+  isOutage(error: unknown) {
+    return isNetworkFailure(error) || chain(error).some((e) => this.fromModel.has(e) && hasOutageStatus(e));
+  }
+  /**
+   * Whether `error` is an outage. Pass the adapter's `rule` only for an error the agent threw. A
+   * broken rule leaves the failure with the agent, and what broke it is returned, not thrown.
+   */
+  judge(error: unknown, rule?: Rule): { outage: boolean; broken?: { error: unknown } } {
+    try {
+      return { outage: this.isOutage(error) || (!!rule && askRule(rule, error)) };
+    } catch (broken) {
+      return { outage: false, broken: { error: broken } };
+    }
+  }
+}

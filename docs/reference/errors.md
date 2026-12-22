@@ -22,7 +22,15 @@ try {
 }
 ```
 
-`origin` is `'agent'` when the agent's own code threw, timed out or exhausted a `budget` or `testBudget`. It's `'infrastructure'` when the error, or any error in its `cause` chain, is an `InfrastructureError` or a transport failure: Node's `fetch failed`, a network code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`, or an error with an HTTP 429 or 5xx `status` or `statusCode` (provider SDKs such as the AI SDK set these). `isTransportFailure(error)` applies the same test. It's `'harness'` when the run around the agent failed: invalid run options, cancellation from outside the execution, or a [run budget](/guide/budgets#run-budgets) refusing a call.
+`origin` is `'agent'` when the agent's own code threw, timed out or exhausted a `budget` or `testBudget`. It's `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
+
+- an `InfrastructureError`
+- a network failure: Node's `fetch failed`, or a code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`
+- an error from a model call with an HTTP 429 or 5xx `status` or `statusCode`, which provider SDKs set. The call has to go through Circuit: `chat.completions.create` or `messages.create` on a wrapped client, an AI SDK adapter, `defineModelCall` or `context.callModel`
+
+The same status on any other error is the agent's failure, because apps use these codes for their own errors. An adapter's [`isInfrastructure`](/guide/running-agents#adapter-fields) can add more.
+
+It's `'harness'` when the run around the agent failed: invalid run options, cancellation from outside the execution, or a [run budget](/guide/budgets#run-budgets) refusing a call.
 
 Strict JSON capture failures have origin `'evidence'`. The `evidenceError` diagnostic carries code `EVIDENCE_SERIALIZATION`, the field path, reason and remediation hint. These errors count toward the trial total and are excluded from conclusive verdicts.
 
@@ -38,7 +46,7 @@ Thrown by a matcher when the evidence can't decide. A trial that throws it is **
 
 ### `InfrastructureError`
 
-Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down, a model provider is unreachable. Throw it from the test or from inside the agent, such as a live model provider. Together with the transport failures listed under [`ExecutionError`](#executionerror), it's what triggers [retries](/guide/trials#retries). `isInfrastructureError(error)` tells you whether an error would be retried. Without retries, it makes the test an **error**.
+Throw it when the environment, not the agent, broke: a sandbox didn't start, a fixture service is down, a model provider is unreachable. Throw it from the test or from inside the agent, such as a live model provider. Together with the outages listed under [`ExecutionError`](#executionerror), it's what triggers [retries](/guide/trials#retries). `isInfrastructureError(error)` tells you whether an error would be retried. Without retries, it makes the test an **error**.
 
 ```ts
 throw new InfrastructureError('fixture database unavailable');

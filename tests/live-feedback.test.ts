@@ -67,12 +67,10 @@ describe('agent errors and the pass rate', () => {
     expect(report.trials[0]!.attempts).toHaveLength(2);
   });
 
-  test('provider transport failures are infrastructure errors and are retried', async () => {
+  test('network failures are infrastructure errors and are retried', async () => {
     const cases: unknown[] = [
       new TypeError('fetch failed', { cause: Object.assign(Error('connect'), { code: 'ECONNREFUSED' }) }),
       Object.assign(Error('read'), { code: 'ECONNRESET' }),
-      Object.assign(Error('Service Unavailable'), { statusCode: 503 }),
-      Object.assign(Error('Too Many Requests'), { status: 429 }),
       Error('my wrapper', { cause: new InfrastructureError('provider down') }),
     ];
     for (const thrown of cases) {
@@ -80,7 +78,8 @@ describe('agent errors and the pass rate', () => {
       expect(error.origin).toBe('infrastructure');
       expect(classify(error)).toBe('error');
     }
-    for (const thrown of [Object.assign(Error('Bad Request'), { status: 400 }), Error('HTTP 503')]) {
+    // Apps use HTTP statuses for their own errors, such as 502 for a model reply they can't use.
+    for (const thrown of [Object.assign(Error('Bad model output'), { status: 502 }), Error('HTTP 503')]) {
       const error = await failure(runAgent(() => Promise.reject(thrown), { input: null }));
       expect(error.origin).toBe('agent');
     }

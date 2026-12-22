@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.14.0) - 2026-12-22
+
+### Breaking changes
+
+- An HTTP 429 or 5xx `status` on an error counts as an outage only when the error came from a model call. Apps use the same statuses for their own errors, such as 502 for a model reply they can't use, and those agent failures were retried as outages. They now fail the trial. A wrapped client sends only `chat.completions.create` or `messages.create` through Circuit, so other methods, such as `responses.create` or `embeddings.create`, need `isInfrastructure`. If your agent calls its provider without going through Circuit, throw an `InfrastructureError`, or set `isInfrastructure` on the adapter. Network failures such as `ECONNREFUSED` still count wherever they come from.
+
+### Added
+
+- An adapter can set `isInfrastructure(error)` to say which other errors are outages. `isInfrastructure: isTransportFailure` restores the old rule.
+
+### Fixed
+
+- An outage that the AI SDK still reports after its own retries, as a `RetryError`, is now recognized. A 503 or a refused connection used to fail the trial when `maxRetries` was left on.
+
 ## [0.13.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.13.1) - 2026-12-22
 
 ### Fixed
