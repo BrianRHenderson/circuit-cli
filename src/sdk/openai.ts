@@ -2,7 +2,7 @@
 import type { ExecutionContext } from '../core.js';
 import { chatCall, type OpenAIChatCompletion, type OpenAIChatParams } from './openai-chat.js';
 import { responsesCall, type OpenAIResponse, type OpenAIResponsesParams } from './openai-responses.js';
-import { callOriginal, isConfigurable, replay, routeModelCall, withSignal, wrapClient, type Pricing, type ProviderCall } from './route.js';
+import { callOriginal, isConfigurable, routeModelCall, throughHelper, withSignal, wrapClient, type Pricing, type ProviderCall } from './route.js';
 
 /** Any client with `chat.completions.create`, such as `new OpenAI()` from the `openai` package. */
 export interface OpenAILike {
@@ -48,14 +48,14 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContex
         requestOptions,
       );
     const create = { 'chat.completions.create': chat, 'responses.create': responses };
-    // The SDK's own `parse` handles the reply, which takes a copy of the client. A hand-written fake keeps its own.
+    // The SDK's own `parse` runs around the call, which takes a copy of the client. A hand-written fake keeps its own.
     if (!isConfigurable(real)) return create;
     return {
       ...create,
       'chat.completions.parse': async (params: OpenAIChatParams, requestOptions?: RequestOptions) =>
-        replay(real, 'chat.completions.parse', await chat(params, requestOptions), params, requestOptions),
+        throughHelper(real, ctx, 'chat.completions.parse', () => chat(params, requestOptions), params, requestOptions),
       'responses.parse': async (params: OpenAIResponsesParams, requestOptions?: RequestOptions) =>
-        replay(real, 'responses.parse', await responses(params, requestOptions), params, requestOptions),
+        throughHelper(real, ctx, 'responses.parse', () => responses(params, requestOptions), params, requestOptions),
     };
   });
 }

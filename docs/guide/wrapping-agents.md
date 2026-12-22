@@ -109,8 +109,9 @@ The block has limits:
 - The SDKs' WebSocket classes, such as `OpenAIRealtimeWebSocket`, don't use `fetch`, so they aren't blocked.
 - Anthropic token exchanges that use the parent client's `fetch` aren't blocked.
 - An OpenAI client with X.509 workload identity can't be wrapped in mock mode.
-- In live mode, coverage doesn't drop for a client that can't be copied, for a subclass whose constructor changes its settings, or for WebSocket classes.
-- In mock mode the wrapped client is a copy, so a stub set on your original client doesn't reach it. Set it on the wrapped client.
+- In live mode, coverage doesn't drop for WebSocket classes, or for a client whose copy would act differently: one that can't be copied, a subclass whose constructor changes its settings, or a client with a stubbed method.
+- In live mode, set a stub on the client before you wrap it. Outside the routed methods, one that is set later isn't used.
+- In mock mode the wrapped client is a copy, so a stub set on your original client doesn't reach it at all. Set it on the wrapped client.
 
 OpenAI's web search, code interpreter and other built-in tools run inside a `responses` call. Circuit records the call and its text, but not those tools, so tool coverage drops to `partial`. A reply with nothing but such a call, for example `computer_call`, fails.
 

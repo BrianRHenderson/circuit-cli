@@ -31,7 +31,6 @@ export interface OpenAIResponse {
 export interface OpenAIResponsesParams {
   model?: string;
   input?: unknown;
-  instructions?: unknown;
   tools?: { type: string; name?: string }[];
   stream?: boolean | null;
   [key: string]: unknown;
@@ -40,11 +39,11 @@ const isMessage = (item: OutputItem): item is Extract<OutputItem, { type: 'messa
 const isFunctionCall = (item: OutputItem): item is Extract<OutputItem, { type: 'function_call' }> => item.type === 'function_call';
 
 function normalize(reply: OpenAIResponse, unrecordedTool: () => void, pricing?: Pricing) {
-  if (reply.status && reply.status !== 'completed')
-    throw Error('Model interrupted: ' + (reply.incomplete_details?.reason ?? reply.error?.message ?? reply.status));
   // Web search, code interpreter and the like. Circuit's tools don't run them, so the record misses them.
   const others = reply.output.filter((item) => item.type.endsWith('_call') && !isFunctionCall(item));
   if (others.length) unrecordedTool();
+  if (reply.status && reply.status !== 'completed')
+    throw Error('Model interrupted: ' + (reply.incomplete_details?.reason ?? reply.error?.message ?? reply.status));
   const calls = reply.output.filter(isFunctionCall).map((call) => ({
     name: call.name,
     input: JSON.parse(call.arguments || '{}') as Record<string, unknown>,
@@ -118,14 +117,15 @@ export function responsesCall(
   unrecordedTool: () => void,
   pricing?: Pricing,
 ): Omit<ProviderCall<OpenAIResponse>, 'send'> {
-  const { model, instructions, input, previous_response_id: previous } = params;
+  const { model, input, tools } = params;
+  // What else can shape the prompt: a stored one, or earlier turns that OpenAI keeps.
+  const stored = ['instructions', 'prompt', 'conversation', 'previous_response_id'].filter((key) => params[key] != null);
   return {
     input: {
       ...(model !== undefined && { model }),
-      ...(instructions != null && { instructions }),
-      ...(previous != null && { previous_response_id: previous }),
+      ...Object.fromEntries(stored.map((key) => [key, params[key]])),
       ...(input !== undefined && { input }),
-      tools: (params.tools ?? []).map((tool) => tool.name ?? tool.type),
+      tools: (tools ?? []).map((tool) => tool.name ?? tool.type),
     },
     normalize: (reply) => normalize(reply, unrecordedTool, pricing),
     synthesize: (response, usage) => synthesize(response, model ?? 'scripted', usage),

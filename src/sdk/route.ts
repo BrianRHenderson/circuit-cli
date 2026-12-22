@@ -78,15 +78,27 @@ function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrappe
   return withFetch(client, guard, { maxRetries: 0 });
 }
 
-/** True when `copy` has the same plain settings as `client`, such as its base URL and key. */
-function sameSettings(client: object, copy: object) {
-  const plain = (value: object) =>
-    Object.entries(value).filter(([, setting]) => setting === null || !['object', 'function'].includes(typeof setting));
-  const settings = plain(copy);
-  return (
-    plain(client).every(([key, setting]) => Reflect.get(copy, key) === setting) &&
-    settings.every(([key, setting]) => Reflect.get(client, key) === setting)
-  );
+/** An object that belongs to an SDK client, such as `client.chat`. */
+const isResource = (value: unknown): value is object => !!value && typeof value === 'object' && '_client' in value;
+
+/**
+ * True when `copy` would act like `client`: the same plain settings, such as the base URL and key, and
+ * no method that was replaced on only one of them, as a test's stub is.
+ */
+function actsLike(client: object, copy: object): boolean {
+  // A key that comes from a function is only known after the first request.
+  const { apiKey } = (client as { _options?: { apiKey?: unknown } })._options ?? {};
+  return [...new Set([...Object.keys(client), ...Object.keys(copy)])].every((key) => {
+    const a: unknown = Reflect.get(client, key);
+    const b: unknown = Reflect.get(copy, key);
+    if (isResource(a) && isResource(b)) return actsLike(a, b);
+    // The SDKs keep request counters and caches in fields such as `_apiKeyInvocation`.
+    if (key.startsWith('_') || (key === 'apiKey' && typeof apiKey === 'function')) return true;
+    // A stub is a method of the object itself, where the SDK's are on its class.
+    if (Object.hasOwn(client, key) !== Object.hasOwn(copy, key)) return a === b;
+    const comparable = [a, b].every((value) => value !== null && ['object', 'function'].includes(typeof value));
+    return comparable ? typeof a === typeof b : a === b;
+  });
 }
 
 /**
@@ -104,20 +116,48 @@ function observeNetwork<T extends object>(client: T, ctx: ExecutionContext): T {
       if (method !== 'GET' && !probe) ctx.unrecorded?.('models');
       return original.fetch.call(undefined, url, init);
     });
-    return sameSettings(client, copy) ? copy : client;
+    return actsLike(client, copy) ? copy : client;
   } catch {
     return client;
   }
 }
 
 /**
- * Runs one of the SDK's own helpers, such as `parse`, on a reply that Circuit already has. The helper
- * gets it as the answer to its request, so it handles a scripted reply exactly like a real one.
+ * Runs one of the SDK's own helpers, such as `parse`, with `send` in place of its request. The helper
+ * checks its input first and handles a scripted reply exactly like a real one. A live client that
+ * can't be copied runs the helper itself, which leaves the call out of the record.
  */
-export function replay(client: ConfigurableClient, path: string, reply: unknown, ...args: unknown[]) {
-  const answer = JSON.stringify(reply);
-  const offline = withFetch(client, async () => new Response(answer, { headers: { 'content-type': 'application/json' } }), { maxRetries: 0 });
-  return callOriginal(offline, path, ...args);
+export async function throughHelper(
+  client: ConfigurableClient,
+  ctx: ExecutionContext,
+  path: string,
+  send: () => Promise<unknown>,
+  ...args: unknown[]
+) {
+  let failure: { error: unknown } | undefined;
+  const answer: Fetch = async () => {
+    try {
+      return Response.json(await send());
+    } catch (error) {
+      failure = { error };
+      throw error;
+    }
+  };
+  let copy: ConfigurableClient;
+  try {
+    // Nothing is sent, so the copy needs no real key, and one from a function isn't asked for.
+    copy = withFetch(client, answer, { maxRetries: 0, apiKey: 'unused' });
+  } catch (error) {
+    if (ctx.mode === 'mock') throw error;
+    ctx.unrecorded?.('models');
+    return callOriginal(client, path, ...args);
+  }
+  try {
+    return await callOriginal(copy, path, ...args);
+  } catch (error) {
+    // The SDK reports whatever `fetch` throws as a connection error.
+    throw failure ? failure.error : error;
+  }
 }
 
 /**

@@ -147,6 +147,20 @@ describe('responses.create', () => {
     await expect(live(response([], rest))).rejects.toThrow('Model interrupted: ' + reason);
   });
 
+  test('an unfinished response still lowers tool coverage for the tools it ran', async () => {
+    const search = { type: 'web_search_call', id: 'w', status: 'completed' };
+    const failed = live(response([search], { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }));
+    await expect(failed).rejects.toMatchObject({ execution: { coverage: { tools: 'partial' } } });
+  });
+
+  test('records a stored prompt and conversation', async () => {
+    const env = createEnvironment();
+    env.model.respondWithText('ok');
+    const params = { prompt: { id: 'pmpt_1', variables: { city: 'Oslo' } }, conversation: 'conv_1' };
+    const record = await run(async (ctx) => (await wrapOpenAI(openAI({}).client, ctx).responses.create(params)).output_text, 'mock', env);
+    expect(record.events.find((e) => e.type === 'model.requested')?.input).toEqual({ ...params, tools: [] });
+  });
+
   test('a refusal and streaming fail and say so', async () => {
     await expect(live(response([message({ type: 'refusal', refusal: 'No.' })]))).rejects.toThrow('The model refused: No.');
     const stream = run((ctx) => wrapOpenAI(openAI({}).client, ctx).responses.create({ model: 'gpt', input: 'hi', stream: true }), 'mock');
@@ -192,6 +206,64 @@ describe('a live request outside the routed methods', () => {
     }, 'live');
     expect(key).toBe('team-key');
     expect(api.sent).toHaveLength(1);
+  });
+});
+
+describe('parse on a copy of the client', () => {
+  const parse = (client: OpenAI, ctx: ExecutionContext, tools?: OpenAI.Chat.ChatCompletionTool[]) =>
+    wrapOpenAI(client, ctx).chat.completions
+      .parse({ model: 'gpt', messages: [], tools, response_format: zodResponseFormat(verdict, 'verdict') })
+      .then((reply) => reply.choices[0]!.message.parsed);
+
+  test("the SDK's input checks run before a request is paid for", async () => {
+    const { client, sent } = openAI(chat());
+    const loose: OpenAI.Chat.ChatCompletionTool = { type: 'function', function: { name: 'f', parameters: {} } };
+    await expect(run((ctx) => parse(client, ctx, [loose]), 'live')).rejects.toThrow('strict');
+    expect(sent).toEqual([]);
+  });
+
+  test("a failed call keeps its own error, not the SDK's connection error", async () => {
+    await expect(run((ctx) => parse(openAI({}).client, ctx), 'mock')).rejects.toThrow('No scripted model response remains');
+  });
+
+  test('a scripted parse asks for no key', async () => {
+    const env = createEnvironment();
+    env.model.respondWithText(json);
+    const client = new OpenAI({ apiKey: async () => { throw Error('no credentials here'); } });
+    expect((await run((ctx) => parse(client, ctx), 'mock', env)).output).toEqual({ verdict: 'valid' });
+  });
+
+  test('a live client that cannot be copied parses by itself, unrecorded', async () => {
+    const api = openAI(chat());
+    class Uncopyable extends OpenAI {
+      override withOptions(): this {
+        throw Error('One client only.');
+      }
+    }
+    const client = new Uncopyable({ apiKey: 'test', fetch: api.fetch, maxRetries: 0 });
+    const record = await run((ctx) => parse(client, ctx), 'live');
+    expect(record.output).toEqual({ verdict: 'valid' });
+    expect(api.sent).toHaveLength(1);
+    expect(record.coverage.models).toBe('partial');
+  });
+});
+
+describe('the copy that watches live requests', () => {
+  const embed = async (client: OpenAI) =>
+    (await run(async (ctx) => (await wrapOpenAI(client, ctx).embeddings.create({ model: 'm', input: 'x' }), 'done'), 'live')).coverage.models;
+
+  test('is still used after a key function has set the key', async () => {
+    const { fetch } = openAI({ data: [] });
+    const client = new OpenAI({ apiKey: async () => 'fresh', fetch, maxRetries: 0 });
+    await client.models.list();
+    expect(await embed(client)).toBe('partial');
+  });
+
+  test("is not used when a method on the original is stubbed, so the stub isn't skipped", async () => {
+    const { client, sent } = openAI({ data: [] });
+    client.embeddings.create = (async () => ({ data: [] })) as never;
+    expect(await embed(client)).toBe('complete');
+    expect(sent).toEqual([]);
   });
 });
 
