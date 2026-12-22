@@ -1,14 +1,11 @@
-// The `circuit-cli/report` entry point: reads saved JSON reports into one shape, whatever version wrote
-// them. For tools that run after the tests, so nothing here may load Vitest.
+// Reads saved JSON reports into one shape, whatever version wrote them. Part of `circuit-cli/report`, so
+// nothing here may load Vitest.
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Finding, Verdict } from './matchers.js';
 import { errorMessage, validateExecution, type Execution } from './records.js';
 import { REPORT_VERSIONS } from './report-version.js';
 import { ENGINE_ID_SOURCE } from './runner/types.js';
-
-export { REPORT_VERSIONS };
-export type { Execution, Finding, Verdict };
 
 /**
  * What an attempt left to look at. `recorded`: at least one execution, which may still have failed or

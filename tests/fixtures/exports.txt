@@ -294,15 +294,27 @@ circuit-cli/evidence
 
 circuit-cli/report
   REPORT_VERSIONS
+  experimentVariables
   loadReport
+  pairReports
   parseReport
+  type CasePair
+  type ComparedField
   type Evidence
   type Execution
+  type ExperimentVariable
   type Finding
+  type Fingerprints
+  type PairOptions
+  type PairStatus
+  type PairSummary
+  type PairingReason
+  type ReportPairing
   type SavedAttempt
   type SavedCase
   type SavedReport
   type SavedTrial
+  type SideTotals
   type TrialCounts
   type Verdict
 

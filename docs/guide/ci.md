@@ -247,6 +247,54 @@ To total cost or tokens, retries included, add up `attempts`. To judge the resul
 
 `counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
 
+## Comparing two reports
+
+A baseline has to be saved before the run that you compare. For two reports that you already have, `pairReports` finds the cases that can be compared. It reads only the reports, so it needs no credentials and runs no tests:
+
+```js [compare-models.mjs]
+import { loadReport, pairReports } from 'circuit-cli/report';
+
+const before = await loadReport('reports/model-a.json');
+const after = await loadReport('reports/model-b.json');
+const { pairs, summary } = pairReports(before, after, { experiment: ['requestedModel'] });
+
+for (const { name, status, reasons } of pairs) {
+  console.log(`${status}: ${name}`, reasons.map(({ field, problem }) => `${field} ${problem}`).join(', '));
+}
+console.log(`${summary.cases.matched} comparable cases, change in pass rate: ${summary.passRateChange}`);
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `matched` | Same stable ID, and nothing known to differ except what you declared |
+| `changed` | A condition differs |
+| `uncertain` | The reports can't show that the conditions are equal |
+| `added`, `removed` | Only the later or only the earlier report has the case |
+
+`reasons` has a `field` and a `problem`: `changed`, `unknown` when a report doesn't say, or `redacted` when two values are equal only because both were [redacted](/guide/redaction). For the `id` field the problem is `duplicate`, or `unstable` for an ID that can change between runs. Those cases are never paired, and neither are cases that only share a name. A test that was skipped has an unstable ID, so it's uncertain in one report and added or removed in the other.
+
+### Declaring the experiment
+
+List what you changed on purpose in `experiment`. Any other difference excludes the pair. You can declare `fixture`, `mode`, `adapter`, `agentHash`, `promptHash`, `requestedModel`, `modelVersion`, `sampling`, `tools`, `toolDefinitions` and `seed`. `requestedModel` covers `modelVersion` too.
+
+The agent's input, the rubric and the judge have to be the same, and can't be declared. To compare judges, [run both over one case file](/guide/judge-tests#comparing-judge-versions).
+
+If the model is part of your `fixture`, its hash differs as well, and a hash can't show which part changed. Declare both: `experiment: ['requestedModel', 'fixture']`. The recorded input is still compared.
+
+Each pair keeps the evidence behind its status:
+
+- `fingerprints` has the original values from both reports, and `allowed` lists the declared fields that differ.
+- `unverified` lists fields that can't be confirmed but don't exclude the pair, such as an `agentHash` that neither report has. Set it in your adapter's [metadata](/guide/running-agents#run-options) to have it checked.
+- `noted` says `config` or `test` when the settings or the test file differ. An edited assertion shows only here, so look at it before you trust a change. The test's `task` option isn't in the report either.
+
+### What the summary counts
+
+`summary` covers matched pairs only, so a case that one report doesn't have can't move it. `summary.cases` has the number of cases with each status. Look at it too, because a small share of matched cases says little about the whole suite.
+
+`passRate` is the mean of the cases' pass rates. Each case has the same weight, however many trials it had, and errors and missing trials count as not passed, as in the report. `passRateChange` is a fraction: `-0.05` is five percentage points down.
+
+Cases with different numbers of trials are still compared. `equalTrials` marks them, `summary.unequalTrials` counts them, and `counts.planned` on `before` and `after` has the numbers. The rate of a case with few trials is less certain. `trials` on each side of the summary has the sums, for reference.
+
 ## Where to keep baselines
 
 The baseline directory must exist in CI. Either commit `.circuit/baselines/` to the repository, or restore it from a cache or artifact produced on your main branch.

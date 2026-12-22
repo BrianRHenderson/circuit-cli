@@ -103,7 +103,13 @@ describe('retired commands', () => {
     [
       'compare',
       ['private-a.json', 'private-b.json', '--reporter', 'json'],
-      ['--save-baseline <name>', 'circuit test --compare <name>', 'cannot compare two report files', 'ci#baselines'],
+      [
+        '--save-baseline <name>',
+        'circuit test --compare <name>',
+        'cannot compare two report files',
+        'ci#baselines',
+        'ci#comparing-two-reports',
+      ],
     ],
   ])(
     'circuit %s says what replaced it, and does nothing else',

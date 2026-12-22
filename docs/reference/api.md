@@ -261,8 +261,10 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `loadReport(path)` | Read and check a JSON report file. Errors name the file. |
 | `parseReport(value)` | The same for a report that is already parsed |
 | `REPORT_VERSIONS` | The versions that can be read: `[1, 2]` |
+| `pairReports(before, after, { experiment? })` | Find the cases of two loaded reports that can be compared. See [Comparing two reports](/guide/ci#comparing-two-reports). |
+| `experimentVariables` | The names that `experiment` accepts |
 
-Both return a `SavedReport`: `version`, `exitCode`, `errors`, `durationMs?` and `cases`.
+`loadReport` and `parseReport` return a `SavedReport`: `version`, `exitCode`, `errors`, `durationMs?` and `cases`.
 
 | `SavedCase` field | Description |
 | --- | --- |
@@ -275,7 +277,23 @@ Both return a `SavedReport`: `version`, `exitCode`, `errors`, `durationMs?` and 
 
 An attempt has `trialId`, `verdict`, `critical`, `error?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`.
 
-Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Evidence`, `Execution`, `Finding`, `Verdict`.
+`pairReports` returns `{ pairs, summary }`.
+
+| `CasePair` field | Description |
+| --- | --- |
+| `id`, `name` | The case. The name is the later report's. |
+| `status` | `matched`, `changed`, `uncertain`, `added` or `removed` |
+| `reasons` | `{ field, problem }` for each condition that excludes the pair |
+| `allowed` | Declared variables that differ |
+| `unverified` | Fields that couldn't be confirmed, without excluding the pair |
+| `noted` | `config` or `test` when those differ, without excluding the pair |
+| `before?`, `after?` | The `SavedCase` of each report |
+| `fingerprints` | `{ before?, after? }`, each with the distinct values per field: names as recorded, and hashes for the rest |
+| `equalTrials?` | Whether both sides planned the same number of trials |
+
+`summary` has `cases` (a count per status), `before` and `after` (`{ passRate, trials }`), `passRateChange` and `unequalTrials`.
+
+Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Evidence`, `Execution`, `Finding`, `Verdict`, `ReportPairing`, `CasePair`, `PairStatus`, `PairingReason`, `PairOptions`, `PairSummary`, `SideTotals`, `ExperimentVariable`, `ComparedField`, `Fingerprints`.
 
 ## `circuit-cli/testing`
 
