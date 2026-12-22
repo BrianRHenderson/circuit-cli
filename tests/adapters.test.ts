@@ -324,6 +324,23 @@ test('conformance rejects missing claimed fixtures and redacts thrown values', a
   expect(results).toContainEqual(expect.objectContaining({ scenario: 'modelUsage', status: 'fail' }));
   expect(JSON.stringify(results)).not.toContain('private fixture secret');
 });
+test('the model probe can script a reply for an adapter that parses it', async () => {
+  const createAdapter = () =>
+    defineAdapter({
+      name: 'json',
+      capabilities: { tools: 'unavailable', models: 'complete', usage: 'partial' },
+      async execute(input: string, ctx) {
+        const reply = await ctx.callModel(input);
+        return JSON.parse(reply.type === 'text' ? reply.text : '').verdict as string;
+      },
+    });
+  const check = async (reply?: string) => {
+    const results = await checkAdapterConformance({ createAdapter, modelUsage: () => ({ adapter: createAdapter(), input: 'claim', reply }) });
+    return results.filter((r) => r.status !== 'unsupported').map((r) => [r.scenario, r.status]);
+  };
+  expect(await check('{"verdict":"valid"}')).toEqual([['modelUsage', 'pass'], ['partialCoverage', 'unverified']]);
+  expect(await check()).toEqual([['modelUsage', 'fail'], ['partialCoverage', 'unverified']]);
+});
 test('validation rejects reused operation IDs in parallel recordings', async () => {
   const env = createEnvironment();
   env.tools.mock('parallel', true);
@@ -348,7 +365,7 @@ test('validation rejects reused operation IDs in parallel recordings', async () 
   }
   expect(() => validateExecution(altered)).toThrow('duplicate operation');
 });
-test('unverified declarations fail closed while undeclared capabilities remain unsupported', async () => {
+test('declarations the helper cannot check are unverified while undeclared capabilities remain unsupported', async () => {
   let calls = 0;
   const createAdapter = () => defineAdapter({
     name: 'declared',
@@ -361,7 +378,7 @@ test('unverified declarations fail closed while undeclared capabilities remain u
   const results = await checkAdapterConformance({ createAdapter });
   for (const scenario of ['memory', 'messages', 'conversation', 'streaming', 'interceptModels', 'live']) {
     expect(results).toContainEqual(expect.objectContaining({
-      scenario, status: 'fail', diagnostic: expect.stringContaining('cannot be verified'),
+      scenario, status: 'unverified', diagnostic: expect.stringContaining('cannot be verified'),
     }));
   }
   for (const scenario of ['cancellation', 'blockedTool', 'parallelTools', 'modelUsage']) {
