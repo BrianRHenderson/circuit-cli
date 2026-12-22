@@ -352,3 +352,15 @@ vitestTest('classifies errors named JestExtendError as failures', () => {
   vitestExpect(classify(Object.assign(Error('x'), { name: 'JestExtendError' }))).toBe('fail');
   vitestExpect(classify(Error('x'))).toBe('error');
 });
+
+vitestTest('a blocked live tool names the fix, and says why its mock was not used', () => {
+  const { tools } = createEnvironment();
+  tools.mock('save', {});
+  vitestExpect(tools.blockedReason('save', 'live')?.message).toBe(
+    'Unconfigured live tool "save" was blocked. tools.mock applies only in mock mode. Add tools.intercept("save", handler).',
+  );
+  vitestExpect(tools.blockedReason('load', 'live')?.message).toBe(
+    'Unconfigured live tool "load" was blocked. Add tools.intercept("load", handler).',
+  );
+  vitestExpect(tools.blockedReason('save')).toBeUndefined();
+});

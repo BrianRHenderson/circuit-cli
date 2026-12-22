@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rewriteSpecial } from './asymmetric.js';
 import { executionSchema } from './records.js';
 
 export interface Redaction {
@@ -126,7 +127,12 @@ export function redactRecord(value: unknown, options?: Redaction) {
   return traverse(value, options, 'report');
 }
 
-function traverse(value: unknown, options: Redaction = {}, root: Policy) {
+/** A matcher with what it holds redacted, ready to be turned into text, where key rules can't see. */
+export function redactMatcher(matcher: object, options?: Redaction) {
+  return traverse(matcher, options, 'dynamic', rewriteSpecial);
+}
+
+function traverse(value: unknown, options: Redaction = {}, root: Policy, special?: typeof rewriteSpecial) {
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
   const active = new WeakSet<object>();
@@ -135,26 +141,27 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy) {
     if (!v || typeof v !== 'object') return v;
     if (active.has(v)) throw Error('Cannot redact circular evidence.');
     active.add(v);
-    let result: unknown;
-    if (Array.isArray(v)) result = v.map((item) => visit(item, childPolicy(policy, v, '')));
-    else {
-      const entries: [string, unknown][] = [];
-      const seen = new Set<string>();
-      for (const [key, child] of Object.entries(v)) {
-        const safeKey = policy === 'dynamic' ? mask(key, secrets, false) : key;
-        if (seen.has(safeKey)) throw Error('Redaction would merge object keys.');
-        seen.add(safeKey);
-        entries.push([
-          safeKey,
-          keys.has(key.toLowerCase()) || sensitive.test(key.replace(/[-_]/g, ''))
-            ? '[REDACTED]'
-            : visit(child, childPolicy(policy, v, key)),
-        ]);
-      }
-      result = Object.fromEntries(entries);
-    }
+    const handled = special?.(v, (inner) => visit(inner, policy));
+    const result = handled ? handled.value : walk(v, policy);
     active.delete(v);
     return result;
+  }
+  function walk(v: object, policy: Policy) {
+    if (Array.isArray(v)) return v.map((item) => visit(item, childPolicy(policy, v, '')));
+    const entries: [string, unknown][] = [];
+    const seen = new Set<string>();
+    for (const [key, child] of Object.entries(v)) {
+      const safeKey = policy === 'dynamic' ? mask(key, secrets, false) : key;
+      if (seen.has(safeKey)) throw Error('Redaction would merge object keys.');
+      seen.add(safeKey);
+      entries.push([
+        safeKey,
+        keys.has(key.toLowerCase()) || sensitive.test(key.replace(/[-_]/g, ''))
+          ? '[REDACTED]'
+          : visit(child, childPolicy(policy, v, key)),
+      ]);
+    }
+    return Object.fromEntries(entries);
   }
   return visit(value, root);
 }

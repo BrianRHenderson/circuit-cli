@@ -399,25 +399,27 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
   return Object.assign(api, { each, judge });
 }
 type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
-const native = base.extend<NativeFixtures>({
+// Created on first use: Vitest can only extend `test` during a test run, and scripts import this file too.
+let native: TestAPI<NativeFixtures> | undefined;
+const createNative = () => base.extend<NativeFixtures>({
   tools: async ({}, use) => use(createEnvironment().tools),
   model: async ({}, use) => use(createEnvironment().model),
   run: async ({ tools, model, task }, use) =>
     use((agent, opts) => runAgent(agent, { ...opts, testId: task.id }, { tools, model })),
   conversation: async ({ run }, use) => use(conversations(run)),
 });
-function unsupportedWithRunBudget<F extends (...args: never[]) => unknown>(fn: F, label: string) {
-  return new Proxy(fn, {
-    apply(target, _this, args) {
-      const { runBudgetEndpoint, project } = settings();
-      if (runBudgetEndpoint && hasRunBudgetLimits(project?.runBudget ?? {}))
-        throw Error('test.' + label + ' is unsupported with runBudget; use Circuit tests.');
-      return Reflect.apply(target, native, args);
-    },
-  });
+/** Vitest's own `test.extend` or `test.for`, which Circuit's run budget can't cover. */
+function nativeMethod<K extends 'extend' | 'for'>(name: K) {
+  return ((...args: never[]) => {
+    const { runBudgetEndpoint, project } = settings();
+    if (runBudgetEndpoint && hasRunBudgetLimits(project?.runBudget ?? {}))
+      throw Error('test.' + name + ' is unsupported with runBudget; use Circuit tests.');
+    native ??= createNative();
+    return Reflect.apply(native[name], native, args);
+  }) as TestAPI<NativeFixtures>[K];
 }
-const nativeExtend = unsupportedWithRunBudget(native.extend, 'extend');
-const nativeFor = unsupportedWithRunBudget(native.for, 'for');
+const nativeExtend = nativeMethod('extend');
+const nativeFor = nativeMethod('for');
 export type TestRegistration = CircuitTest & {
   skip: CircuitTest;
   only: CircuitTest;

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { Ajv } from 'ajv';
+import { jsonSchemas } from './json-schema.js';
 import { fingerprint, snapshot } from './records.js';
 export interface DatasetCase<T> {
   id: string;
@@ -9,7 +9,7 @@ export interface DatasetCase<T> {
 export function dataset<T>(values: readonly T[], schema?: object | boolean): DatasetCase<T>[] {
   if (!Array.isArray(values) || !values.length) throw Error('Dataset must be a nonempty array.');
   const ids = new Set<string>(),
-    ajv = schema === undefined ? undefined : new Ajv({ allErrors: true }),
+    ajv = schema === undefined ? undefined : jsonSchemas(),
     validate = schema === undefined ? undefined : ajv!.compile(schema);
   return values.map((value, index) => {
     const item = snapshot(value),

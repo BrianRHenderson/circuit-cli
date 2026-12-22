@@ -1,7 +1,8 @@
-import { redactRecord } from './redaction.js';
+import { redactMatcher, redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
-import { Ajv } from 'ajv';
+import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
+import { jsonSchemas } from './json-schema.js';
 import { citableIds, executionSchema, isRecordVersion, serializeError, snapshot, type Execution, type MaybePromise } from './core.js';
 import {
   evaluate,
@@ -92,6 +93,7 @@ function tools(value: Subject) {
 }
 function subset(actual: unknown, expected: unknown): boolean {
   if (Object.is(actual, expected)) return true;
+  if (isAsymmetric(expected)) return expected.asymmetricMatch(actual);
   if (Array.isArray(expected))
     return (
       Array.isArray(actual) &&
@@ -135,7 +137,7 @@ function matchSchema(value: unknown, schema: Schema<any>) {
     typeof schema === 'boolean' ||
     (schema !== null && typeof schema === 'object' && !Array.isArray(schema))
   ) {
-    const validate = new Ajv({ allErrors: true, strict: true }).compile(schema);
+    const validate = jsonSchemas({ strict: true }).compile(schema);
     pass = validate(value);
     details =
       validate.errors
@@ -362,16 +364,22 @@ const builtins = {
     };
   },
 };
+interface MatcherContext {
+  isNot: boolean;
+  utils: { stringify(value: unknown, maxDepth?: number, options?: { min?: boolean }): string };
+}
 type Check = (subject: any, ...args: any[]) => MaybePromise<MatchResult>;
 /** Only a judged requirement can be marked critical, so custom matchers can't opt in. */
 function isCriticalRequirement([criterion]: unknown[]) {
   return !!(criterion as Partial<Criterion> | undefined)?.critical;
 }
 function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => boolean) {
-  return function (this: { isNot: boolean }, subject: unknown, ...args: unknown[]) {
+  return function (this: MatcherContext, subject: unknown, ...args: unknown[]) {
     const start = performance.now(),
       negated = !!this.isNot,
       scope = assertionScope.getStore();
+    const describe = (expected: AsymmetricMatcher) =>
+      this.utils.stringify(redactMatcher(expected, scope?.redaction), undefined, { min: true });
     function publish(verdict: Verdict, result: MatchResult, critical = false) {
       const finding = snapshot(
         redactRecord(
@@ -379,7 +387,7 @@ function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => b
             matcher,
             negated,
             verdict,
-            expected: result.expected ?? null,
+            expected: describeExpected(result.expected ?? null, describe),
             actual: result.actual ?? null,
             explanation: result.explanation,
             evidenceIds: result.evidenceIds ?? [],
@@ -460,7 +468,7 @@ let warnedToSatisfy = false;
 // the deprecated judge form of toMeetCriterion.
 expect.extend({
   toSatisfy(
-    this: { isNot: boolean; utils: { stringify(value: unknown): string } },
+    this: MatcherContext,
     subject: unknown,
     criterion: unknown,
     second?: unknown,

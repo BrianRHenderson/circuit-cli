@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Matchers accept Vitest's asymmetric matchers and schema formats (0.13.1)
+
+- **Findings hold the matcher's text.** `expect.any(String)` is stored as `Any<String>`, because evidence is plain JSON. **Rejected:** leaving it out of the finding, which hides what the check asked for. Values inside a matcher are redacted before the text is made, because key rules can't see into text. **Rejected:** redacting only the finished text, which leaves `password` in `objectContaining` readable.
+- **Formats are checked with `ajv-formats`.** It is maintained with Ajv, and an unknown format is still an error. **Rejected:** `validateFormats: false`, which would pass an invalid email without a word.
+- **Native fixtures are created on first use.** Vitest can extend `test` only during a test run. **Rejected:** a separate entry point for scripts, since a file shared with tests would still import the main one.
+
 ## 2026-12-22: Judge verdicts follow the requirement, not its wording (0.13.0)
 
 - **Only `actions` asks for a cited tool call.** The test author names the tools, and Circuit checks each one. **Rejected:** matching words such as "completed" or "created", which cancelled correct passes on agents with no tools; and keeping the word list as a warning, which would appear on correct passes just as often.

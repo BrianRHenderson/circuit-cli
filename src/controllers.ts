@@ -75,9 +75,12 @@ export class ToolController {
   }
   blockedReason(name: string, mode: 'mock' | 'live' = 'mock') {
     if (this.forbidden.has(name)) return new ForbiddenToolError(name);
-    if (mode === 'live' ? !this.real.has(name) : !this.entries.has(name))
+    if (mode === 'mock' && !this.entries.has(name)) return Error('Unmocked tool "' + name + '" was blocked.');
+    if (mode === 'live' && !this.real.has(name))
       return Error(
-        (mode === 'live' ? 'Unconfigured live' : 'Unmocked') + ' tool "' + name + '" was blocked.',
+        'Unconfigured live tool "' + name + '" was blocked. ' +
+          (this.entries.has(name) ? 'tools.mock applies only in mock mode. ' : '') +
+          'Add tools.intercept(' + JSON.stringify(name) + ', handler).',
       );
   }
   async invoke(name: string, input: unknown, signal: AbortSignal, mode: 'mock' | 'live' = 'mock') {

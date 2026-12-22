@@ -36,6 +36,14 @@ expect(record).toHaveCalledToolWith('getOrder', { meta: { channel: 'chat' } }); 
 expect(record).toHaveCalledToolWith('getOrder', { orderId: 'ORD-2' });              // ✗
 ```
 
+For a value you can't know in advance, use Vitest's asymmetric matchers, such as `expect.any`, `expect.stringContaining` or `expect.objectContaining`:
+
+```ts
+expect(record).toHaveCalledToolWith('saveOrder', { id: expect.any(String), total: expect.closeTo(12.5) });
+```
+
+They also work in `toHaveToolResult` and `toHaveState`. Reports show them as text, such as `Any<String>`.
+
 ## Order and completion
 
 ```ts
@@ -91,7 +99,7 @@ expect(record).toMatchSchema(z.object({ answer: z.string(), confidence: z.number
 
 `toMatchSchema` accepts:
 
-- a draft-07 **JSON Schema**, validated by Ajv in strict mode
+- a draft-07 **JSON Schema**, validated by Ajv in strict mode, including formats such as `email` and `date-time`
 - anything with **`safeParse`**, such as a Zod schema
 - anything with a boolean **`validate`** method
 - a synchronous **predicate** `(value) => boolean`

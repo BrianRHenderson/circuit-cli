@@ -18,7 +18,7 @@ The tool was requested at least once.
 
 ### `toHaveCalledToolWith(name, input)`
 
-Some request to the tool had arguments matching `input`, using recursive partial object matching and exact array length.
+Some request to the tool had arguments matching `input`, using recursive partial object matching and exact array length. `input` can contain Vitest's asymmetric matchers, such as `expect.any(String)`.
 
 - **Coverage:** needed unless a match was seen. Inconclusive on redacted records.
 
@@ -89,7 +89,7 @@ The value matches `schema`. Use it on `record.output` or any other value.
 
 | Schema form | Example |
 | --- | --- |
-| JSON Schema (draft-07, Ajv strict) | `{ type: 'object', required: ['answer'] }` |
+| JSON Schema (draft-07, Ajv strict, with formats) | `{ type: 'object', required: ['answer'] }` |
 | `safeParse` validator | `z.object({ answer: z.string() })` |
 | `validate` object | `{ validate: (v) => typeof v === 'string' }` |
 | Predicate | `(v) => typeof v === 'string'` |
