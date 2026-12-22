@@ -198,7 +198,7 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `redact(value, redaction?)` | Redact any JSON value |
 | `evaluate(record, criterion, evaluator, redaction?, { task, signal }?)` | Run one [evaluation](/guide/evaluation). `signal` is passed to the evaluator. The built-in judges stop on it, and a custom one has to use it. `task` is the [task under test](/guide/judges#the-task-under-test). |
 | `isBudgetBlockedFinding(finding)` | True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's. Pass the finding `evaluate` returned, not a copy. |
-| `evaluateRequirements(record, criteria, evaluator, redaction?, { task }?)` | Run several |
+| `evaluateRequirements(record, criteria, evaluator, redaction?, { task, signal }?)` | Run several |
 | `defineJudge({ name, evaluator, instructions?, rubric?, appeal? })` | Define an [AI judge](/guide/judges) for one agent, optionally with an [appeals judge](/guide/appeals) |
 | `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
