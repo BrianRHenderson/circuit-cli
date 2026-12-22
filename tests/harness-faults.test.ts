@@ -273,6 +273,7 @@ test.each([
   [{ 'user.name': undefined }, '$["user.name"]'],
   [{ user: { name: undefined } }, '$.user.name'],
   [{ '': undefined }, '$[""]'],
+  [{ 'a "b"': undefined }, '$["a \\"b\\""]'],
   [{ items: [{ tag: undefined }] }, '$.items.0.tag'],
   [{ _ok$1: undefined }, '$._ok$1'],
 ])('evidence path for %j is %s', (value, path) => {

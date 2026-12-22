@@ -60,6 +60,7 @@ describe('leftover flags', () => {
     ['--timeot=100', '--timeout'],
     ['--moed', '--mode'],
     ['--mod', '--mode'],
+    ['--reporters', '--reporter'],
     ['--outputfile', '--outputFile'],
   ])('%s suggests %s, also after --', (typo, suggestion) => {
     const message = 'Unknown option ' + typo.split('=')[0] + '. Did you mean ' + suggestion + '?';

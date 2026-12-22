@@ -57,6 +57,12 @@ describe('cost limits', () => {
     expect(ledger.cost).toBe(0.3);
   });
 
+  test('floating-point noise in a reported cost does not pass the limit', () => {
+    const ledger = new BudgetLedger({ cost: 0.3 });
+    ledger.charge(3 * 0.1);
+    expect(ledger.cost).toBe(0.3);
+  });
+
   test('parallel calls without a declared maximum take turns', async () => {
     const { call, seen } = meter(0.01);
     await run(agent(parallel(3, call)), { cost: 100 });
@@ -84,7 +90,7 @@ describe('cost limits', () => {
     expect(seen.peak).toBe(3);
   });
 
-  test.each([Infinity, -1])('a maxModelCallCost of %s only fails a call under a cost limit', async (maximum) => {
+  test.each([Infinity, NaN, -1])('a maxModelCallCost of %s only fails a call under a cost limit', async (maximum) => {
     const { call, seen } = meter(0.01, 0);
     const invalid = agent(parallel(1, call), maximum);
     const env = { ...createEnvironment(), budgets: [new BudgetLedger()] };
@@ -151,6 +157,19 @@ describe('failed calls', () => {
     );
     expect(report.verdict).toBe('pass');
     expect(ledger.cost).toBe(0.5);
+  });
+
+  test('a cost reported with an unusable reply still counts', async () => {
+    const env = { ...createEnvironment(), budgets: [new BudgetLedger({ cost: 1 }, { name: 'testBudget' })] };
+    const broken = async () => ({ result: { type: 'nonsense' }, usage: { cost: 0.4, source: 'provider' } }) as never;
+    await failure(
+      run(
+        agent(async (context) => context.callModel(null, broken)),
+        {},
+        env,
+      ),
+    );
+    expect(env.budgets[0]!.cost).toBe(0.4);
   });
 
   const unusable = async () => ({ result: { type: 'nonsense' }, usage: { cost: 5, source: 'provider' } }) as never;

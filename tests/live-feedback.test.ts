@@ -134,6 +134,36 @@ describe('defineModelCall', () => {
   });
 });
 
+test('ollamaEvaluator calls the local OpenAI-compatible endpoint without a key', async () => {
+  const record = await runAgent(() => 'Returns are accepted for 30 days.', { input: null });
+  let request: { url: string; headers: Record<string, string> } | undefined;
+  const judge = ollamaEvaluator({
+    model: 'qwen3.5:9b',
+    async fetch(url, init) {
+      request = { url: String(url), headers: init?.headers as Record<string, string> };
+      return Response.json({
+        model: 'qwen3.5:9b',
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                verdict: 'pass',
+                ids: [`e${record.events.length}`],
+                explanation: 'States 30 days.',
+              }),
+            },
+          },
+        ],
+      });
+    },
+  });
+  const finding = await evaluate(record, 'mentions the 30-day window', judge);
+  expect(finding.verdict).toBe('pass');
+  expect(finding.evaluator.provider).toBe('ollama');
+  expect(request!.url).toBe('http://localhost:11434/v1/chat/completions');
+  expect(request!.headers).not.toHaveProperty('Authorization');
+});
+
 test('ollamaEvaluator keeps its defaults when options are explicitly undefined', async () => {
   const record = await runAgent(() => 'ok', { input: null });
   let url = '';
@@ -204,6 +234,19 @@ describe('CLI', { timeout: 30000 }, () => {
   function cli(cwd: string, ...args: string[]) {
     return spawnSync(process.execPath, sourceCliArgs(...args), { cwd, encoding: 'utf8' });
   }
+  test('init prints the exclude and refuses options', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circuit-init-'));
+    try {
+      const refused = cli(dir, 'init', '--yes');
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain('Unknown option --yes. Run circuit help init.');
+      const result = cli(dir, 'init');
+      expect(result.stdout).toContain('Created circuit.config.ts');
+      expect(result.stdout).toContain('--exclude \\"**/*.circuit.test.*\\"');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   test('--env-file loads variables before the config', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-env-'));
     try {

@@ -181,16 +181,20 @@ describe('review decisions', () => {
     );
   });
 
-  it('says to remove the decision from a reviewed case that expects inconclusive', () => {
-    const item = decided({ expected: 'inconclusive', reviewed: true });
-    expect(() => parseJudgeCase({ ...item, reviewDecision: 'ambiguous' })).toThrow(
-      /conflicts with .* case example\. Remove reviewDecision/,
-    );
-    expect(parseJudgeCase(item)).toEqual(item);
-  });
+  it.each(['fail', 'ambiguous'])(
+    'says to remove the decision %s from a reviewed case that expects inconclusive',
+    (reviewDecision) => {
+      const item = decided({ expected: 'inconclusive', reviewed: true });
+      expect(() => parseJudgeCase({ ...item, reviewDecision })).toThrow(
+        /conflicts with .* case example\. Remove reviewDecision/,
+      );
+      expect(parseJudgeCase(item)).toEqual(item);
+    },
+  );
 
   it.each([
     ['pass', 'fail'],
+    ['fail', 'pass'],
     ['pass', 'inconclusive'],
   ])('refuses a reviewed case decided %s that expects %s', (reviewDecision, expected) => {
     const item = decided({ expected, reviewed: true, reviewDecision });
@@ -201,7 +205,10 @@ describe('review decisions', () => {
 
   it.each([
     ['an unreviewed ambiguous case', { reviewed: false, reviewDecision: 'ambiguous' }],
+    ['an unreviewed case with another decision', { reviewDecision: 'fail' }],
     ['a resolved case', { reviewed: true, firstReviewDecision: 'ambiguous', reviewDecision: 'pass' }],
+    ['a changed decision', { reviewed: true, firstReviewDecision: 'fail', reviewDecision: 'pass' }],
+    ['a history without a current decision', { reviewed: true, firstReviewDecision: 'ambiguous' }],
     ['a reviewed case without a decision', { reviewed: true }],
   ])('accepts %s', (_, fields) => {
     const item = decided({ expected: 'pass', ...fields });

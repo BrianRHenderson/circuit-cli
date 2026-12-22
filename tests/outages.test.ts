@@ -33,7 +33,7 @@ const down = (status: number) => async () => {
 };
 
 describe('an HTTP 429 or 5xx from a model call is an outage', () => {
-  test.each([429, 500])('status %i through callModel', async (status) => {
+  test.each([429, 500, 529])('status %i through callModel', async (status) => {
     expect((await failure(agent((ctx) => ctx.callModel(null, down(status))))).origin).toBe('infrastructure');
   });
 

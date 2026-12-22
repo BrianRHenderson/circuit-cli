@@ -6,10 +6,11 @@ import type { CallScope } from '../src/execution/calls.js';
 import { explainFailure, type FailureContext } from '../src/execution/failure.js';
 import { Faults } from '../src/execution/faults.js';
 import { ModelCalls } from '../src/execution/model-calls.js';
+import { buildExecution } from '../src/execution/record.js';
 import { EventRecorder } from '../src/execution/recorder.js';
 import { callTool } from '../src/execution/tool-call.js';
 import { OutageDetector } from '../src/outages.js';
-import { snapshot, type EvidenceError } from '../src/records.js';
+import { snapshot, unknownMetadata, type EvidenceError } from '../src/records.js';
 
 function setup() {
   const controller = new AbortController();
@@ -49,6 +50,18 @@ describe('EventRecorder', () => {
     recorder.close();
     expect(() => recorder.record({ type: 'output', result: 1 })).toThrow('Execution has ended.');
     expect(recorder.events).toEqual([]);
+  });
+
+  test('ends only the calls that are still open', () => {
+    const { recorder } = setup();
+    const ended: string[] = [];
+    recorder.begin('a', () => ended.push('a'));
+    recorder.begin('b', () => ended.push('b'));
+    recorder.finish('a');
+    expect(recorder.unfinished).toBe(true);
+    recorder.endUnfinished(Error('over'));
+    expect(ended).toEqual(['b']);
+    expect(recorder.unfinished).toBe(false);
   });
 });
 
@@ -124,6 +137,13 @@ describe('explainFailure', () => {
 
   test.each<[string, unknown, Partial<FailureContext>, object]>([
     [
+      'that rule is not asked about a result',
+      Error('x'),
+      { phase: 'returned', isInfrastructure: () => true },
+      { origin: 'agent' },
+    ],
+    ['bad options', Error('x'), { phase: 'ready' }, { origin: 'harness', prefix: 'Agent failed: ' }],
+    [
       'an input that is not JSON',
       evidenceError(),
       { phase: 'ready' },
@@ -157,4 +177,41 @@ describe('explainFailure', () => {
       error: { message: 'timeout' },
     });
   });
+});
+
+test('buildExecution keeps an output only for a completed run, and says when there was no input', () => {
+  const startedAt = new Date(Date.now() - 1000).toISOString();
+  const { recorder } = setup();
+  const build = (parts: object) =>
+    buildExecution({
+      id: 'run',
+      testId: 't',
+      trialId: 'x',
+      trial: 1,
+      turnId: null,
+      mode: 'mock',
+      status: 'completed',
+      startedAt,
+      finishedAt: new Date(Date.now() + 1000).toISOString(),
+      durationMs: 1,
+      events: recorder.events,
+      adapter: 'a',
+      capabilities: { tools: 'complete', models: 'unavailable' },
+      metadata: unknownMetadata,
+      ...parts,
+    });
+  recorder.root = recorder.record({ type: 'agent.started', input: 1 });
+  recorder.record({ type: 'agent.completed', result: 'done' });
+  expect(build({ input: { value: 1 }, output: 'done' })).toMatchObject({
+    input: 1,
+    output: 'done',
+    coverage: { output: 'complete', memory: 'unavailable' },
+    metrics: { toolCalls: 0, modelCalls: null },
+  });
+  const failing = setup().recorder;
+  const error = { name: 'Error', message: 'bad' };
+  failing.record({ type: 'agent.failed', error });
+  const failed = build({ status: 'failed', events: failing.events, output: 'half', error });
+  expect(failed).toMatchObject({ inputAvailable: false, outputAvailable: false });
+  expect(failed).not.toHaveProperty('output');
 });

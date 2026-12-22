@@ -12,6 +12,7 @@ import {
   loadDataset,
   dataset,
 } from '../src/index.js';
+import { snapshot } from '../src/records.js';
 import { wilsonInterval, aggregate } from '../src/trials.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -65,6 +66,20 @@ unit.each([
     expect(text).not.toContain('private sibling');
     expect(text).not.toContain('Agent failed');
   }
+});
+
+unit('counts a bare snapshot error without retrying', async () => {
+  const report = await runTrials(
+    async () => {
+      snapshot({ score: -Infinity });
+    },
+    { trials: 1, retries: 1 },
+  );
+  expect(report.trials[0]).toMatchObject({
+    verdict: 'error',
+    evidenceError: { path: '$.score', reason: 'non-finite number' },
+  });
+  expect(report.trials[0]!.attempts).toHaveLength(1);
 });
 
 unit('calculates bounded 95% Wilson intervals and distinguishes empty samples', () => {
