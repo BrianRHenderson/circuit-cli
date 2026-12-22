@@ -152,5 +152,5 @@ All flags: [CLI](/reference/cli).
 | `circuit-cli/evidence` | `safeEvidence`, `saveExecution`, `loadExecution`, `evaluate`, `defineJudge`, `anthropicEvaluator`, `openAIEvaluator`, `ollamaEvaluator`, `createEvaluator`, `syntheticRecord` |
 | `circuit-cli/config` | `defineConfig`, `resolveConfig` |
 | `circuit-cli/ai` | `aiAgent` for the [Vercel AI SDK](/guide/ai-sdk) |
-| `circuit-cli/report` | `loadReport`, `parseReport` for saved [JSON reports](/guide/ci#reading-a-report-in-a-script) |
+| `circuit-cli/report` | `loadReport`, `parseReport` for saved [JSON reports](/guide/ci#reading-a-report-in-a-script), `pairReports` to [compare two](/guide/ci#comparing-two-reports) |
 | `circuit-cli/testing` | `checkAdapterConformance` |
