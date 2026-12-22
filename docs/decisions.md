@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `circuit init` prints the exclude (0.33.0)
+
+- **`init` creates files and gives advice. It doesn't edit scripts.** The edit was one flag, once per project. Doing it safely took six files: a shell-syntax check, workspace discovery for four package managers, a Vitest version check, a prompt and an atomic write. **Rejected:** editing only the simplest scripts, because the checks that tell them apart are most of that code.
+- **The advice is always printed.** Reading `package.json` to decide when to print it would bring back part of the script check, and two extra lines cost nothing.
+
 ## 2026-12-22: Baselines drop state and old formats (0.32.0)
 
 - **State is asserted, not compared statistically.** `stateChanged` guessed whether a mix of end states had changed. At three trials it warned by chance in about one case in five, and it missed shifts smaller than half. `toHaveState` decides each execution. This replaces the decisions on `stateChanged` for 0.7.0 and 0.8.0. **Rejected:** comparing only the most common state, which still warns by chance when two states are about as common.

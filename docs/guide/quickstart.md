@@ -136,13 +136,13 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 ```json [package.json]
 {
   "scripts": {
-    "test": "vitest run --exclude \"**/*.circuit.test.ts\"",
+    "test": "vitest run --exclude \"**/*.circuit.test.*\"",
     "test:agents": "circuit test"
   }
 }
 ```
 
-`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Without `--yes`, noninteractive sessions and CI only print suggested script changes. Narrower exclusions stay in place. If a script combines commands, uses shell comments or has ambiguous quoting, `init` leaves it for manual editing. At a workspace root, it checks every package's scripts and asks once.
+`circuit init` prints this flag for you to paste. Put it before any `--` in the script.
 
 ### In a workspace
 

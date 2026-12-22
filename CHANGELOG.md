@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.33.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.33.0) - 2026-12-22
+
+### Breaking changes
+
+- `circuit init` no longer changes `package.json`, and `--yes` is removed. It prints the `--exclude "**/*.circuit.test.*"` for you to add to a script that runs plain `vitest`. It still creates `circuit.config.ts` and adds `.circuit/` to `.gitignore`.
+- `circuit init` no longer checks the packages of a workspace, the installed Vitest version or whether an existing config sets `include`. The quickstart says [what a workspace needs](https://brianrhenderson.github.io/circuit-cli/guide/quickstart#in-a-workspace).
+
+### Changed
+
+- `tinyglobby` is no longer a dependency.
+
 ## [0.32.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.32.0) - 2026-12-22
 
 ### Breaking changes
