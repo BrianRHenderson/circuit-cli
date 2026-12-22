@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- With `artifacts: 'on-failure'`, a passing test no longer deletes files outside the configured `directory`. It used to delete every path that the test had added to `artifacts`, including your own files. Files inside `directory` are still deleted, and any others stay in the report.
+- With `artifacts: 'on-failure'`, a passing test no longer deletes files outside the configured `directory`. It used to delete every path that the test had added to `artifacts`, including your own files. Files inside `directory` are still deleted, and any others stay in the report. A listed file that is already missing no longer turns a passing test into an error.
 - Each run gives the agent its own copy of the input, and each mocked tool call returns its own copy of a plain JSON value. An agent that changed either one used to change what later trials and calls received.
 
 ## [0.12.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.12.0) - 2026-12-22
