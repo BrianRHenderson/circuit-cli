@@ -3,6 +3,7 @@ import { initCommand } from './init.js';
 import { inspectCommand } from './inspect.js';
 import { listCommand } from './list.js';
 import { replayCommand } from './replay.js';
+import { retiredHint } from './retired.js';
 import { testCommand } from './test.js';
 import type { Command } from './types.js';
 
@@ -18,6 +19,6 @@ export const commands: readonly Command[] = [
 
 export function findCommand(name: string): Command {
   const command = commands.find((candidate) => candidate.name === name);
-  if (!command) throw Error('Unknown command ' + name + '. Run circuit --help.');
+  if (!command) throw Error(retiredHint(name) ?? 'Unknown command ' + name + '. Run circuit --help.');
   return command;
 }

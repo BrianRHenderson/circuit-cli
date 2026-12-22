@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -13,7 +13,8 @@ import {
 import { commandHelp, overview } from '../src/cli-help.js';
 import { commands, findCommand } from '../src/commands/index.js';
 import { testFlags } from '../src/commands/test-flags.js';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 import { sourceCliArgs } from './support/source-cli.js';
 
 const cli = (...args: string[]) =>
@@ -81,6 +82,53 @@ describe('leftover flags', () => {
     ['-t', 'Unknown option -t. Run circuit help replay.'],
   ])('a command without Vitest refuses %s', (flag, message) => {
     expect(() => refuseFlags(['file.json', flag], findCommand('replay'))).toThrow(message);
+  });
+});
+
+describe('retired commands', () => {
+  let sandbox: CliSandbox;
+  beforeAll(() => {
+    sandbox = createCliSandbox('circuit-retired-');
+    // Loading this config, or running this test, would leave a file behind.
+    const leaveMark = "import { writeFileSync } from 'node:fs'; writeFileSync('mark', '');";
+    writeFileSync(join(sandbox.dir, 'circuit.config.ts'), leaveMark + 'export default {};');
+    writeFileSync(join(sandbox.dir, 'a.circuit.test.ts'), leaveMark);
+  }, 60_000);
+  afterAll(() => sandbox?.remove());
+
+  // With flags that each command had.
+  test.each([
+    ['generate', ['--judge', 'private-judge', '--count', '5'], ['JSONL', '"reviewed"', '#drafting-cases-with-a-model']],
+    ['review', ['--judge', 'private-judge', '--blind'], ['"expected"', '"reviewed": true', '#reviewing-cases']],
+    [
+      'compare',
+      ['private-a.json', 'private-b.json', '--reporter', 'json'],
+      ['--save-baseline <name>', 'circuit test --compare <name>', 'cannot compare two report files', 'ci#baselines'],
+    ],
+  ])(
+    'circuit %s says what replaced it, and does nothing else',
+    (name, legacy, parts) => {
+      const before = readdirSync(sandbox.dir).sort();
+      const run = (...args: string[]) =>
+        spawnSync(process.execPath, [sandbox.cli, ...args], { cwd: sandbox.dir, encoding: 'utf8' });
+      const results = [run(name), run(name, ...legacy), run(name, '--help'), run('help', name)];
+      for (const { status, stdout, stderr } of results) {
+        expect(status).toBe(2);
+        expect(stdout).toBe('');
+        expect(stderr).toBe(results[0]!.stderr);
+      }
+      const { stderr } = results[0]!;
+      expect(stderr).toMatch(new RegExp(`^circuit ${name} was removed in `));
+      for (const part of parts) expect(stderr).toContain(part);
+      expect(stderr).not.toMatch(/private|Unknown/);
+      expect(readdirSync(sandbox.dir).sort()).toEqual(before);
+    },
+    30_000,
+  );
+
+  test('other unknown names keep the usual error', () => {
+    for (const name of ['reviews', 'Compare', 'constructor'])
+      expect(() => findCommand(name)).toThrow('Unknown command ' + name + '. Run circuit --help.');
   });
 });
 

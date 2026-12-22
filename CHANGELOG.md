@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.41.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.41.1) - 2026-12-22
+
+### Fixed
+
+- `circuit generate`, `circuit review` and `circuit compare` say what replaced them, with a link, instead of "Unknown command". They are still removed, and still exit with 2. ([#84](https://github.com/BrianRHenderson/circuit-cli/issues/84))
+
 ## [0.41.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.41.0) - 2026-12-22
 
 ### Added
