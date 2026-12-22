@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- A trial blocked by a live configuration error after other executions had run now shows those executions' traces, non-passing findings and evidence files in the terminal report, as `Trial N blocked after M executions`. The grouped diagnostic is still printed once, and trials blocked before collecting anything still print no trial line. JSON and JUnit reports already kept these records.
 - Strict JSON capture failures now report `EVIDENCE_SERIALIZATION` with a path, reason and remediation hint. They count as errors and stay out of conclusive verdicts.
 - Live tests now check adapter capabilities before dispatch and group blocked trials under one configuration diagnostic. Mock mode and unrelated tests continue to run.
 - A capture failure an agent catches, or wraps in its own error's `cause`, still fails the execution with origin `evidence` and its original diagnostic, and a test that catches the resulting `ExecutionError` still records the trial as an error. Runs that used to pass this way now exit 2. These faults are not retried.

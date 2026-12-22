@@ -130,3 +130,51 @@ describe('terminal reporter', () => {
     expect(text.match(/Can't prove/g)).toHaveLength(1);
   });
 });
+
+describe('partially executed blocked trials', () => {
+  async function partialCase(trials: number): Promise<CaseReport> {
+    const { ConfigurationError } = await import('../src/trials.js');
+    let trial = 0;
+    const report = await runTrials(
+      async ({ records }) => {
+        // Trial 1 completes a valid execution before reaching the bad adapter; later trials are blocked.
+        if (++trial === 1) records.push(await runAgent(unit, { input: 'secret-input' }));
+        throw new ConfigurationError('Adapter "offline" requires capabilities.live: true for live mode.');
+      },
+      { trials },
+    );
+    const configurationErrors = [{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: trials }];
+    return {
+      id: 'partial', name: 'partial', location: 'tests/partial.circuit.test.ts:3', verdict: report.verdict, message: '',
+      report: { ...report, configurationErrors, testId: 'partial', fixtureHash: null, configHash: 'x' },
+    };
+  }
+
+  test('verbose output keeps the evidence collected before the configuration error', async () => {
+    const c = await partialCase(3);
+    expect(c.report!.trials[0]!.records).toHaveLength(1);
+    const text = terminal(run([c]), { verbose: true });
+    expect(text).toContain('Trial 1 blocked after 1 execution');
+    expect(text).toMatch(/agent\.started → \d+ agent\.completed/);
+    // Trials that never ran stay out of the trial lines; the grouped diagnostic is printed once.
+    expect(text).not.toContain('Trial 2 blocked');
+    expect(text.match(/requires capabilities\.live/g)).toHaveLength(1);
+    expect(text).toContain('3 blocked trials');
+  });
+
+  test('compact output stays one line for the partial trial and its trace', async () => {
+    const text = terminal(run([await partialCase(2)]));
+    expect(text).toContain('Trial 1 blocked after 1 execution');
+    expect(text.match(/requires capabilities\.live/g)).toHaveLength(1);
+    expect(text).not.toContain('Trial 2');
+  });
+
+  test('a blocked trial with no evidence prints no trial line', async () => {
+    const c = await partialCase(1);
+    c.report!.trials[0]!.records = [];
+    c.report!.trials[0]!.attempts[0]!.records = [];
+    const text = terminal(run([c]), { verbose: true });
+    expect(text).not.toContain('Trial 1 blocked');
+    expect(text).toContain('1 blocked trial)');
+  });
+});
