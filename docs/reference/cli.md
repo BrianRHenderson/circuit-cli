@@ -135,7 +135,7 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 
 ### The JSON report
 
-`version` is `2`. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error` and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
+`version` is `2`, and `durationMs` is the time of the whole run. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error` and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
 
 ```sh
 npx circuit test --reporter json --outputFile report.json

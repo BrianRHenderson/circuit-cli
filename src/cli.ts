@@ -19,6 +19,7 @@ import {
   junit,
   REPORT_VERSION,
   terminal,
+  type RunReport,
 } from './report.js';
 import { openBaselines } from './baseline-files.js';
 import { replayCommand } from './commands/replay.js';
@@ -250,7 +251,7 @@ async function main() {
       runBudget?.reset();
     },
     async onRunEnd(result, interrupted) {
-      const report = collectReport(result, redaction);
+      const report: RunReport = { ...collectReport(result, redaction), durationMs: performance.now() - startedAt };
       if (runBudget) report.runBudget = runBudget.snapshot();
       if (rerunInfo) Object.assign(report, { rerun: rerunInfo });
       const pattern = runner.namePattern;
@@ -267,7 +268,7 @@ async function main() {
       const pending = baselines?.prepare(report, interrupted);
       for (const format of config.reporters) {
         if (format === 'terminal')
-          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
+          console.log(terminal(report, { verbose, durationMs: report.durationMs }));
         else await writeOutput(format === 'json' ? JSON.stringify(report) : junit(report));
       }
       code = report.exitCode;

@@ -9,7 +9,7 @@
 
 ### Added
 
-- JUnit reports have a `time` for each test and for the run. JSON reports have `durationMs` for each test.
+- JUnit reports have a `time` for each test and for the run. JSON reports have the same times as `durationMs`.
 
 ### Changed
 

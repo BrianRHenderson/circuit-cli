@@ -51,7 +51,7 @@ export function junit(run: RunReport) {
       errors: run.errors.length + count('error'),
       failures: count('fail') + countRules('fail'),
       skipped: count('skip', 'inconclusive') + countRules('inconclusive'),
-      time: seconds(run.cases.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)),
+      time: run.durationMs === undefined ? undefined : seconds(run.durationMs),
     },
     ...run.cases.map(testCase),
     ...rules.map(({ id, rule }) => ruleCase(id, rule)),

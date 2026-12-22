@@ -176,6 +176,7 @@ test('JUnit has the time and the terminal text of each test, without its records
     version: 2,
     errors: ['lost worker'],
     exitCode: 2,
+    durationMs: 900,
     cases: [
       {
         id: 'a', name: 'answers', location: 'a.test.ts:3', durationMs: 1234.5, verdict: trials.verdict, message: '1/2 passed.',
@@ -184,7 +185,7 @@ test('JUnit has the time and the terminal text of each test, without its records
       errored,
     ],
   });
-  expect(output).toContain('<testsuite name="Circuit" tests="3" errors="1" failures="1" skipped="1" time="1.234">');
+  expect(output).toContain('<testsuite name="Circuit" tests="3" errors="1" failures="1" skipped="1" time="0.900">');
   expect(output).toContain('<testcase name="answers" classname="a.test.ts:3" time="1.234" status="fail"><failure type="fail">1/2 passed.</failure>');
   expect(output).toContain('1/2 passed (50.0%), 1 failed');
   expect(output).toContain('Trial 2 fail');

@@ -32,6 +32,8 @@ export interface RunReport {
   cases: CaseReport[];
   errors: string[];
   exitCode: number;
+  /** Wall time of the whole run. Tests that run at the same time make it less than their sum. */
+  durationMs?: number;
   comparison?: Comparison[];
 }
 export function exitCode(outcomes: Outcome[], infrastructure = false) {
