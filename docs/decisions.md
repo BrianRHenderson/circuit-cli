@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `runAgent` in parts (0.39.2)
+
+- **`src/execution/` has one file for each job:** the first fault, the events, tool calls, model calls with their budgets, the reason for a failure, and the record. `runAgent` only puts them in order. The rules for which fault wins are in `faults.ts` and `failure.ts`, and can be tested without an agent.
+- **Rejected:** one class for the whole execution, because it would share the same thirty variables under another name.
+
 ## 2026-12-22: Vitest hands over the worker settings (0.39.1)
 
 - **Settings travel with `provide` and `inject`.** Only the test worker can read them. **Rejected:** deleting the environment variable once a worker has read it, because workers are reused and a rerun changes the settings.

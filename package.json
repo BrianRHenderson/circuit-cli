@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.39.1",
+  "version": "0.39.2",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
