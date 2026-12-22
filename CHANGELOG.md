@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.29.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.29.0) - 2026-12-22
+
+### Breaking changes
+
+- A judge appeals its inconclusive verdicts, and nothing else. `appeal` is now the appeals judge itself: write `appeal: strongerJudge` in place of `appeal: { judge: strongerJudge }`. `defineJudge` refuses the old form.
+- `sample` and `appealSample` are removed, so passes and fails are never appealed. Delete `appealSample` from criteria, which are refused with it. To find output that a judge wrongly passes, add [judge test](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests) cases that it should fail.
+- `maxAppeals` is removed from `runBudget`. Delete it from `circuit.config.ts`. The `evaluator` limits still cover appeals.
+- The `appeal` option of `test.judge` is removed, and so are `appealEffects` and the "Appeals fixed" line in its failure messages. JavaScript tests that still pass `appeal` run the judge with its appeals. To test each model alone, [define a judge for each](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#testing-with-appeals).
+- Findings no longer have `appeal.rate`, metrics no longer have `appeals.byVerdict`, and the run budget report no longer has `appeals`. The types `AppealOptions`, `SampleRates` and `AppealMode` are removed. The new type `AppealsJudge` is what `appeal` accepts.
+- The hash of a judge with an appeals judge no longer covers sample rates, so its baselines show a changed evaluator once. Save them again.
+
 ## [0.28.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.28.0) - 2026-12-22
 
 ### Breaking changes

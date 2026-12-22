@@ -7,7 +7,7 @@ const attemptSchema = z.object({
   artifacts: z.array(z.string()),
   findings: z.array(z.object({ expected: z.unknown().optional(), evaluation: z.object({
     evaluator: z.unknown(), judge: z.object({ hash: z.string() }).optional(),
-    // Kept so a sampled appeal can be traced back to the first evaluator (see judgeIdentity).
+    // Kept so an appeal can be traced back to the first evaluator (see judgeIdentity).
     appeal: z.object({ original: z.object({ evaluator: z.unknown() }).optional() }).optional(),
   }).optional() })),
   records: z.array(z.object({ input: z.unknown().optional(), metrics: z.object({ durationMs: z.number().nonnegative() }), provenance: z.object({ redacted: z.boolean(), agentHash: z.string().nullable(), requestedModel: z.string().nullable(), modelVersion: z.string().nullable(), adapter: z.string() }) })),
@@ -59,7 +59,7 @@ function presence(a: unknown, b: unknown): Status {
 }
 type Finding = CaseReport extends { report?: { trials: { attempts: { findings: (infer F)[] }[] }[] } } ? F : never;
 /**
- * Appeals are sampled, so a finding's evaluator may be the appeals judge in one run and the
+ * Only inconclusive verdicts are appealed, so a finding's evaluator may be the appeals judge in one run and the
  * first judge in the other. Use the first evaluator, as baselines do (report.ts evaluatorFingerprints);
  * the judge hash already covers the appeals judge's configuration.
  */

@@ -28,7 +28,7 @@ import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnviro
 import { liveCapabilityMessage } from './internal.js';
 import { testLimit, trialLimit } from './trial-limits.js';
 import { budgetSources } from './budget-ledger.js';
-import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
+import { hasRunBudgetLimits } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
 import type { AnyJudge } from './judge-shape.js';
 // The main entry point is these three entry points and the names below. Each lists its exports, so adding
@@ -71,8 +71,7 @@ export {
   type DatasetSelectionOptions,
 } from './datasets.js';
 export { type JudgeTestOptions } from './judge-tests.js';
-export { appealEffects, judgeAgreement } from './judge-case-run.js';
-export { type AppealMode } from './judge-modes.js';
+export { judgeAgreement } from './judge-case-run.js';
 export {
   appendJudgeCases,
   defaultCaseFile,
@@ -216,7 +215,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
     const { fileConcurrency: _scheduling, state: _comparison, ...hashedConfig } = config;
     const cliOverrides = collectCliOverrides(suite, local, cli, pinned);
-    if (!runBudgetEndpoint && needsBudgetCoordinator(config.runBudget))
+    if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = testLimit(config);
@@ -244,8 +243,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         const report = await runTrials(
           async (env) => {
             env.budgets = [ledger];
-            // An appeals-only cap counts appeals but doesn't put model calls under budget control.
-            if (runBudgetEndpoint && session && hasRunBudgetLimits(config.runBudget))
+            if (runBudgetEndpoint && session)
               env.runBudget = {
                 endpoint: runBudgetEndpoint,
                 generation: session.generation,
@@ -325,10 +323,6 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                 task,
                 evaluationEnabled: config.evaluation,
                 runBudget: env.runBudget,
-                appeals:
-                  runBudgetEndpoint && session
-                    ? { endpoint: runBudgetEndpoint, generation: session.generation }
-                    : undefined,
               },
               async () => fn(context),
             );

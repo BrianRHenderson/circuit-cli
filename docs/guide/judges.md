@@ -236,13 +236,13 @@ A judge keeps the `budgetAware` setting of the evaluator it wraps.
 
 ## Appeals
 
-A judge can name an appeals judge, a second model that re-checks inconclusive verdicts, and any share of passes and fails you choose. Its verdict is final. See [Appeals](/guide/appeals).
+A judge can name an appeals judge, a second model that decides the cases the first one finds inconclusive. Its verdict is final. See [Appeals](/guide/appeals).
 
 ```ts
 defineJudge({
   name: 'support',
   evaluator: firstJudge,
-  appeal: { judge: strongerJudge, sample: { inconclusive: 1, pass: 0.05 } },
+  appeal: strongerJudge,
 });
 ```
 

@@ -69,7 +69,6 @@ test.judge(judge, options?)
 | `cases` | `judges/<name>/cases.jsonl` | Another case file |
 | `repeats` | `1` | Times each case is judged, to catch verdicts that change between runs |
 | `minAgreement` | `1` | Share of repeats that must give `expected`, from `0` to `1` |
-| `appeal` | `'pipeline'` | Which judge to test. See [Testing with appeals](#testing-with-appeals). |
 
 Each case runs once, whatever `trials` and `minPassRate` are set to in the config, the suite or on the command line. `repeats` is how you judge a case more than once, and `minAgreement` decides it.
 
@@ -81,25 +80,18 @@ A missing or empty case file is an error when the test file loads, so a typo in 
 
 ### Testing with appeals
 
-For a judge with an [appeals judge](/guide/appeals), `appeal` chooses what a judge test checks:
-
-| Mode | Tests |
-| --- | --- |
-| `'pipeline'` | The judge as tests run it: the first judge, then appeals at its sample rates. The default. |
-| `'off'` | The first judge alone. Nothing is appealed. |
-| `'only'` | The appeals judge alone, with the first judge's instructions, as it would see an appealed case |
+`test.judge` runs a judge as your tests do, so an inconclusive verdict goes to its [appeals judge](/guide/appeals). To check each model alone, define a judge without `appeal` for each one and run both over the same cases:
 
 ```ts
-test.judge(refundTone, { repeats: 3 });
-test.judge(refundTone, { appeal: 'off' });
-test.judge(refundTone, { appeal: 'only' });
+const cases = 'judges/refund-tone/cases.jsonl';
+const shared = { instructions, rubric };
+const first = defineJudge({ ...shared, name: 'refund-tone-first', evaluator: smallModel });
+const appeals = defineJudge({ ...shared, name: 'refund-tone-appeals', evaluator: strongModel });
+
+test.judge(refundTone, { cases }); // smallModel, with strongModel as its appeals judge
+test.judge(first, { cases });
+test.judge(appeals, { cases });
 ```
-
-Each mode gets its own group, such as `judge refund-tone (appeal: only)`, and its own case IDs, so one file can run all three.
-
-`'only'` on a judge without an appeals judge is an error. In `'off'` and `'only'`, criteria's `appealSample` rates are ignored, since nothing is appealed.
-
-In `'pipeline'`, appealed verdicts show in the report's appeal counts and overturn rates per judge and per verdict kind, like any other appeal. When a case fails, its message also says how many of its verdicts an appeal fixed (the first verdict was wrong and the appeal got it right) or broke (the first verdict was right and the appeal changed it). `appealEffects(findings, expected)` gives the same counts.
 
 ### Comparing judge versions
 

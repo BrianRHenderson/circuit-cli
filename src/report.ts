@@ -253,7 +253,7 @@ function evaluatorFingerprints(attempts: Attempt[]) {
     for (const finding of attempt.findings) {
       const evaluation = finding.evaluation;
       if (!evaluation) continue;
-      // Appeals are sampled, so keep the first evaluator's identity. The judge hash
+      // Only some trials are appealed, so keep the first evaluator's identity. The judge hash
       // already covers both its instructions and the appeals judge.
       const { appeal, judge } = evaluation;
       const evaluator = appeal && 'original' in appeal ? appeal.original.evaluator : evaluation.evaluator;

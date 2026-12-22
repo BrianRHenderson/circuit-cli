@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Appeals run on inconclusive verdicts only (0.29.0)
+
+- **An appeal answers one question: what if the first judge can't decide?** `appeal: judge` is the whole setting. Sample rates had three levels (criterion, judge, default), and random picks made two runs of the same suite differ. **Rejected:** keeping `sample` with a fixed rate of 0 or 1, because appealing every pass and fail is the same as using the stronger judge first.
+- **No cap on appeals.** `maxAppeals` needed its own counter, with slots to give back when a call never started. The evaluator limits already cover the calls.
+- **A judge test runs the judge as tests do.** To check one model alone, define a judge with only that model. **Rejected:** keeping the `off` and `only` modes, which gave a second way to name the same judges.
+- **An unused `appealSample` is refused, not ignored.** Someone who set it on a critical criterion expects a second opinion on each pass, and should know that it's gone.
+
 ## 2026-12-22: One name for each limit (0.28.0)
 
 - **`modelCalls` is the count of model requests.** `steps` was computed from the same events and was never different. **Rejected:** keeping `steps` for agent loops that take several turns, because Circuit sees requests, not turns.

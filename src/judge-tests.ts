@@ -6,7 +6,6 @@ import { resolve } from 'node:path';
 import type { EvaluationFinding } from './evaluation.js';
 import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
-import { evaluatorForMode, modeLabel, requirementForMode, type AppealMode } from './judge-modes.js';
 import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 import { assertionScope, InconclusiveError, type Finding } from './matchers.js';
 import { redactRecord, type Redaction } from './redaction.js';
@@ -26,11 +25,6 @@ export interface JudgeTestOptions {
    * fails on any false pass whatever this is.
    */
   minAgreement?: number;
-  /**
-   * Which judge to test. `pipeline` (the default) runs the judge with appeals at its sample rates,
-   * as tests run it. `off` tests the first judge alone. `only` tests the appeals judge alone.
-   */
-  appeal?: AppealMode;
 }
 
 /** The parts of a Circuit test that judge tests need. index.ts supplies them. */
@@ -58,21 +52,19 @@ function checkOptions(options: JudgeTestOptions) {
   const minAgreement = options.minAgreement ?? 1;
   if (!Number.isSafeInteger(repeats) || repeats < 1) throw Error('repeats must be a positive whole number.');
   if (!(minAgreement >= 0 && minAgreement <= 1)) throw Error('minAgreement must be from 0 to 1.');
-  return { repeats, minAgreement, mode: options.appeal ?? 'pipeline' };
+  return { repeats, minAgreement };
 }
 
 export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options: JudgeTestOptions = {}) {
   if (!looksLikeJudge(judge)) throw Error('test.judge needs a judge from defineJudge.');
-  const { repeats, minAgreement, mode } = checkOptions(options);
-  const evaluator = evaluatorForMode(judge, mode);
+  const { repeats, minAgreement } = checkOptions(options);
   const caseFile = resolve(options.cases ?? defaultCaseFile(judge.name));
   const cases = readJudgeCases(caseFile);
   if (!cases.length)
     throw Error(
       `Judge ${judge.name} has no cases in ${caseFile}. Add one JSON object per line: https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#case-files`,
     );
-  const label = modeLabel(judge.name, mode),
-    group = `judge ${label}`;
+  const group = `judge ${judge.name}`;
   host.group(group, () => {
     for (const item of cases) {
       if (!item.reviewed || !host.evaluationEnabled) {
@@ -80,13 +72,12 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         continue;
       }
       host.test(item.id, { caseId: `${group} ${item.id}`, fixture: item }, async (env) => {
-        const requirement = requirementForMode(caseRequirement(judge, item), mode);
+        const requirement = caseRequirement(judge, item);
         const record = await caseRecord(item, caseFile);
         const scope = assertionScope.getStore();
-        const run = await judgeCase(record, requirement, evaluator, repeats, {
+        const run = await judgeCase(record, requirement, judge, repeats, {
           task: item.task,
           budget: scope?.runBudget,
-          appeals: scope?.appeals,
           signal: scope?.signal,
           redaction: scope?.redaction,
         });
@@ -98,7 +89,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
         if (result.pass) return;
         throw new JudgeDisagreement(
-          disagreementMessage({ label, caseId: item.id, expected: item.expected, findings: run.findings, minAgreement, result }),
+          disagreementMessage({ judge: judge.name, caseId: item.id, expected: item.expected, findings: run.findings, minAgreement, result }),
         );
       });
     }

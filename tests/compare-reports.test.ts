@@ -191,23 +191,23 @@ describe('comparable-case agent pass rates', () => {
   });
 });
 
-describe('judge identity with sampled appeals', () => {
+describe('judge identity with appeals', () => {
   const evaluator = (model: string) => ({ provider: 'openai', model });
   const finding = (first: string, appealedBy?: string, verdict = 'pass') => ({
     expected: 'rubric',
     evaluation: appealedBy
-      ? { verdict, evaluator: evaluator(appealedBy), judge: { hash: 'j' }, appeal: { status: 'upheld', rate: 0.1, original: { verdict, explanation: 'x', evidence: [], evaluator: evaluator(first) } } }
+      ? { verdict, evaluator: evaluator(appealedBy), judge: { hash: 'j' }, appeal: { status: 'upheld', original: { verdict, explanation: 'x', evidence: [], evaluator: evaluator(first) } } }
       : { verdict, evaluator: evaluator(first), judge: { hash: 'j' } },
   });
   const report = (...findings: ReturnType<typeof finding>[]) => run([{ ...row('x', 1, null), report: { ...row('x', 1, null).report, planned: 1, trials: [{ trial: 1, verdict: 'pass', attempts: [{
     artifacts: [], findings, records: [{ input: 'i', metrics: { durationMs: 1 }, provenance: { adapter: 'agent', agentHash: null, requestedModel: null, modelVersion: null, redacted: false } }] }] }] } }]);
   const judges = (l: ComparisonReport, r: ComparisonReport) => compareReports(l, r).cases[0]?.changes?.judges;
 
-  it('ignores an appeal sampled in only one report', () => {
+  it('ignores an appeal made in only one report', () => {
     expect(judges(report(finding('first', 'appeals')), report(finding('first')))).toBe('match');
     expect(judges(report(finding('first')), report(finding('first', 'appeals')))).toBe('match');
   });
-  it('ignores different sampled appeal outcomes with the same original evaluator', () => {
+  it('ignores different appeal outcomes with the same original evaluator', () => {
     const overturned = finding('first', 'appeals', 'fail');
     (overturned.evaluation as { appeal: { status: string } }).appeal.status = 'overturned';
     expect(judges(report(finding('first', 'appeals')), report(overturned))).toBe('match');

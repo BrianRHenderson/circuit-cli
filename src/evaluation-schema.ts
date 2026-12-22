@@ -6,14 +6,6 @@ export const text = z.string().trim().min(1);
 
 export const verdictSchema = z.enum(['pass', 'fail', 'inconclusive']);
 
-const rate = z.number().min(0).max(1);
-/** The share of each verdict kind that goes to the appeals judge, from 0 to 1. */
-export const sampleRatesSchema = z.strictObject({
-  pass: rate.optional(),
-  fail: rate.optional(),
-  inconclusive: rate.optional(),
-});
-
 export const criterionSchema = z.strictObject({
   criterion: text,
   reference: text.optional(),
@@ -25,8 +17,6 @@ export const criterionSchema = z.strictObject({
   passWhen: text.optional(),
   /** What a failing answer looks like. */
   failWhen: text.optional(),
-  /** Appeal rates for this criterion only. Removed before the criterion reaches a judge. */
-  appealSample: sampleRatesSchema.optional(),
 });
 
 const evaluatorSchema = z.strictObject({
@@ -59,15 +49,12 @@ export const evaluatorFindingSchema = z.strictObject({
 export const appealSchema = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.enum(['upheld', 'overturned']),
-    /** The sample rate this verdict was picked at. */
-    rate,
     /** The first judge's verdict, which the appeal replaced. */
     original: z.strictObject(verdictFields),
   }),
   z.strictObject({
     status: z.literal('skipped'),
-    reason: z.enum(['max-appeals', 'budget']),
-    rate,
+    reason: z.literal('budget'),
   }),
 ]);
 
