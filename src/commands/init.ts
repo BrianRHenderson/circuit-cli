@@ -19,8 +19,8 @@ export const starterConfig =
   '  // fileConcurrency: 1, // one local model: run test files one at a time\n' +
   '});\n';
 
-/** Double quotes, so the flag also works in a package.json script on Windows. */
-export const excludeFlag = `--exclude "${circuitExclude}"`;
+/** Escaped double quotes: the line goes into a JSON string in package.json, and Windows needs double quotes. */
+const excludeFlag = `--exclude \\"${circuitExclude}\\"`;
 
 const evidenceFolder = () => resolveConfig().directory.replace(/^\.\//, '').replace(/\/$/, '');
 
@@ -52,6 +52,6 @@ export async function init(cwd = process.cwd(), log: (line: string) => void = (l
   const ignored = await ignoreEvidence(cwd);
   if (ignored === 'added') log('Added ' + evidenceFolder() + '/ to .gitignore');
   if (ignored === 'missing') log('Tip: add ' + evidenceFolder() + '/ to .gitignore. Circuit saves evidence there.');
-  log("If a script here runs plain vitest, add this to its command, so it doesn't load Circuit's test files:");
+  log("If a script in package.json runs plain vitest, add this to its command, so it doesn't load Circuit's test files:");
   log('  ' + excludeFlag);
 }

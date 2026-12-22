@@ -29,8 +29,8 @@ async function initLines(dir: string) {
   return lines;
 }
 const advice = [
-  "If a script here runs plain vitest, add this to its command, so it doesn't load Circuit's test files:",
-  '  --exclude "**/*.circuit.test.*"',
+  "If a script in package.json runs plain vitest, add this to its command, so it doesn't load Circuit's test files:",
+  '  --exclude \\"**/*.circuit.test.*\\"',
 ];
 
 describe('circuit init', () => {

@@ -277,7 +277,7 @@ describe('CLI', { timeout: 30000 }, () => {
       expect(refused.stderr).toContain('Unknown option --yes. Run circuit help init.');
       const result = cli(dir, 'init');
       expect(result.stdout).toContain('Created circuit.config.ts');
-      expect(result.stdout).toContain('--exclude "**/*.circuit.test.*"');
+      expect(result.stdout).toContain('--exclude \\"**/*.circuit.test.*\\"');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

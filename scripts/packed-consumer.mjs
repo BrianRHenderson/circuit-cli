@@ -249,11 +249,10 @@ test('trial override', async ({run}) => {
   const vitest = join(dir, 'node_modules', 'vitest', 'vitest.mjs');
   const discovered = run(vitest, ['list', '--filesOnly'], suiteDir);
   for (const file of [ordinary, ...agents]) assert.ok(discovered.includes(file), discovered);
-  // Paste the flag that init prints, as a user would.
-  const flag = run(cli, ['init'], suiteDir).match(/--exclude ".*"/)[0];
-  const consumer = JSON.parse(await readFile(manifest, 'utf8'));
-  consumer.scripts.test += ' ' + flag;
-  await writeFile(manifest, JSON.stringify(consumer));
+  // Paste the flag that init prints into the raw file, as a user would.
+  const flag = run(cli, ['init'], suiteDir).match(/--exclude .*/)[0];
+  const consumer = await readFile(manifest, 'utf8');
+  await writeFile(manifest, consumer.replace('"vitest run"', () => '"vitest run ' + flag + '"'));
   run(npm, ['test', '--', '--reporter=json', '--outputFile=unit.json'], suiteDir);
   const unit = JSON.parse(await readFile(join(suiteDir, 'unit.json'), 'utf8'));
   assert.deepEqual(unit.testResults.flatMap((r) => r.assertionResults.map((a) => a.title)), [ordinary]);
