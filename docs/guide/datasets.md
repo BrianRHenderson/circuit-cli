@@ -38,7 +38,7 @@ const fromLines = await loadDataset<Row>('cases.jsonl'); // one object per line
 const inline = dataset<Row>([{ id: 'a', input: 'hi' }]);
 ```
 
-Both accept an optional draft-07 JSON Schema as the second argument. Every row is validated, and errors name the row number and case ID.
+Both accept an optional draft-07 JSON Schema as the second argument, including formats such as `email`. Every row is validated, and errors name the row number and case ID.
 
 ```ts
 const cases = await loadDataset('cases.jsonl', {

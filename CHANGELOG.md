@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.13.1) - 2026-12-22
+
+### Fixed
+
+- `toHaveCalledToolWith`, `toHaveToolResult` and `toHaveState` accept Vitest's asymmetric matchers, such as `expect.any(String)`. They used to end in an evidence error.
+- JSON Schemas in `toMatchSchema`, `dataset` and `loadDataset` can use formats such as `email` and `date-time`. They used to stop with "unknown format". This adds the `ajv-formats` package.
+- Importing `circuit-cli` outside a test run no longer crashes, so scripts and tests can share a file that imports from it.
+- When live mode blocks a tool, the message names `tools.intercept` and says that `tools.mock` applies only in mock mode.
+
 ## [0.13.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.13.0) - 2026-12-22
 
 ### Breaking changes
