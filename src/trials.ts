@@ -103,8 +103,8 @@ export function classify(error: unknown): Verdict {
 type Appealed = { appealed: number; overturned: number; overturnRate: number | null };
 const tally = (): Appealed => ({ appealed: 0, overturned: 0, overturnRate: null });
 /**
- * Appeal outcomes, overall and per judge. A high overturn rate means the first
- * judge needs better instructions or a better model.
+ * Appeal outcomes, overall and per judge. The overturn rate is the share of appeals that the
+ * appeals judge could decide. Many appeals mean the first judge is often inconclusive.
  */
 export function summarizeAppeals(evaluations: EvaluationFinding[]) {
   const summary = { upheld: 0, overturned: 0, skipped: 0, overturnRate: null as number | null };
