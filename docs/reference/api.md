@@ -123,6 +123,7 @@ defineAdapter<I, O>(adapter: {
   capabilities: Capabilities;
   metadata?: Partial<Metadata>;
   maxModelCallCost?: number;
+  isInfrastructure?(error: unknown): boolean;
   execute(input: I, context: ExecutionContext): O | Promise<O>;
 }): Adapter<I, O>
 ```
