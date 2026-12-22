@@ -4,7 +4,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-22: Formatting and lint checks (0.39.3)
 
-- **oxlint for linting.** It is one package without plugins to keep in step, and it checks import order and import cycles, which the 0.9.0 review found by hand. **Rejected:** ESLint with typescript-eslint, which needs several packages for the same rules.
+- **oxlint for linting.** It is one package without plugins to keep in step, and it checks import order and import cycles, which the 0.9.0 review found by hand. Only cycles at run time are refused: a type-only import is gone after the build, so it can't cause a load-order bug. **Rejected:** ESLint with typescript-eslint, which needs several packages for the same rules.
 - **Prettier for code only, 120 columns.** A width of 100 rewraps three times as many lines, and 140 is hard to review side by side. The docs stay out, because Prettier would realign every table.
 - **CI tests Node 20.19.0.** `engines` allows it, so it has to be tested. Dropping it would be a breaking change. **Rejected:** Node 20 on Windows as well, because it would double the slowest job for little.
 
