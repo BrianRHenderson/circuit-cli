@@ -128,7 +128,7 @@ Writing cases by hand is slow. Any model can draft them. Give it a real output a
 {"id":"window-14-days","criterion":"policy","input":"Can I return these?","output":"Yes, within 14 days.","expected":"fail","origin":"generated","note":"Changed the window"}
 ```
 
-Ask for one clear fault in each bad version, such as a missing fact, a false claim or the wrong tone. Keep the input and tool calls of the original, and change only the output. In a script, [`appendJudgeCases`](/reference/api) checks each case and skips one whose content is already in the file.
+Ask for one clear fault in each bad version, such as a missing fact, a false claim or the wrong tone. Keep the task, input and tool calls of the original, and change only the output. In a script, [`appendJudgeCases`](/reference/api) checks each case and skips one whose content is already in the file.
 
 ## Reviewing cases
 
