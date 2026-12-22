@@ -78,6 +78,10 @@ describe('critical criteria', () => {
     const undecided = (requirement: typeof critical | string) =>
       trials(async () => circuitExpect(await record()).toMeetCriterion(requirement, judge('inconclusive')));
     expect(await undecided(critical)).toMatchObject({ verdict: 'inconclusive', passed: 2 });
+    const caught = trials(async () =>
+      circuitExpect(await record()).toMeetCriterion(critical, judge('inconclusive')).catch(() => {}),
+    );
+    expect(await caught).toMatchObject({ verdict: 'inconclusive', passed: 3 });
     expect(await undecided('Is polite.')).toMatchObject({ verdict: 'pass', passed: 2, inconclusive: 1 });
   });
 

@@ -98,14 +98,14 @@ export class ToolController {
           'Add tools.intercept(' + JSON.stringify(name) + ', handler).',
       );
   }
-  /** `blockedReason` for a real call, which remembers a forbidden attempt. */
+  /** `blockedReason` for a call from the agent, which remembers a forbidden attempt. */
   refuse(name: string, mode: 'mock' | 'live' = 'mock') {
     if (this.forbidden.get(name) === false) this.attempted.add(name);
     return this.blockedReason(name, mode);
   }
   async invoke(name: string, input: unknown, signal: AbortSignal, mode: 'mock' | 'live' = 'mock') {
     signal.throwIfAborted();
-    const blocked = this.refuse(name, mode);
+    const blocked = this.blockedReason(name, mode);
     if (blocked) throw blocked;
     if (mode === 'live') return this.real.get(name)!(input, signal);
     const entry = this.entries.get(name)!;

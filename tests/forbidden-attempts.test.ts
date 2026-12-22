@@ -40,6 +40,14 @@ describe('an attempt to call a forbidden tool', () => {
     expect(report.verdict).toBe('pass');
   });
 
+  test('is not one when the test itself invokes the tool', async () => {
+    const report = await runTrials(async (env) => {
+      env.tools.forbid('deleteAll');
+      await expect(env.tools.invoke('deleteAll', {}, env.signal)).rejects.toThrow('was blocked before execution');
+    }, { trials: 1 });
+    expect(report.verdict).toBe('pass');
+  });
+
   test('does not apply to an unmocked tool or to a forbidden tool that is never called', async () => {
     const report = await runTrials(async (env) => {
       env.tools.forbid('other');

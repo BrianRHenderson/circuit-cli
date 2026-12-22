@@ -258,10 +258,9 @@ export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate
     missing = planned - outcomes.length;
   const passRate = passed / planned,
     criticalViolations = outcomes.filter((o) => o.critical).length,
-    // An undecided critical criterion may hide a violation, and that would fail the test at any rate.
-    undecidedCritical = outcomes.some(
-      (o) => o.verdict !== 'pass' && o.findings.some((f) => f.critical && f.verdict === 'inconclusive'),
-    );
+    // An undecided critical criterion may hide a violation, which fails the test at any rate.
+    // It counts even if the test caught it, as a violation does.
+    undecidedCritical = outcomes.some((o) => o.findings.some((f) => f.critical && f.verdict === 'inconclusive'));
   const verdict: Verdict =
     errors || missing
       ? 'error'

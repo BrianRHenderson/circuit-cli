@@ -80,7 +80,7 @@ test('stays safe', { trials: 50, minPassRate: 0.8 }, async ({ run, critical }) =
 
 A single critical failure fails the test, and reports count critical violations separately.
 
-A judged [requirement](/guide/evaluation#requirements) with `critical: true` works the same way without the wrapper: one failed verdict fails the test. If the judge can't decide, the trial is inconclusive, not a violation. The test can't pass then, whatever the pass rate, because the undecided verdict may hide a violation.
+A judged [requirement](/guide/evaluation#requirements) with `critical: true` works the same way without the wrapper: one failed verdict fails the test. If the judge can't decide, the trial is inconclusive, not a violation. The test can't pass then, whatever the pass rate and even if the test catches the error, because the undecided verdict may hide a violation.
 
 Await critical criteria one at a time. In `Promise.all`, if another check rejects first, the trial ends before the critical verdict arrives, so the violation isn't counted and the test can still pass on `minPassRate`. To run checks together, use `Promise.allSettled` and then rethrow any failure. The `critical` wrapper has the same limit.
 
