@@ -18,12 +18,21 @@ async function git(cwd: string, ...args: string[]) {
   }
 }
 
+/** The path from `folder` to `path`, or undefined when `path` isn't below it. */
+function below(folder: string, path: string) {
+  const found = relative(folder, path);
+  return found === '' || found === '..' || found.startsWith('..' + sep) || isAbsolute(found) ? undefined : found;
+}
+
 /** Changed or new files anywhere in the repository. Circuit's own evidence folder doesn't count. */
 async function isDirty(cwd: string, evidence: string) {
-  const path = relative(cwd, evidence);
-  const inside = path !== '' && path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path);
-  // `:/` is the whole repository, also from a subfolder.
-  const changes = await git(cwd, 'status', '--porcelain', '--', ':/', ...(inside ? [`:(exclude,literal)${path.replaceAll('\\', '/')}`] : []));
+  const top = await git(cwd, 'rev-parse', '--show-toplevel');
+  if (!top) return undefined;
+  // A folder that holds the project itself can't be left out.
+  const own = evidence === cwd || below(evidence, cwd) ? undefined : below(top, evidence);
+  const exclude = own ? [`:(top,exclude,literal)${own.replaceAll('\\', '/')}`] : [];
+  // The option wins over the user's own status.showUntrackedFiles. `:/` is the whole repository.
+  const changes = await git(cwd, 'status', '--porcelain', '--untracked-files=normal', '--', ':/', ...exclude);
   return changes === null ? undefined : changes !== '';
 }
 

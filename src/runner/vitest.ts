@@ -102,8 +102,8 @@ function projectScope(settings: Pick<RunnerOptions, 'include' | 'exclude'>): Rep
 
 function reporterFor(listener: () => RunListener | undefined): Reporter {
   return {
-    onTestRunStart() {
-      listener()?.onRunStart?.();
+    async onTestRunStart() {
+      await listener()?.onRunStart?.();
     },
     async onTestRunEnd(modules, errors, reason) {
       await listener()?.onRunEnd(toResult(modules, errors), reason === 'interrupted');

@@ -194,12 +194,13 @@ async function main() {
   const runBudget =
     command === 'test' && hasRunBudgetLimits(config.runBudget) ? await serveRunBudget(config.runBudget) : undefined;
   // Test workers read their settings from here; rerun adds its selection before the run.
+  const readProvenance = () => projectProvenance(process.cwd(), resolve(config.directory));
   const settings: WorkerSettings = {
     runBudgetEndpoint: runBudget?.endpoint,
     project,
     cli,
     root: projectRoot(configPath),
-    metadata: await projectProvenance(process.cwd(), resolve(config.directory)),
+    metadata: await readProvenance(),
   };
   process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
   const runner = createVitestRunner({
@@ -236,8 +237,14 @@ async function main() {
     await writeFile(target, content);
   };
   let startedAt = performance.now();
+  let runs = 0;
   const listener: RunListener = {
-    onRunStart() {
+    async onRunStart() {
+      // With --watch, a rerun starts because files changed.
+      if (runs++) {
+        settings.metadata = await readProvenance();
+        process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
+      }
       startedAt = performance.now();
       runBudget?.reset();
     },

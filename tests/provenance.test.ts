@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { projectProvenance } from '../src/provenance.js';
+import { createCliSandbox } from './support/cli-sandbox.js';
 import { fingerprint, runAgent, validateExecution } from '../src/index.js';
 
 const dirs: string[] = [];
@@ -38,6 +39,8 @@ describe('projectProvenance', () => {
     writeFileSync(join(dir, 'prompt.txt'), 'two');
     expect(await read()).toMatchObject({ gitDirty: true });
     git('checkout', '-q', '.');
+    // The user's own Git settings don't hide a new file.
+    git('config', 'status.showUntrackedFiles', 'no');
     writeFileSync(join(app, 'new.txt'), '');
     expect(await read()).toMatchObject({ gitDirty: true });
   });
@@ -50,6 +53,14 @@ describe('projectProvenance', () => {
       expect(await projectProvenance(dir, join(dir, name))).toMatchObject({ gitDirty: false });
       rmSync(join(dir, name), { recursive: true });
     }
+    // Also next to the project's folder, but not when it holds the project.
+    writeFileSync(join(dir, 'other.json'), '{}');
+    expect(await projectProvenance(join(dir, 'app'), dir)).toMatchObject({ gitDirty: true });
+    rmSync(join(dir, 'other.json'));
+    mkdirSync(join(dir, 'ev'));
+    writeFileSync(join(dir, 'ev', 'run.json'), '{}');
+    expect(await projectProvenance(join(dir, 'app'), join(dir, 'ev'))).toMatchObject({ gitDirty: false });
+    rmSync(join(dir, 'ev'), { recursive: true });
     // An evidence folder outside the repository doesn't stop the check.
     expect(await projectProvenance(dir, folder())).toMatchObject({ gitDirty: false });
   });
@@ -67,3 +78,37 @@ test('a record keeps gitDirty, and is valid without it', async () => {
   const unknown = await runAgent(() => 'ok', { input: null });
   expect(validateExecution(unknown).provenance).not.toHaveProperty('gitDirty');
 });
+
+test('a watch rerun reads the state of the files again', async () => {
+  const sandbox = createCliSandbox('circuit-watch-');
+  const { dir, cli } = sandbox;
+  const report = join(dir, 'reports', 'run.json');
+  const source = "import { test } from './dist/index.js'; test('watched', async ({ run }) => { await run(() => 'ok', { input: null }); });\n";
+  writeFileSync(join(dir, 'watched.test.js'), source);
+  writeFileSync(join(dir, '.gitignore'), 'node_modules\ndist\nreports\n');
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: dir });
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-qm', 'first');
+  const child = spawn(process.execPath, [cli, 'test', 'watched.test.js', '--watch', '--reporter', 'json', '--outputFile', report], { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'] });
+  const exited = new Promise((done) => child.once('exit', done));
+  const dirty = () => {
+    if (!existsSync(report)) return undefined;
+    try {
+      return JSON.parse(readFileSync(report, 'utf8')).cases[0].report.trials[0].attempts[0].records[0].provenance.gitDirty;
+    } catch {
+      return undefined; // Read while the CLI was writing it.
+    }
+  };
+  try {
+    await vi.waitFor(() => expect(dirty()).toBe(false), { timeout: 20000, interval: 100 });
+    writeFileSync(join(dir, 'watched.test.js'), source + '// edited\n');
+    await vi.waitFor(() => expect(dirty()).toBe(true), { timeout: 20000, interval: 100 });
+  } finally {
+    child.stdin.write('q\n');
+    setTimeout(() => child.kill(), 5000).unref();
+    await exited;
+    sandbox.remove();
+  }
+}, 60000);
