@@ -86,7 +86,8 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Baseline … not found (…).` | `--compare` names a baseline that isn't in the [baseline folder](/guide/ci#where-to-keep-baselines) | Save it first, restore it in CI, or fix the name |
 | `Baseline … already exists (…).` | `--save-baseline` with a name that's taken | Add `--update-baseline` to replace it, or use another name |
 | `Baseline … can't be used (…): …` | The file isn't valid JSON, was edited by hand, or comes from a newer Circuit | Save a new baseline, or upgrade Circuit |
-| `Baseline not saved: …` | The run exited `2`, or the file couldn't be written | Fix the cause it names and run again. The reports are already written |
+| `Baseline not saved: …` | The run exited `2`, two cases share an ID, or the file couldn't be written. With `--watch`, only the first run can be saved | Fix the cause it names and run again. For duplicate IDs, supply distinct `caseId` values. With `--watch`, restart the command. The reports are already written |
+| `Baseline comparison failed: …` | The run couldn't be compared with the `--compare` baseline, for example because two cases share an ID | Fix the cause it names. For duplicate IDs, supply distinct `caseId` values |
 | `--update-baseline requires --save-baseline.` | `--update-baseline` alone | Add `--save-baseline <name>` |
 | `--update-baseline cannot be used with --rerun, which runs only the selected cases.` | Both flags together | Update the baseline from a full run |
 | `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
