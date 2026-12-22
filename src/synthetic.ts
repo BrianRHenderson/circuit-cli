@@ -1,6 +1,6 @@
 // Builds a minimal execution record from a short input, output and tool calls, so a judge can
 // grade an output that was never recorded. The record is deterministic: the same content and ID
-// always give the same record, so calibration reports can compare runs by recording hash.
+// always give the same record, so a case is judged on the same evidence in every run.
 import { usageCoverage } from './internal.js';
 import {
   metrics,

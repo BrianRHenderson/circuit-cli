@@ -1,10 +1,9 @@
 // test.judge: checks a judge against saved outputs whose correct verdict a person confirmed.
 // Each reviewed case becomes a Circuit test, so judge tests share retries, budgets, redaction and
 // reports with every other test. Unreviewed cases show as skipped. The rules for one case live in
-// judge-case-run.ts and the calibration report in judge-calibration.ts; this module registers.
+// judge-case-run.ts; this module registers.
 import { resolve } from 'node:path';
 import type { EvaluationFinding } from './evaluation.js';
-import { CalibrationCollector } from './judge-calibration.js';
 import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
 import { evaluatorForMode, modeLabel, requirementForMode, type AppealMode } from './judge-modes.js';
@@ -27,15 +26,11 @@ export interface JudgeTestOptions {
    * fails on any false pass whatever this is.
    */
   minAgreement?: number;
-  /** Write a calibration report here after the cases run, for `compareCalibrationReports`. */
-  calibrationReport?: string;
   /**
    * Which judge to test. `pipeline` (the default) runs the judge with appeals at its sample rates,
    * as tests run it. `off` tests the first judge alone. `only` tests the appeals judge alone.
    */
   appeal?: AppealMode;
-  /** Names the judge version in the calibration report. Default: the judge's name and a hash of its prompt and models. */
-  evaluatorVersion?: string;
 }
 
 /** The parts of a Circuit test that judge tests need. index.ts supplies them. */
@@ -50,8 +45,6 @@ export interface JudgeTestHost {
   skip(name: string): void;
   /** Groups the tests that `define` registers under one name. */
   group(name: string, define: () => void): void;
-  /** Runs once after the group's tests. */
-  afterAll(callback: () => Promise<void> | void): void;
   /** False when the run or suite sets `evaluation: false`; then every case is skipped. */
   evaluationEnabled: boolean;
 }
@@ -78,9 +71,6 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
     throw Error(
       `Judge ${judge.name} has no cases in ${caseFile}. Add one JSON object per line: https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#case-files`,
     );
-  const calibration = options.calibrationReport
-    ? new CalibrationCollector(judge, mode, options.calibrationReport, options.evaluatorVersion)
-    : undefined;
   const label = modeLabel(judge.name, mode),
     group = `judge ${label}`;
   host.group(group, () => {
@@ -100,7 +90,6 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
           signal: scope?.signal,
           redaction: scope?.redaction,
         });
-        calibration?.add(item, requirement, record, run, scope?.redaction);
         for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
         for (const finding of run.blocked) publish(env, scope?.redaction, item, finding, 'inconclusive');
         if (run.errors.length) throw run.errors[0];
@@ -113,7 +102,6 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         );
       });
     }
-    if (calibration) host.afterAll(() => calibration.write(cases));
   });
 }
 

@@ -103,7 +103,7 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 | Frozen execution records, artifacts and redaction | [Execution records](https://brianrhenderson.github.io/circuit-cli/guide/execution-records), [Redaction](https://brianrhenderson.github.io/circuit-cli/guide/redaction) |
 | Offline replay checks and trace diffs | [Replay](https://brianrhenderson.github.io/circuit-cli/guide/replay) |
 | Baselines, regression checks and reruns in CI | [CI and baselines](https://brianrhenderson.github.io/circuit-cli/guide/ci) |
-| Model-graded evaluation with a Claude, OpenAI, Ollama or other OpenAI-compatible judge, and calibration | [Model-graded evaluation](https://brianrhenderson.github.io/circuit-cli/guide/evaluation) |
+| Model-graded evaluation with a Claude, OpenAI, Ollama or other OpenAI-compatible judge | [Model-graded evaluation](https://brianrhenderson.github.io/circuit-cli/guide/evaluation) |
 | Reusable AI judges with instructions, rubrics, the test's task and appeals to a stronger judge | [AI judges](https://brianrhenderson.github.io/circuit-cli/guide/judges) |
 | Judge tests over reviewed cases | [Judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests) |
 | Live mode, single model calls, the Vercel AI SDK adapter and adapter conformance checks | [Live mode](https://brianrhenderson.github.io/circuit-cli/guide/live-mode), [Vercel AI SDK](https://brianrhenderson.github.io/circuit-cli/guide/ai-sdk), [Adapter conformance](https://brianrhenderson.github.io/circuit-cli/guide/adapter-conformance) |

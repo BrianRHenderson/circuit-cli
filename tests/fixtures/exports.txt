@@ -11,14 +11,10 @@ circuit-cli
   anthropicEvaluator
   appealEffects
   appendJudgeCases
-  calibrate
-  calibrationReportFromRows
   capabilitySchema
   citedIn
-  compareCalibrationReports
   controlled
   controlledTools
-  createCalibrationReport
   createEnvironment
   createEvaluator
   createStructuredModel
@@ -50,7 +46,6 @@ circuit-cli
   normalizeProvider
   ollamaEvaluator
   openAIEvaluator
-  parseCalibrationReport
   parseJudgeCase
   parseJudgeCases
   processAgent
@@ -66,7 +61,6 @@ circuit-cli
   safeEvidence
   saveExecution
   selectDataset
-  serializeCalibrationReport
   stateEntrySchema
   storeExecution
   suiteTest
@@ -85,9 +79,6 @@ circuit-cli
   type BaselineChecks
   type Budget
   type BudgetLabel
-  type CalibrationCase
-  type CalibrationReport
-  type CalibrationResultRow
   type Capabilities
   type ChatOptions
   type CircuitConfig
@@ -262,10 +253,6 @@ circuit-cli/config
 circuit-cli/evidence
   AppealError
   anthropicEvaluator
-  calibrate
-  calibrationReportFromRows
-  compareCalibrationReports
-  createCalibrationReport
   createEvaluator
   createStructuredModel
   defineJudge
@@ -277,23 +264,18 @@ circuit-cli/evidence
   normalizeProvider
   ollamaEvaluator
   openAIEvaluator
-  parseCalibrationReport
   providerNames
   redact
   replay
   replayExecution
   safeEvidence
   saveExecution
-  serializeCalibrationReport
   storeExecution
   syntheticRecord
   type AnthropicEvaluatorOptions
   type Appeal
   type AppealOptions
   type AppealingJudge
-  type CalibrationCase
-  type CalibrationReport
-  type CalibrationResultRow
   type CreateEvaluatorOptions
   type Criterion
   type EvaluationContext

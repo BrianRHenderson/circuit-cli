@@ -13,8 +13,6 @@ export interface JudgeCaseRun {
   blocked: EvaluationFinding[];
   /** Repeats that threw, such as a provider outage. */
   errors: unknown[];
-  /** Each repeat's outcome in order: the judge's verdict, or `error` for a blocked or failed repeat. */
-  results: (Verdict | 'error')[];
 }
 
 /** Judges one case `repeats` times at once. Never throws for a single repeat; see `errors`. */
@@ -34,18 +32,11 @@ export async function judgeCase(
       ),
     ),
   );
-  const run: JudgeCaseRun = { findings: [], blocked: [], errors: [], results: [] };
+  const run: JudgeCaseRun = { findings: [], blocked: [], errors: [] };
   for (const outcome of outcomes) {
-    if ('error' in outcome) {
-      run.errors.push(outcome.error);
-      run.results.push('error');
-    } else if (isBudgetBlockedFinding(outcome.finding)) {
-      run.blocked.push(outcome.finding);
-      run.results.push('error');
-    } else {
-      run.findings.push(outcome.finding);
-      run.results.push(outcome.finding.verdict);
-    }
+    if ('error' in outcome) run.errors.push(outcome.error);
+    else if (isBudgetBlockedFinding(outcome.finding)) run.blocked.push(outcome.finding);
+    else run.findings.push(outcome.finding);
   }
   return run;
 }
@@ -103,5 +94,6 @@ export function disagreementMessage(details: {
 
 /** Why a case is inconclusive when the run budget kept the judge from being called. */
 export function blockedMessage(judge: string, caseId: string, run: JudgeCaseRun) {
-  return `Judge ${judge} wasn't called for ${run.blocked.length} of ${run.results.length} repeats of case ${caseId}: ${run.blocked[0]!.explanation}`;
+  const repeats = run.findings.length + run.blocked.length + run.errors.length;
+  return `Judge ${judge} wasn't called for ${run.blocked.length} of ${repeats} repeats of case ${caseId}: ${run.blocked[0]!.explanation}`;
 }
