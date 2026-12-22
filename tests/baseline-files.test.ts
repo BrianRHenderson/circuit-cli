@@ -1,10 +1,18 @@
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadBaseline, openBaselines, saveBaseline } from '../src/baseline-files.js';
 import { baselineData, type CaseReport, type RunReport } from '../src/report.js';
+
+// Passes every call through, so a test can make one of them fail.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, link: vi.fn(actual.link), open: vi.fn(actual.open), writeFile: vi.fn(actual.writeFile) };
+});
+const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+const fsError = (code: string) => Object.assign(Error(code + ': simulated'), { code });
 
 let dir: string;
 beforeEach(async () => {
@@ -39,6 +47,37 @@ test('update also saves a baseline that does not exist yet', async () => {
   const baselines = await openBaselines({ directory: dir, save: 'new', update: true });
   expect((await baselines.write(baselines.prepare(runOf(testCase('a')), false)!)).failed).toBe(false);
   expect((await loadBaseline(dir, 'new')).cases).toHaveLength(1);
+});
+
+test('a create that fails partway leaves nothing behind', async () => {
+  vi.mocked(writeFile).mockImplementationOnce(async (path) => {
+    await actualFs.writeFile(path as string, '{');
+    throw fsError('ENOSPC');
+  });
+  const data = baselineData(runOf(testCase('a')));
+  await expect(saveBaseline(dir, 'main', data)).rejects.toThrow('ENOSPC');
+  expect(await readdir(join(dir, 'baselines'))).toEqual([]);
+});
+
+test('saves without hard links, and still refuses a taken name', async () => {
+  const data = baselineData(runOf(testCase('a')));
+  vi.mocked(link).mockRejectedValueOnce(fsError('EPERM'));
+  await saveBaseline(dir, 'main', data);
+  vi.mocked(link).mockRejectedValueOnce(fsError('ENOTSUP'));
+  await expect(saveBaseline(dir, 'main', data)).rejects.toThrow('Baseline main already exists');
+  expect((await loadBaseline(dir, 'main')).cases).toHaveLength(1);
+  expect(await readdir(join(dir, 'baselines'))).toEqual(['main.json']);
+});
+
+test('a failed write without hard links removes the file it created', async () => {
+  vi.mocked(link).mockRejectedValueOnce(fsError('ENOSYS'));
+  vi.mocked(open).mockImplementationOnce(async (path, flags) => {
+    const handle = await actualFs.open(path, flags);
+    handle.writeFile = () => Promise.reject(fsError('ENOSPC'));
+    return handle;
+  });
+  await expect(saveBaseline(dir, 'main', baselineData(runOf(testCase('a'))))).rejects.toThrow('ENOSPC');
+  expect(await readdir(join(dir, 'baselines'))).toEqual([]);
 });
 
 test('a failed update leaves the old baseline whole', async () => {

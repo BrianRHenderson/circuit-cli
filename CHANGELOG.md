@@ -10,6 +10,7 @@
 ### Fixed
 
 - `--compare` and `--save-baseline` check their names before any test runs. A missing, unreadable or already taken baseline used to crash the run after every test had finished, so a paid live run could be lost.
+- A new baseline appears under its name only once it's written in full, so a full disk no longer leaves a truncated file that blocks the name.
 - Reports are written before the baseline is saved, so a baseline that can't be written no longer costs you the report. A comparison that fails, for example on duplicate case IDs, is now an error in the report instead of a crash.
 - `--save-baseline` with `--watch` no longer crashes when tests rerun. Only the first run can be saved, so if it errors or can't be written, restart the command to try again.
 

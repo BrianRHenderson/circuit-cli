@@ -1,6 +1,7 @@
 // Baselines on disk, and what one `circuit test` command does with them.
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { BaselineChecks } from './config.js';
@@ -32,6 +33,47 @@ export function checkBaselineTarget(directory: string, name: string, update = fa
   if (!update && existsSync(path)) throw alreadyExists(name, path);
 }
 
+// What `link` fails with where hard links aren't supported. Windows reports EISDIR on FAT and exFAT.
+const NO_HARD_LINKS = ['EPERM', 'ENOTSUP', 'ENOSYS', 'EOPNOTSUPP', 'EISDIR'];
+const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? '';
+
+/** Writes `content` beside `path`, lets `publish` move it into place, and leaves no temporary file. */
+async function writeThroughTemporary(path: string, content: string, publish: (temporary: string) => Promise<void>) {
+  // Never reused: after a crash an old temporary file can be a hard link to a published baseline.
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, content);
+    await publish(temporary);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {});
+  }
+}
+
+/** Creates `path` with `content`, and removes it again if the write fails. Fails if it exists. */
+async function writeExclusive(path: string, content: string) {
+  const file = await open(path, 'wx');
+  try {
+    try {
+      await file.writeFile(content);
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    await rm(path, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+/** Gives the temporary file the name `path`. Unlike a rename, a hard link never replaces a file. */
+async function publishNew(temporary: string, path: string, content: string) {
+  try {
+    await link(temporary, path);
+  } catch (error) {
+    if (!NO_HARD_LINKS.includes(errorCode(error))) throw error;
+    await writeExclusive(path, content);
+  }
+}
+
 /** Saves a baseline and returns its path. An existing one is replaced only with `update`. */
 export async function saveBaseline(
   directory: string,
@@ -42,22 +84,13 @@ export async function saveBaseline(
   const path = baselinePath(directory, name);
   const content = JSON.stringify(data, null, 2);
   await mkdir(join(directory, 'baselines'), { recursive: true });
-  if (!update) {
-    try {
-      await writeFile(path, content, { flag: 'wx' });
-    } catch (error) {
-      throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? alreadyExists(name, path) : error;
-    }
-    return path;
-  }
-  // Written beside the old file and renamed over it, so a failed write leaves the old one whole.
-  const temporary = `${path}.${process.pid}.tmp`;
+  const publish = update
+    ? (temporary: string) => renameOver(temporary, path)
+    : (temporary: string) => publishNew(temporary, path, content);
   try {
-    await writeFile(temporary, content);
-    await renameOver(temporary, path);
+    await writeThroughTemporary(path, content, publish);
   } catch (error) {
-    await rm(temporary, { force: true }).catch(() => {});
-    throw error;
+    throw !update && errorCode(error) === 'EEXIST' ? alreadyExists(name, path) : error;
   }
   return path;
 }

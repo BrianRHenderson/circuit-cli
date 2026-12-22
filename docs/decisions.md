@@ -7,6 +7,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **Check first, save last.** `openBaselines` checks both names and loads the comparison baseline before any test runs. Reports go out before the baseline file is written. **Rejected:** checking only in the run's end handler, which can't give back a finished live run.
 - **Replacing a baseline needs `--update-baseline`.** **Rejected:** replacing by default, since a mistyped name would silently destroy a reference; and a prompt, which CI can't answer.
 - **A baseline that can't be written exits 2, but the report keeps the tests' own exit code.** The report is already out by then, and it describes the tests, not the disk. **Rejected:** writing the baseline first, which is what lost reports before.
+- **A baseline appears under its name only once it's complete.** New and replaced baselines are both written to a temporary file first. **Rejected:** writing straight to the final path, since a full disk leaves a truncated file that can't be compared with and blocks its name.
 - **In watch mode, only the first run can be saved.** A rerun reports only the files that ran again, so if the first run errors or can't be written, nothing is saved until the command is restarted. Reruns keep comparing with the baseline loaded at launch. **Rejected:** saving the first run that succeeds, or saving again on each rerun, since either could store a partial baseline.
 
 ## 2026-12-22: Mock mode blocks unrouted SDK calls (0.10.0)
