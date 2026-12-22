@@ -90,7 +90,7 @@ Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. 
 
 ### `circuit help`
 
-Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test` or `compare`, lists that command's options.
+Prints a usage summary. `circuit help <command>`, or `--help` after `init` or `test`, lists that command's options.
 
 ## Options
 
@@ -145,7 +145,7 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 | --- | --- |
 | `0` | Everything passed |
 | `1` | An assertion failed, or the agent threw, timed out or exhausted its budget |
-| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection, or a failed `compare` |
+| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection |
 | `3` | At least one result was inconclusive |
 
 With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`. `circuit replay` and `circuit diff` use the same codes.
