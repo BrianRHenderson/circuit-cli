@@ -1,6 +1,6 @@
 // Finds and loads the project's Circuit config file.
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { loadConfigFromFile } from 'vite';
 import { defineConfig, type CircuitConfig } from './config.js';
 import { readableError } from './readable-error.js';
@@ -16,6 +16,12 @@ export const configFileNames = [
 /** The config file in `cwd`, or undefined when there is none. */
 export function findConfigFile(cwd = process.cwd()): string | undefined {
   return configFileNames.map((name) => resolve(cwd, name)).find((path) => existsSync(path));
+}
+
+/** The folder that test IDs are relative to: where the config file is, or `cwd` without one. */
+export function projectRoot(path?: string, cwd = process.cwd()) {
+  const file = path === undefined ? findConfigFile(cwd) : resolve(cwd, path);
+  return file ? realpathSync(dirname(file)) : cwd;
 }
 
 /**

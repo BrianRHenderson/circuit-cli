@@ -16,7 +16,10 @@ export interface CasePath {
   name: string;
 }
 
-/** A test ID that survives reordering and engine upgrades: a hash of where the test sits. */
-export function stableId({ project, file, suites, name }: CasePath, caseId?: string) {
-  return fingerprint([project, relative(process.cwd(), file).replaceAll('\\', '/'), ...suites, caseId ?? name]);
+/**
+ * A test ID that survives reordering and engine upgrades: a hash of where the test sits. `root` is
+ * the project's folder, so the ID doesn't depend on where the command runs.
+ */
+export function stableId({ project, file, suites, name }: CasePath, caseId?: string, root = process.cwd()) {
+  return fingerprint([project, relative(root, file).replaceAll('\\', '/'), ...suites, caseId ?? name]);
 }

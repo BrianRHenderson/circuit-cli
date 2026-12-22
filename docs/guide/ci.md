@@ -71,7 +71,7 @@ The JSON output lists the selected IDs and any warnings under `rerun`, and diagn
 
 ## Baselines
 
-A baseline is a saved summary of a run, keyed by stable case IDs.
+A baseline is a saved summary of a run, keyed by stable case IDs. An ID comes from the test's file, its `describe` blocks and its name or `caseId`. The file counts relative to the folder with your Circuit config, or to the working directory without one.
 
 ```sh
 npx circuit test --save-baseline main
@@ -100,7 +100,7 @@ A comparison reports, per case:
 - median and P95 latency
 - model calls and cost
 - critical violations
-- configuration and evaluator differences
+- configuration and evaluator differences. Only [settings that affect a measurement](/reference/config#settings-that-a-comparison-watches) count as configuration.
 
 The terminal prints what moved, and the JSON report has every value:
 

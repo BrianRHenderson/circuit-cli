@@ -5,6 +5,7 @@ import { describe, test as base, type TestContext } from 'vitest';
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { stableId } from './identity.js';
+import { configHash } from './config-hash.js';
 import { registrationMeta, taskPath } from './runner/vitest-task.js';
 import {
   BudgetLedger,
@@ -201,13 +202,12 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     pinned?: PinnedSettings,
   ) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
-    const { project, cli, metadata: projectMeta, runBudgetEndpoint } = settings();
+    const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = settings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     if (suite.state || local.state) throw Error('state must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
-    const { fileConcurrency: _scheduling, state: _comparison, ...hashedConfig } = config;
     const cliOverrides = collectCliOverrides(suite, local, cli, pinned);
     if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
       throw Error('runBudget needs the Circuit CLI. Run the tests with circuit test.');
@@ -222,7 +222,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         ["run's options", runBudget],
       ]);
     async function execute(ctx: TestContext, fn: Callback) {
-      const testId = stableId(taskPath(ctx.task), caseId),
+      const testId = stableId(taskPath(ctx.task), caseId, root),
         ledger = new BudgetLedger(config.testBudget, { name: 'testBudget', setIn: setIn('testBudget') });
       const selection = settings().selection;
       if (selection) {
@@ -344,12 +344,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         testId,
         ...(cliOverrides.length ? { cliOverrides } : {}),
         fixtureHash,
-        // fileConcurrency only schedules files and state.ignore only shapes comparisons, so neither
-        // changes what a test measures.
-        configHash: fingerprint({
-          ...hashedConfig,
-          redaction: { keys: config.redaction.keys ?? [] },
-        }),
+        configHash: configHash(config),
       };
       Object.assign(ctx.task.meta, {
         circuit: redactRecord(summary, config.redaction),

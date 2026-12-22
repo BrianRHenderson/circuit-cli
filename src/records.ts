@@ -182,6 +182,8 @@ export type Observation = Strip<AgentEvent>;
 export const metadataSchema = z.strictObject({
   application: nullable,
   gitCommit: nullable,
+  /** True when files differed from the commit. Absent when unknown, and in records from before 0.36.0. */
+  gitDirty: z.boolean().optional(),
   testHash: nullable,
   fixtureHash: nullable,
   lockHash: nullable,
@@ -214,7 +216,7 @@ const source = z.enum(['mock', 'live']);
 /**
  * Records with state are version 3, so Circuit 0.6.0 and older reject them as an unsupported
  * version instead of failing on an unknown field. Records without state stay at 2. Older
- * strict readers still reject version 2 records that carry the new usage fields or `dispatched: false`. 0.6.0 wrote state at version 2, so a version 2 record may still carry state.
+ * strict readers still reject version 2 records that carry the new usage fields, `dispatched: false` or `gitDirty`. 0.6.0 wrote state at version 2, so a version 2 record may still carry state.
  */
 export const RECORD_VERSIONS = [2, 3] as const;
 export function recordVersion(state: readonly StateEntry[] | undefined) {

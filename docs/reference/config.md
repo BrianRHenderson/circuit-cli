@@ -96,6 +96,10 @@ CLI flags win even over a value a test sets itself, so `--trials 10` also runs a
 
 Discovery and reporting settings (`include`, `exclude`, `fileConcurrency`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` and `fileConcurrency` can only be set there (or, for `fileConcurrency`, with its flag): setting them in `suiteTest` or test options is an error.
 
+## Settings that a comparison watches
+
+A comparison with a [baseline](/guide/ci#baselines) warns that the configuration changed when one of these differs for a test: `mode`, `trials`, `minPassRate`, `timeout`, `trialTimeout`, `retries`, `concurrency`, `strictScripts`, `evaluation`, `budget`, `testBudget`, `runBudget` and `redaction.keys`. Other settings only pick tests, schedule files, print or save.
+
 ## Per-suite and per-test options
 
 `suiteTest(options)` returns a `test` function with defaults for every test registered through it:
@@ -114,7 +118,7 @@ test('tightens them', { trials: 10, budget: { modelCalls: 2 } }, async ({ run })
 });
 ```
 
-The returned function also has `skip`, `only`, `concurrent`, `each`, `extend`, `for` and `todo`, like Vitest's `test`.
+The returned function also has `skip`, `only`, `concurrent`, `each`, `for` and `todo`, like Vitest's `test`.
 
 Individual tests accept every config option above except `runBudget`, plus:
 
