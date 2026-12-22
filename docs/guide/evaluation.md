@@ -53,7 +53,7 @@ await expect(record).toMeetCriterion({
 | `required` | Phrases the answer must contain |
 | `prohibited` | Phrases the answer must not contain |
 | `actions` | Tools that must have succeeded. A pass must cite a successful event for each. |
-| `critical` | One failed verdict fails the whole test, whatever `minPassRate` is. An inconclusive verdict doesn't count as a failure. |
+| `critical` | In `toMeetCriterion`, one failed verdict fails the whole test, whatever `minPassRate` is, and an inconclusive verdict doesn't count as a failure. `evaluateRequirements` only returns findings, so check them yourself. In [judge tests](/guide/judge-tests), a false pass fails the case. |
 | `passWhen` | What a passing answer looks like, in your words. The judge decides by it. |
 | `failWhen` | What a failing answer looks like |
 
