@@ -71,6 +71,15 @@ test('runs exact matches with fallback override and additive verdicts', () => {
   expect(result.json.rerun.warnings.join(' ')).toContain('unverifiable');
 }, 30000);
 
+test('reads a report from before version 2', () => {
+  clear();
+  save({ ...original, version: 1, cases: [original.cases[0]] });
+  expect(original.version).toBe(2);
+  expect(run('--rerun', reportFile).json.rerun.selectedIds).toEqual([original.cases[0].id]);
+  expect(recorded()).toEqual(['a', 'setup']);
+  save(original);
+}, 30000);
+
 test('intersects current name filter and reports excluded IDs', () => {
   clear();
   const result = run('--rerun', reportFile, '--allow-fallback-ids', '--include-errors', '-t', 'error');

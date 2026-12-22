@@ -33,7 +33,7 @@ unit.each([
   });
   expect(report.trials[0]!.attempts).toHaveLength(1);
   const run: RunReport = {
-    version: 1, errors: [], exitCode: exitCode([report.verdict]),
+    version: 2, errors: [], exitCode: exitCode([report.verdict]),
     cases: [{
       id: 'capture', name: 'capture', location: 'fixture', verdict: report.verdict, message: '',
       report: { ...report, testId: 'capture', fixtureHash: null, configHash: 'fixture' },
@@ -138,7 +138,7 @@ unit(
     expect(report.conclusiveSuccessInterval!.lower).toBeCloseTo(0.237, 3);
     expect(report.conclusiveSuccessInterval!.upper).toBeCloseTo(0.763, 3);
     const run: RunReport = {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 2,
       cases: [

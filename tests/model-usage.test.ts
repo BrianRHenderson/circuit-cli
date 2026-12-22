@@ -84,7 +84,7 @@ test('an unmetered response or provider failure keeps totals unknown', async () 
     });
     const text = terminal(
       {
-        version: 1,
+        version: 2,
         errors: [],
         exitCode: 0,
         cases: [

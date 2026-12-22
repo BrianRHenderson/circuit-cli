@@ -124,14 +124,25 @@ Circuit prints the names of the options it passes on, such as `Passed to Vitest:
 | Reporter | Output |
 | --- | --- |
 | `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test, plus a line for each test setting a CLI flag replaced. Metrics the adapter can't observe are left out; `?` marks one that should have been observable but wasn't. |
-| `json` | The full run report: every case, trial and attempt, findings, metrics, a confidence interval, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced |
-| `junit` | JUnit XML. Inconclusive tests are `<skipped type="inconclusive">`; trial details go in `<system-out>`. |
+| `json` | The full run report: every case, trial and attempt, findings, metrics, a confidence interval, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced. On one line; see [the JSON report](#the-json-report) |
+| `junit` | JUnit XML with the time of each test. Inconclusive tests are `<skipped type="inconclusive">`. `<system-out>` has the text that the terminal shows for the test, with the paths of its evidence files. |
 
 `--outputFile` requires exactly one of `json` or `junit`. `terminal` can be combined with it:
 
 ```sh
 npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 ```
+
+### The JSON report
+
+`version` is `2`. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error` and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
+
+```sh
+npx circuit test --reporter json --outputFile report.json
+jq '.cases[].report.trials[]?.attempts[-1].records[].output' report.json
+```
+
+Pipe the file through `jq .` to read it.
 
 ## Exit codes
 

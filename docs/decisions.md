@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Smaller reports (0.37.0)
+
+- **Records and findings are only in `attempts`.** A trial keeps its outcome (`verdict`, `error`, `artifacts`), which is small and what most readers want first. **Rejected:** dropping the attempts and keeping the trial's copy, because a retried trial would lose the evidence of the outage.
+- **No indentation, and no option for it.** Programs read this file, and `jq .` indents it. Indentation was 40% of its size.
+- **JUnit has the terminal's text.** CI systems show that text to people, and one function writes it for both. **Rejected:** a separate JUnit summary, which would drift from the terminal's.
+
 ## 2026-12-22: What identifies a test and its settings (0.36.0)
 
 - **Test IDs start at the config folder.** It is the one folder that every run of a project shares. **Rejected:** the Git root, because a project may have none, and looking for a config in parent folders, which would change which settings a run uses.

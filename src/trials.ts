@@ -50,8 +50,10 @@ export interface Attempt {
   findings: Finding[];
   artifacts: string[];
 }
-export interface TrialOutcome extends Attempt {
+/** How a trial ended: its last attempt's outcome. Records and findings are in `attempts`. */
+export interface TrialOutcome extends Omit<Attempt, 'records' | 'findings'> {
   trial: number;
+  /** Every try of the trial, in order. Only outages are retried, so there is usually one. */
   attempts: Attempt[];
 }
 export interface TrialOptions {
@@ -235,6 +237,10 @@ function forbiddenAttempt({ tools }: Environment) {
     `The agent tried to call forbidden ${names.length === 1 ? 'tool' : 'tools'} ${names.join(', ')}. If the test expects that, use tools.forbid(${names[0]}, { allowAttempt: true }).`,
   );
 }
+function trialOutcome(trial: number, attempts: Attempt[]): TrialOutcome {
+  const { records: _records, findings: _findings, ...outcome } = attempts.at(-1)!;
+  return { ...outcome, trial, attempts };
+}
 export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate = 1) {
   const count = (v: Verdict) => outcomes.filter((o) => o.verdict === v).length;
   const passed = count('pass'),
@@ -246,7 +252,7 @@ export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate
     criticalViolations = outcomes.filter((o) => o.critical).length,
     // An undecided critical criterion may hide a violation, which fails the test at any rate.
     // It counts even if the test caught it, as a violation does.
-    undecidedCritical = outcomes.some((o) => o.findings.some((f) => f.critical && f.verdict === 'inconclusive'));
+    undecidedCritical = outcomes.some((o) => o.attempts.at(-1)?.findings.some((f) => f.critical && f.verdict === 'inconclusive'));
   const verdict: Verdict =
     errors || missing
       ? 'error'
@@ -406,7 +412,7 @@ export async function runTrials(
       attempts.push(result);
       if (!retryable) break;
     }
-    outcomes.push({ ...attempts.at(-1)!, trial, attempts });
+    outcomes.push(trialOutcome(trial, attempts));
   }
   async function worker() {
     while (next <= trials && !blocked && !options.signal?.aborted) await execute(next++);
@@ -417,7 +423,7 @@ export async function runTrials(
     while (next <= trials) {
       const attempt: Attempt = { trialId: randomUUID(), verdict: 'error', critical: false,
         error: blocked, configurationError: true, cleanupErrors: [], records: [], findings: [], artifacts: [] };
-      outcomes.push({ ...attempt, trial: next++, attempts: [attempt] });
+      outcomes.push(trialOutcome(next++, [attempt]));
     }
   }
   return aggregate(

@@ -17,6 +17,7 @@ import {
   collectReport,
   exitCode,
   junit,
+  REPORT_VERSION,
   terminal,
 } from './report.js';
 import { openBaselines } from './baseline-files.js';
@@ -267,7 +268,7 @@ async function main() {
       for (const format of config.reporters) {
         if (format === 'terminal')
           console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
-        else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
+        else await writeOutput(format === 'json' ? JSON.stringify(report) : junit(report));
       }
       code = report.exitCode;
       if (baselines && pending) {
@@ -303,8 +304,8 @@ async function main() {
       const message = redact(readableError(error), redaction);
       console.error(message);
       if (config.reporters.includes('json'))
-        await writeOutput(JSON.stringify(redactRecord({ version: 1, cases: [], errors: [message], exitCode: 2,
-          rerun: { selectedIds: [], warnings } }, redaction), null, 2));
+        await writeOutput(JSON.stringify(redactRecord({ version: REPORT_VERSION, cases: [], errors: [message], exitCode: 2,
+          rerun: { selectedIds: [], warnings } }, redaction)));
       code = 2;
     } finally {
       await runner.close();

@@ -14,6 +14,8 @@ export interface RunnerCase extends CasePath {
   mode: 'run' | 'only' | 'skip' | 'todo';
   /** Outcome so far; `skipped` also covers tests a filter left out. */
   state: 'pending' | 'passed' | 'failed' | 'skipped';
+  /** Wall time, once the test has run. */
+  durationMs?: number;
   errors: { name?: string; message: string }[];
   /** Set when the test was registered through Circuit's `test`. */
   registration?: Registration;

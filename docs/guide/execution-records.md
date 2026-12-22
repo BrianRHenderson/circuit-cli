@@ -26,7 +26,7 @@ Every run produces an **execution record**: a frozen, validated, JSON-serializab
   "finishedAt": "2026-12-15T03:40:00.008Z",
   "coverage": { "output": "complete", "tools": "complete", "models": "unavailable", "…": "…" },
   "metrics": { "durationMs": 8.2, "toolCalls": 2, "modelCalls": null, "tokens": null, "cost": null },
-  "provenance": { "adapter": "refunds", "framework": "0.36.0", "gitCommit": "d509cbb…", "gitDirty": false, "redacted": false, "…": "…" },
+  "provenance": { "adapter": "refunds", "framework": "0.37.0", "gitCommit": "d509cbb…", "gitDirty": false, "redacted": false, "…": "…" },
   "events": [
     { "type": "agent.started", "sequence": 1, "…": "…" },
     { "type": "tool.requested", "name": "getOrder", "input": { "orderId": "ORD-1" }, "…": "…" },
@@ -80,7 +80,7 @@ The `artifacts` setting controls which records Circuit writes to `.circuit/` (or
 
 With `on-failure`, files that your test adds to the `artifacts` list are deleted when the attempt passes, but only if they are inside `directory`. Circuit never deletes a file anywhere else.
 
-Artifacts are always [redacted](/guide/redaction). The terminal reporter prints artifact paths for failing tests, and JSON and JUnit reports embed the redacted evidence.
+Artifacts are always [redacted](/guide/redaction). The terminal reporter prints artifact paths for failing tests, and so does JUnit. The JSON report embeds the redacted evidence.
 
 ::: tip
 Add `.circuit/` to your `.gitignore`, except for `.circuit/baselines/` if you commit [baselines](/guide/ci).

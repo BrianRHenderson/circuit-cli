@@ -40,6 +40,7 @@ function toCase(test: TestCase): RunnerCase {
     line: test.location?.line,
     mode: test.options.mode,
     state: result.state,
+    durationMs: test.diagnostic()?.duration,
     errors: result.errors?.map((e) => ({ name: e.name, message: e.message })) ?? [],
     registration: meta.circuitRegistration,
     report: meta.circuit,

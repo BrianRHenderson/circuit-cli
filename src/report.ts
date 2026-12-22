@@ -18,12 +18,16 @@ export interface CaseReport {
   /** `ENGINE_ID_SOURCE` marks a runner-native fallback ID. */
   idSource?: 'stable' | typeof ENGINE_ID_SOURCE;
   location: string;
+  /** Wall time of the test. Absent when it didn't run. */
+  durationMs?: number;
   verdict: Outcome;
   message: string;
   report?: TestReport;
 }
+/** The report's format. Version 1 repeated each trial's records and findings outside `attempts`. */
+export const REPORT_VERSION = 2;
 export interface RunReport {
-  version: 1;
+  version: typeof REPORT_VERSION;
   runBudget?: ReturnType<import('./run-budget.js').RunBudgetCounter['snapshot']>;
   cases: CaseReport[];
   errors: string[];
@@ -61,6 +65,7 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
         idSource: report ? 'stable' : ENGINE_ID_SOURCE,
         name: test.fullName,
         location: test.file + (test.line ? ':' + test.line : ''),
+        ...(test.durationMs === undefined ? {} : { durationMs: test.durationMs }),
         verdict: classifyTestOutcome(test.state, test.errors.map((e) => e.name), report?.verdict),
         message: test.errors.map((e) => e.message).join('\n'),
         ...(report ? { report } : {}),
@@ -74,7 +79,7 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
     );
   return redactRecord(
     {
-      version: 1,
+      version: REPORT_VERSION,
       cases,
       errors,
       exitCode: exitCode(
@@ -85,80 +90,8 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
     options,
   ) as RunReport;
 }
+export { junit } from './report-junit.js';
 export { terminal, type TerminalOptions } from './report-terminal.js';
-function xml(v: string) {
-  return v
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-export function junit(run: RunReport) {
-  const decisions = (run.comparison ?? []).flatMap((comparison) =>
-    (comparison.rules ?? []).map((rule) => ({ id: comparison.id, rule })),
-  );
-  const cases = run.cases.map((c) => {
-    const element =
-      c.verdict === 'error'
-        ? 'error'
-        : c.verdict === 'fail'
-          ? 'failure'
-          : c.verdict === 'pass'
-            ? null
-            : 'skipped';
-    const diagnostics = c.report?.configurationErrors ?? [];
-    const message = [...diagnostics.map(d => d.message), c.message].filter(Boolean).join('\n');
-    const body = element
-      ? '<' + element + ' type="' + c.verdict + '">' + xml(message) + '</' + element + '>'
-      : '';
-    return (
-      '<testcase name="' +
-      xml(c.name) +
-      '" classname="' +
-      xml(c.location) +
-      '" status="' +
-      c.verdict +
-      '">' +
-      body +
-      '<system-out>' +
-      xml(JSON.stringify(c.report ?? {})) +
-      '</system-out></testcase>'
-    );
-  });
-  cases.push(
-    ...decisions.map(({ id, rule }) => {
-      const details = xml(JSON.stringify(rule));
-      const body = rule.status === 'fail'
-        ? '<failure type="baseline">' + details + '</failure>'
-        : rule.status === 'inconclusive'
-          ? '<skipped type="inconclusive">' + details + '</skipped>'
-          : '';
-      return '<testcase name="' + xml(id + ' - ' + rule.rule) +
-        '" classname="Baseline comparison" status="' + rule.status + '">' +
-        body + '<system-out>' + details + '</system-out></testcase>';
-    }),
-  );
-  cases.push(
-    ...run.errors.map((e) => '<testcase name="infrastructure"><error>' + xml(e) + '</error></testcase>'),
-  );
-  return (
-    '<?xml version="1.0" encoding="UTF-8"?><testsuite name="Circuit" tests="' +
-    cases.length +
-    '" errors="' +
-    (run.errors.length + run.cases.filter((c) => c.verdict === 'error').length) +
-    '" failures="' +
-    (run.cases.filter((c) => c.verdict === 'fail').length +
-      decisions.filter(({ rule }) => rule.status === 'fail').length) +
-    '" skipped="' +
-    (run.cases.filter((c) => ['skip', 'inconclusive'].includes(c.verdict)).length +
-      decisions.filter(({ rule }) => rule.status === 'inconclusive').length) +
-    '">' +
-    cases.join('') +
-    (run.runBudget ? '<system-out>' + xml(JSON.stringify(run.runBudget)) + '</system-out>' : '') +
-    '</testsuite>'
-  );
-}
 const metric = z.enum(['passRate', 'median', 'p95', 'cost', 'modelCalls', 'critical']);
 type Metric = z.infer<typeof metric>;
 const row = z.strictObject({

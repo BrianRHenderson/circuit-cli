@@ -257,7 +257,7 @@ describe('appeal reports', () => {
     expect(metrics.inputTokens).toBeUndefined();
 
     const run: RunReport = {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 1,
       cases: [
@@ -282,7 +282,7 @@ describe('appeal reports', () => {
       report.trials[0]!.attempts[0]!.findings = [f];
       report.trials[0]!.attempts[0]!.verdict = 'fail';
       return {
-        version: 1,
+        version: 2,
         errors: [],
         exitCode: 1,
         cases: [

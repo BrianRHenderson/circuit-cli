@@ -329,7 +329,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       for (const trial of report.trials)
         if (trial.configurationError && trial.error)
           configurationErrors.set(trial.error, (configurationErrors.get(trial.error) ?? 0) + 1);
-      const stripConfigurationError = <T extends Attempt>(attempt: T): T => {
+      const stripConfigurationError = <T extends Pick<Attempt, 'configurationError' | 'error'>>(attempt: T): T => {
         if (!attempt.configurationError) return attempt;
         const { error: _error, ...rest } = attempt;
         return rest as T;

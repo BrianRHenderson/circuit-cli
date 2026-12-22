@@ -31,7 +31,7 @@ async function testCase(name: string, trials: number, failOn: number[] = []): Pr
     report: { ...report, testId: name, fixtureHash: null, configHash: 'x' },
   };
 }
-const run = (cases: CaseReport[]): RunReport => ({ version: 1, errors: [], exitCode: 0, cases });
+const run = (cases: CaseReport[]): RunReport => ({ version: 2, errors: [], exitCode: 0, cases });
 
 describe('terminal reporter', () => {
   test('a one-trial pass is a single line with a relative location', async () => {
@@ -157,7 +157,7 @@ describe('partially executed blocked trials', () => {
 
   test('verbose output keeps the evidence collected before the configuration error', async () => {
     const c = await partialCase(3);
-    expect(c.report!.trials[0]!.records).toHaveLength(1);
+    expect(c.report!.trials[0]!.attempts[0]!.records).toHaveLength(1);
     const text = terminal(run([c]), { verbose: true });
     expect(text).toContain('Trial 1 blocked after 1 execution');
     expect(text).toMatch(/agent\.started → \d+ agent\.completed/);
@@ -176,9 +176,7 @@ describe('partially executed blocked trials', () => {
 
   test('a findings-only blocked trial shows the finding without an execution count', async () => {
     const c = await partialCase(1);
-    const trial = c.report!.trials[0]!;
-    trial.records = [];
-    const attempt = trial.attempts[0]!;
+    const attempt = c.report!.trials[0]!.attempts[0]!;
     attempt.records = [];
     attempt.findings = [{
       matcher: 'toEqual', verdict: 'fail', negated: false, expected: 'a', actual: 'b', explanation: 'Fixture mismatch', evidenceIds: [], durationMs: 0,
@@ -190,7 +188,6 @@ describe('partially executed blocked trials', () => {
 
   test('a blocked trial with no evidence prints no trial line', async () => {
     const c = await partialCase(1);
-    c.report!.trials[0]!.records = [];
     c.report!.trials[0]!.attempts[0]!.records = [];
     const text = terminal(run([c]), { verbose: true });
     expect(text).not.toContain('Trial 1 blocked');

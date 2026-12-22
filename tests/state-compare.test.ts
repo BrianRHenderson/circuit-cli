@@ -52,7 +52,7 @@ async function runOf(...states: Record<string, unknown>[]): Promise<RunReport> {
     env.records.push(await withState(states[trial++ % states.length]!));
   }, { trials: states.length });
   return {
-    version: 1,
+    version: 2,
     errors: [],
     exitCode: 0,
     cases: [{ id: 'a', name: 'case', location: 'file', verdict: 'pass', message: '', report: { ...report, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],

@@ -333,5 +333,5 @@ describe('circuit test', () => {
 
 it('is part of JUnit reports', () => {
   const runBudget = new RunBudgetCounter({ modelCalls: 1 }).snapshot();
-  expect(junit({ version: 1, cases: [], errors: [], exitCode: 0, runBudget })).toContain('&quot;limit&quot;:{&quot;modelCalls&quot;:1}');
+  expect(junit({ version: 2, cases: [], errors: [], exitCode: 0, runBudget })).toContain('&quot;limit&quot;:{&quot;modelCalls&quot;:1}');
 });
