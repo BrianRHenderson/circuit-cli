@@ -319,7 +319,7 @@ function checked(
   // A citation can name an event or a state entry; only events can establish an action below.
   const cited = result.evidence.map((ref) => {
     const found = citedIn(packet, ref.eventId);
-    if (!found) throw Error('Evaluator cited nonexistent evidence.');
+    if (!found) throw Error(`Evaluator cited nonexistent evidence: "${ref.eventId}".`);
     const source = 'event' in found ? found.event : found.state;
     if (ref.excerpt && !JSON.stringify(source).includes(ref.excerpt))
       throw Error('Evaluator excerpt does not match evidence.');

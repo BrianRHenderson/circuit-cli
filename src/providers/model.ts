@@ -2,13 +2,13 @@
 // prompting, budgets and reading the verdict are the same for every provider and live here.
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
 import { partOf, unbudgetedModelCall, type TokenCounts } from '../internal.js';
-import { judgePrompt, parseVerdictReply, verdictReplyJSONSchema } from '../judge-protocol.js';
+import { judgePrompt } from '../judge-protocol.js';
 
 /** A provider's answer to one judge prompt. */
 export interface TransportReply extends TokenCounts {
   /** The model version the provider reports. */
   model: string;
-  /** The reply: JSON in the shape of `verdictReplyJSONSchema`. */
+  /** The reply: JSON in the shape of the prompt's `schema`. */
   text?: string;
   /** Set when the model declined to answer. The verdict is then inconclusive. */
   refusal?: string;
@@ -51,7 +51,7 @@ function tokenUsage(reply: TransportReply) {
   return usage;
 }
 
-/** A judge on top of any provider's structured model: it asks for a verdict in `verdictReplyJSONSchema`. */
+/** A judge on top of any provider's structured model: it asks for a verdict, with an explanation and citations. */
 export function modelEvaluator(
   identity: { provider: string; model: string },
   model: StructuredModel,
@@ -61,10 +61,10 @@ export function modelEvaluator(
     budgetAware: true,
     identity: Object.freeze({ ...identity }),
     async evaluate(evidence, requirement, context): Promise<EvaluationFinding> {
-      const prompt = judgePrompt(evidence, requirement, context?.brief);
+      const { system, user, schema, parse } = judgePrompt(evidence, requirement, context?.brief);
       const call = async () => ({
         value: await model(
-          { ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' },
+          { system, user, schema, schemaName: 'finding' },
           { signal: context?.signal },
         ),
       });
@@ -81,7 +81,7 @@ export function modelEvaluator(
       if (refusal !== undefined)
         return { ...shared, verdict: 'inconclusive', explanation: refusal, evidence: [] };
       if (!text) throw Error('The judge returned no reply text.');
-      const answer = parseVerdictReply(text);
+      const answer = parse(text);
       return {
         ...shared,
         verdict: answer.verdict,

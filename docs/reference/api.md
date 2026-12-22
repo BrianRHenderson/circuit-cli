@@ -202,8 +202,8 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `defineJudge({ name, evaluator, instructions?, rubric?, appeal? })` | Define an [AI judge](/guide/judges) for one agent, optionally with an [appeals judge](/guide/appeals) |
 | `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
-| `openAIEvaluator({ apiKey, model, baseURL?, provider?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
-| `ollamaEvaluator({ model, baseURL? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
+| `openAIEvaluator({ apiKey, model, baseURL?, provider?, temperature?, effort?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
+| `ollamaEvaluator({ model, baseURL?, temperature?, effort? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
 | `createEvaluator({ provider, model, apiKey?, baseURL? })` | A built-in judge [chosen by provider name](/guide/judges#choosing-a-provider-by-name) or alias. Without `baseURL`, the key defaults to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
 | `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |

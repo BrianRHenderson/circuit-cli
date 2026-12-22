@@ -15,6 +15,13 @@ export interface OpenAIEvaluatorOptions {
   provider?: string;
   fetch?: typeof fetch;
   timeout?: number;
+  /** From 0 to 2. Lower values vary less between calls. Some reasoning models accept only their default. */
+  temperature?: number;
+  /**
+   * How much the model reasons before it answers, sent as `reasoning_effort`. The values depend on the
+   * model, such as `none`, `low`, `medium` or `high`. Unset uses the model's default.
+   */
+  effort?: string;
   maxModelCallCost?: number;
 }
 
@@ -55,6 +62,8 @@ function readCompletion(body: z.infer<typeof completionSchema>): TransportReply 
 /** A client for OpenAI's Chat Completions API, or a compatible server, that asks for JSON in a given shape. */
 export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | 'maxModelCallCost'>): StructuredModel {
   if (!options.model || (!options.apiKey && !options.baseURL)) throw Error('Configure a model and API key explicitly.');
+  const temperature = z.number().min(0).max(2).optional().parse(options.temperature);
+  const effort = z.string().trim().min(1).optional().parse(options.effort);
   const url = trimTrailingSlashes(options.baseURL ?? 'https://api.openai.com/v1') + '/chat/completions';
   return async (prompt, call) => {
     const reply = await postJSON({
@@ -65,6 +74,8 @@ export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | '
       headers: options.apiKey ? { Authorization: 'Bearer ' + options.apiKey } : {},
       body: {
         model: options.model,
+        ...(temperature !== undefined && { temperature }),
+        ...(effort !== undefined && { reasoning_effort: effort }),
         messages: [
           { role: 'system', content: prompt.system },
           { role: 'user', content: prompt.user },

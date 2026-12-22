@@ -106,9 +106,11 @@ Every built-in provider sends the same prompt:
 | Part | Contains |
 | --- | --- |
 | System prompt | Circuit's rules, then your instructions under `## Judge instructions`, then the task under `## Task under test` |
-| User message | JSON with `requirement`, the criterion with all its fields, and `evidence`, the redacted record, including any [state](/guide/fixtures#checking-the-record-not-just-the-trace) the test read after the run |
+| User message | JSON with `requirement`, the criterion with all its fields, and `evidence`: the redacted input, output, events, metrics and coverage, and any [state](/guide/fixtures#checking-the-record-not-just-the-trace) the test read after the run |
 
-The model answers with structured output: a verdict, an explanation and the IDs of the events and state entries it relied on. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
+The evidence uses short IDs: `e3` is the third event and `s1` the first state entry. An explanation may mention them. The finding holds the record's own IDs. Provenance, event timestamps and the record's own ID are left out.
+
+The model answers with structured output, in this order: an explanation, the IDs of the events and state entries it relied on, and then the verdict. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
 
 ## Providers
 
@@ -156,6 +158,13 @@ If Claude declines to answer, the verdict is inconclusive, and the explanation n
 
 `baseURL` points it at any OpenAI-compatible server instead, such as a gateway or a local model server. The key is optional when `baseURL` is set, and `provider` sets the name recorded with each finding. A refusal from the model is an inconclusive verdict.
 
+| Option | Default | Description |
+| --- | --- | --- |
+| `temperature` | The model's default | From `0` to `2`. Lower values vary less between calls. Some reasoning models accept only their default. |
+| `effort` | The model's default | How much the model reasons before it answers, such as `none`, `low`, `medium` or `high`. Sent as `reasoning_effort`. The accepted values depend on the model. |
+| `timeout` | `30000` | Milliseconds |
+| `maxModelCallCost` | | A guaranteed maximum cost per call, for [run budgets](/guide/budgets#run-budgets) |
+
 ### A local judge with Ollama
 
 `ollamaEvaluator` runs the judge on a local Ollama model, so `toMeetCriterion` works offline with no key:
@@ -171,7 +180,7 @@ test('answers politely', { evaluator: judge }, async ({ run }) => {
 });
 ```
 
-It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Small models are weaker judges: [calibrate](/guide/evaluation#calibration) one against reference cases before you trust it.
+It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. It takes the same `temperature` and `effort` options as `openAIEvaluator`; `effort: 'none'` turns thinking off on models that allow it. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Small models are weaker judges: [calibrate](/guide/evaluation#calibration) one against reference cases before you trust it.
 
 ### Choosing a provider by name
 
