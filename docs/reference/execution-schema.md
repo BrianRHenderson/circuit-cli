@@ -147,6 +147,8 @@ type ModelResponse =
   | { type: 'tool_call'; name: string; input: Record<string, unknown> }
   | { type: 'tool_calls'; text?: string; calls: { name: string; input: Record<string, unknown> }[] };
 
+// `text` can't be blank. In `tool_calls`, leave it out when the model wrote none.
+
 type Usage = {
   tokens?: number;
   inputTokens?: number;

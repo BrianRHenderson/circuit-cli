@@ -158,7 +158,7 @@ const agent = defineAdapter<string, string>({
 });
 ```
 
-`callModel` returns Circuit's normalized `ModelResponse`: `{ type: 'text', text }`, `{ type: 'tool_call', name, input }` or `{ type: 'tool_calls', text?, calls }`, where `text` is what the model wrote next to the calls. If your loop works with your SDK's own response type, translate in the production `callModel`. For live runs, connect your real client with [`model.connect`](/guide/live-mode#model-providers).
+`callModel` returns Circuit's normalized `ModelResponse`: `{ type: 'text', text }`, `{ type: 'tool_call', name, input }` or `{ type: 'tool_calls', text?, calls }`, where `text` is what the model wrote next to the calls. Leave `text` out when it is blank, because an empty or whitespace-only `text` is rejected. If your loop works with your SDK's own response type, translate in the production `callModel`. For live runs, connect your real client with [`model.connect`](/guide/live-mode#model-providers).
 
 ## Inject a provider method
 
