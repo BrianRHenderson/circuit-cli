@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { findJudge } from '../judge-discovery.js';
 import type { Config } from '../config.js';
-import { reviewCases, type ReviewIO } from '../case-review.js';
+import { eligibleForReview, reviewCases, type ReviewIO } from '../case-review.js';
 import { caseRecord, defaultCaseFile, readJudgeCaseLines, writeJudgeCaseLines } from '../judge-cases.js';
 
 export interface ReviewCommand {
@@ -39,9 +39,8 @@ export async function reviewCommand(command: ReviewCommand) {
   const terminal = command.io ? undefined : terminalIO();
   const io = command.io ?? terminal!;
   try {
-    if (
-      !lines.some((line) => !line.case.reviewed && (!command.ambiguous || line.case.reviewDecision === 'ambiguous'))
-    ) {
+    const pending = lines.filter(line => eligibleForReview(line.case, command.ambiguous));
+    if (!pending.length) {
       io.print(
         !lines.length
           ? `No cases in ${path}.`
@@ -50,17 +49,6 @@ export async function reviewCommand(command: ReviewCommand) {
             : `Every case in ${path} is reviewed.`,
       );
       return;
-    }
-    if (
-      command.blind &&
-      !command.judge &&
-      lines.some((line) =>
-        !line.case.reviewed &&
-        (!command.ambiguous || line.case.reviewDecision === 'ambiguous') &&
-        typeof line.case.criterion === 'string'
-      )
-    ) {
-      throw Error('Specify --judge <name> to resolve named rubric entries for blind review.');
     }
     const rubric =
       command.blind && command.judge
@@ -71,6 +59,15 @@ export async function reviewCommand(command: ReviewCommand) {
             })
           ).judge.rubric
         : undefined;
+    if (command.blind) {
+      for (const { case: { criterion } } of pending) {
+        if (typeof criterion !== 'string') continue;
+        if (!command.judge) throw Error('Specify --judge <name> to resolve named rubric entries for blind review.');
+        if (!rubric || !Object.hasOwn(rubric, criterion)) {
+          throw Error(`Unknown rubric criterion ${JSON.stringify(criterion)}. Check --judge and --cases.`);
+        }
+      }
+    }
     const { lines: updated, summary } = await reviewCases(lines, io, {
       ...command,
       rubric,

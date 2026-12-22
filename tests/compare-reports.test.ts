@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareReports, type ComparisonReport } from '../src/commands/compare.js';
+import { compareReports, parseComparisonReport, type ComparisonReport } from '../src/commands/compare.js';
 
 const run = (cases: ComparisonReport['cases']): ComparisonReport => ({ version: 1, cases, errors: [], exitCode: 0 });
 const row = (id: string, passed: number, fixtureHash: string | null = 'fixture') => ({
@@ -73,6 +73,37 @@ describe('comparable-case agent pass rates', () => {
       trials: Array.from({ length: planned }, (_, i) => trial(i + 1, i < passed ? 'pass' : 'fail', opts)) },
   });
   const agent = (r: ReturnType<typeof compareReports>, id = 'agent') => r.agents.find(a => a.id === id)!;
+
+  it('distinguishes additions and removals from unrecorded metadata', () => {
+    const bare = run([kase('a', 1)]);
+    const configured = run([kase('a', 1, 1, {
+      fixtureHash: 'fixture', findings: [{ evaluation: { evaluator: 'judge' }, expected: 'rule' }],
+    })]);
+    for (const result of [compareReports(bare, configured), compareReports(configured, bare)]) {
+      expect(result.cases[0]).toMatchObject({
+        state: 'changed inputs', changes: { inputs: 'match', fixture: 'changed', judges: 'changed', rubrics: 'changed' },
+      });
+    }
+    delete configured.cases[0]!.report!.fixtureHash;
+    expect(compareReports(bare, configured).cases[0]).toMatchObject({
+      state: 'uncertain inputs', changes: { fixture: 'unknown' },
+    });
+  });
+
+  it('keeps configuration-blocked trials in raw counts only', () => {
+    const partial = kase('a', 1, 2);
+    const blocked = parseComparisonReport(run([{ ...partial, verdict: 'error', report: {
+      ...partial.report, errors: 1, trials: [
+        trial(1, 'pass'), { trial: 2, verdict: 'error', configurationError: true, attempts: [] },
+      ],
+    } }]));
+    const complete = run([kase('a', 2, 2)]);
+    expect(agent(compareReports(blocked, complete))).toMatchObject({
+      before: { passed: 1, denominator: 2, errors: 1 }, rawPassRateChangePoints: 50,
+      comparable: { cases: 0, excludedCases: 1 }, passRateChangePoints: null,
+    });
+    expect(agent(compareReports(complete, blocked)).passRateChangePoints).toBeNull();
+  });
 
   it('does not report an improvement when a failing case is removed and a passing one added', () => {
     const result = compareReports(run([kase('a', 1), kase('b', 0)]), run([kase('a', 1), kase('c', 1)]));

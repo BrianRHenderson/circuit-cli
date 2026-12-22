@@ -482,6 +482,19 @@ export default defineJudge({
     expect(readJudgeCases(file)[0]).toMatchObject({ proposal: 'fail', reviewDecision: 'pass', reviewNote: 'my note' });
   });
 
+  it('rejects an unknown criterion before prompting for any blind decisions', async () => {
+    const project = await createProject();
+    const file = join(project, 'custom.jsonl');
+    const source = ['window', 'renamed'].map(criterion =>
+      JSON.stringify({ id: criterion, criterion, input: 'q', output: 'a', expected: 'pass' }),
+    ).join('\n');
+    await writeFile(file, source);
+    const result = await cli(project, ['review', '--cases', file, '--judge', 'returns-desk', '--blind'], 'p\n\n');
+    expect(result.stderr).toContain('Unknown rubric criterion "renamed"');
+    expect(result.stdout).not.toContain('Case 1');
+    expect(await readFile(file, 'utf8')).toBe(source);
+  });
+
   it('requires a judge to resolve named rubric entries for blind review of an arbitrary file', async () => {
     const project = await createProject();
     const file = join(project, 'custom.jsonl');

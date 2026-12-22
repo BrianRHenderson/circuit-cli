@@ -3,6 +3,10 @@
 // without a terminal.
 import type { JudgeCase, JudgeCaseLine } from './judge-cases.js';
 
+export function eligibleForReview(item: JudgeCase, ambiguousOnly = false) {
+  return !item.reviewed && (!ambiguousOnly || item.reviewDecision === 'ambiguous');
+}
+
 export interface ReviewIO {
   /** Asks one question and returns the answer. */
   ask(question: string, optional?: boolean): Promise<string>;
@@ -89,8 +93,7 @@ export async function reviewCases(
     resolveRecord?: (item: JudgeCase) => Promise<{ input?: unknown; output?: unknown }>;
   } = {},
 ) {
-  const eligible = (line: JudgeCaseLine) =>
-    !line.case.reviewed && (!options.ambiguous || line.case.reviewDecision === 'ambiguous');
+  const eligible = (line: JudgeCaseLine) => eligibleForReview(line.case, options.ambiguous);
   const pending = lines.filter(eligible);
   const summary: ReviewSummary = { accepted: 0, flipped: 0, deleted: 0, skipped: 0, remaining: 0 };
   const result: JudgeCaseLine[] = [];

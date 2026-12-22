@@ -12,7 +12,7 @@ const attemptSchema = z.object({
   }).optional() })),
   records: z.array(z.object({ input: z.unknown().optional(), metrics: z.object({ durationMs: z.number().nonnegative() }), provenance: z.object({ redacted: z.boolean(), agentHash: z.string().nullable(), requestedModel: z.string().nullable(), modelVersion: z.string().nullable(), adapter: z.string() }) })),
 });
-const trialSchema = z.object({ trial: z.number(), verdict: z.string(), attempts: z.array(attemptSchema) });
+const trialSchema = z.object({ trial: z.number(), verdict: z.string(), configurationError: z.boolean().optional(), attempts: z.array(attemptSchema) });
 const caseSchema = z.object({ id: z.string().min(1), name: z.string(), verdict: z.string(), idSource: z.string().optional(), report: z.object({ planned: z.number().positive(), passed: z.number().nonnegative(), errors: z.number().nonnegative(), fixtureHash: z.string().nullable().optional(), configHash: z.string().optional(), trials: z.array(trialSchema), metrics: z.object({ median: z.number().nullable() }) }).optional() });
 const reportSchema = z.object({ version: z.literal(1), cases: z.array(caseSchema), errors: z.array(z.string()), exitCode: z.number() });
 export type ComparisonReport = z.infer<typeof reportSchema>;
@@ -40,9 +40,10 @@ type Status = 'match' | 'changed' | 'unknown';
 function status(a: unknown, b: unknown): Status {
   return a == null || b == null ? 'unknown' : isDeepStrictEqual(a, b) ? 'match' : 'changed';
 }
-/** Like status, but two known-absent values (no fixture, no judge) match. `undefined` stays unknown. */
+/** null is a known absence. Only omitted metadata is unknown. */
 function presence(a: unknown, b: unknown): Status {
-  return a === null && b === null ? 'match' : status(a, b);
+  if (a === undefined || b === undefined) return 'unknown';
+  return isDeepStrictEqual(a, b) ? 'match' : 'changed';
 }
 type Finding = CaseReport extends { report?: { trials: { attempts: { findings: (infer F)[] }[] }[] } } ? F : never;
 /**
@@ -68,6 +69,7 @@ function data(c: CaseReport) {
   const agents = [...new Set(records.map(x => x.provenance.adapter).filter((x): x is string => !!x))].sort();
   const models = [...new Set(records.map(x => x.provenance.requestedModel ?? x.provenance.modelVersion).filter((x): x is string => !!x))].sort();
   return {
+    blocked: trials.some(t => t.configurationError),
     passed: r?.passed ?? null, denominator: r?.planned ?? null, errors: r?.errors ?? (c.verdict === 'error' ? 1 : 0),
     medianMs: r?.metrics?.median ?? null, agent: agents.length ? agents : null, model: models.length ? models : null,
     evidence: trials.map(t => ({ trial: t.trial, verdict: t.verdict, artifacts: t.attempts.flatMap(a => a.artifacts) })),
@@ -78,6 +80,15 @@ function data(c: CaseReport) {
     rubrics: rubrics.length ? [...new Set(rubrics)] : attempts.length ? null : undefined,
   };
 }
+function caseState(left: CaseReport | undefined, right: CaseReport | undefined, changes: { inputs: Status; fixture: Status } | null) {
+  if (!left) return 'right-only';
+  if (!right) return 'left-only';
+  if (left.idSource !== 'stable' || right.idSource !== 'stable') return 'uncertain identity';
+  if (changes?.inputs === 'changed' || changes?.fixture === 'changed') return 'changed inputs';
+  if (changes?.inputs === 'match' && changes.fixture === 'match') return 'paired';
+  return 'uncertain inputs';
+}
+
 export function compareReports(left: ComparisonReport, right: ComparisonReport) {
   const index = (run: ComparisonReport, side: 'left' | 'right') => {
     const m = new Map<string, CaseReport>();
@@ -91,12 +102,16 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
   const cases = [...new Set([...a.keys(), ...b.keys()])].sort().map(id => {
     const l = a.get(id), r = b.get(id);
     const before = l && data(l), after = r && data(r);
-    const stable = l && r && l.idSource === 'stable' && r.idSource === 'stable';
-    const comparable = before && after;
-    return { id, name: l?.name ?? r?.name, state: !l ? 'right-only' : !r ? 'left-only' : !stable ? 'uncertain identity' : status(before?.inputs, after?.inputs) === 'changed' || presence(before?.fixture, after?.fixture) === 'changed' ? 'changed inputs' : status(before?.inputs, after?.inputs) === 'match' && presence(before?.fixture, after?.fixture) === 'match' ? 'paired' : 'uncertain inputs',
-      before, after,
-      changes: comparable ? { fixture: presence(before.fixture, after.fixture), config: status(before.config, after.config), inputs: status(before.inputs, after.inputs), trials: status(before.denominator, after.denominator), judges: presence(before.judges, after.judges), rubrics: presence(before.rubrics, after.rubrics) } : null,
-      passRateChangePoints: comparable && before.denominator && after.denominator && before.passed != null && after.passed != null ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null };
+    const changes = before && after ? {
+      fixture: presence(before.fixture, after.fixture),
+      config: status(before.config, after.config),
+      inputs: status(before.inputs, after.inputs),
+      trials: status(before.denominator, after.denominator),
+      judges: presence(before.judges, after.judges),
+      rubrics: presence(before.rubrics, after.rubrics),
+    } : null;
+    return { id, name: l?.name ?? r?.name, state: caseState(l, r, changes), before, after, changes,
+      passRateChangePoints: before && after && before.denominator && after.denominator && before.passed != null && after.passed != null ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null };
   });
   const summarize = (side: 'before' | 'after') => {
     const groups = new Map<string, { passed: number; denominator: number; errors: number; cases: number; durations: number[]; incomplete: boolean }>();
@@ -127,6 +142,7 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
    * and rubrics, and a complete pass count. The model may differ; comparing models is the point.
    */
   const comparableCase = (row: typeof cases[number]) => row.state === 'paired' && row.changes?.judges === 'match' && row.changes.rubrics === 'match'
+    && !row.before?.blocked && !row.after?.blocked
     && agentOf(row.before) !== undefined && agentOf(row.before) === agentOf(row.after) && rate(row.before!) != null && rate(row.after!) != null;
   const mean = (xs: number[]) => xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null;
   const agents = [...new Set([...Object.keys(leftAgents), ...Object.keys(rightAgents)])].sort().map(id => {
