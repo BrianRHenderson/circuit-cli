@@ -30,7 +30,7 @@ export function needsBudgetCoordinator(config: RunBudgetConfig) {
 }
 
 /** Convert the decimal representation, including exponents, without floating-point scaling. */
-export function costUnits(value: number, rounding: 'down' | 'up'): bigint {
+export function costUnits(value: number, rounding: 'down' | 'up' | 'nearest'): bigint {
   if (!Number.isFinite(value) || value < 0) throw Error('Invalid cost');
   const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value));
   if (!match) throw Error('Invalid cost');
@@ -38,7 +38,14 @@ export function costUnits(value: number, rounding: 'down' | 'up'): bigint {
   const shift = 9 + Number(match[3] ?? 0) - (match[2]?.length ?? 0);
   if (shift >= 0) return digits * 10n ** BigInt(shift);
   const divisor = 10n ** BigInt(-shift);
-  return digits / divisor + (rounding === 'up' && digits % divisor !== 0n ? 1n : 0n);
+  const rest = digits % divisor;
+  const carry = rounding === 'up' ? rest !== 0n : rounding === 'nearest' && rest * 2n >= divisor;
+  return digits / divisor + (carry ? 1n : 0n);
+}
+
+/** The inverse of `costUnits`, for people to read. */
+export function unitsToCost(units: bigint): number {
+  return Number(units) / 1e9;
 }
 
 type Scope = { calls: number; spent: bigint; pending: bigint; missing: number };

@@ -2,6 +2,16 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Cost limits don't fail valid runs (0.16.0)
+
+- **A call waits instead of failing.** Under a `cost` limit, calls overlap while their declared maximums fit, and otherwise take turns. **Rejected:** refusing a call whose maximum doesn't fit, as hard run budgets do, because `budget` and `testBudget` have always allowed a call that may turn out cheap.
+- **A failed call costs what it reported, or nothing.** Most outages aren't billed, and a retry must be able to run. If that cost passes the limit, the call's own error is reported when it ends the run. If the agent catches it, the run fails with origin `'budget'`. **Rejected:** charging the declared maximum, which would let one outage use up a small budget.
+- **A call cut off by a timeout or cancellation stops holding its place.** A provider that ignores the signal must not block the test's next execution. If it replies later, the cost it reports still counts, so spending can pass the limit and a later execution can be the one that stops. **Rejected:** holding the place until the provider answers, because it may never answer.
+- **Accepted limit.** A model call made inside another call's provider function can wait for itself under a `cost` limit, until the timeout. Declared maximums that fit together avoid it.
+- **A successful call without a cost still stops the run.** Circuit can't enforce a limit on spending it can't see.
+- **A budget stop has its own origin and still fails the trial.** The origin tells a limit from a crash. This replaces the 0.9.0 rule that a local budget refusal keeps the agent origin. The verdict stays `fail`, because a budget is an expectation about the agent. **Rejected:** an error, which would hide a runaway agent from the pass rate.
+- **The run budget keeps its own ledger.** It works across processes, and a later release replaces it with a simpler counter. The two share the exact cost arithmetic. For `budget` and `testBudget`, reported costs are rounded to the nearest billionth, so floating-point noise can't pass a limit. The run budget rounds them up.
+
 ## 2026-12-22: A trial has its own limit (0.15.0)
 
 - **`trialTimeout` is separate from `timeout`.** `timeout` covers one execution. A trial also holds setup, more runs and judge calls, so it needs its own limit. **Rejected:** stopping the trial's clock during runs and judge calls, because the limit would no longer be a time anyone can predict, and Vitest needs one.

@@ -1,11 +1,13 @@
 import { manifest } from './package.js';
 import { budgetRequest } from './run-budget-ipc.js';
+import { admitCall, chargeAll } from './budget-ledger.js';
 import { OutageDetector } from './outages.js';
 import { mutableCopy } from './plain-json.js';
 import { eventSchema, recordVersion } from './records.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  BudgetError,
   BudgetLedger,
   createEnvironment,
   responseSchema,
@@ -105,13 +107,16 @@ export interface RunOptions<I> {
   state?: StateReader;
 }
 /**
- * Where an execution failure came from. `agent` means the agent's own code threw, timed out or
- * exhausted its budget. `infrastructure` means an outage: an `InfrastructureError`, a network failure,
+ * Where an execution failure came from. `agent` means the agent's own code threw or timed out.
+ * `infrastructure` means an outage: an `InfrastructureError`, a network failure,
  * an HTTP 429 or 5xx from a model call, or what the adapter's `isInfrastructure` accepts. `harness` means
  * Circuit or the run around the agent failed: invalid run options, cancellation from outside, or a
- * run budget the agent didn't own. `evidence` means strict JSON capture failed.
+ * run budget the agent didn't own. `evidence` means strict JSON capture failed. `budget` means the run
+ * reached its `budget` or `testBudget`.
  */
-export type FailureOrigin = 'agent' | 'infrastructure' | 'harness' | 'evidence';
+export type FailureOrigin = 'agent' | 'infrastructure' | 'harness' | 'evidence' | 'budget';
+/** Origins known when the fault happens. The others are worked out from the error afterwards. */
+type FaultOrigin = Exclude<FailureOrigin, 'agent' | 'infrastructure'>;
 export class ExecutionError extends Error {
   constructor(
     message: string,
@@ -231,14 +236,16 @@ export async function runAgent<I, O>(
     output: O | undefined,
     failure: ReturnType<typeof serializeError> | undefined,
     evidenceError: EvidenceError['diagnostic'] | undefined,
-    faultOrigin: 'harness' | 'evidence' | undefined;
+    faultOrigin: FaultOrigin | undefined;
   let timer: NodeJS.Timeout | undefined,
     timedOut = false,
     external: AbortSignal | undefined;
   // The execution's first fault. Later faults never replace it (34-3). `origin` is set for harness
-  // and evidence faults; others (a budget ledger refusing a call) are classified like agent errors.
+  // and evidence faults and for budget stops; others are classified like agent errors.
   // `afterAbort` marks a fault that arrived once a timeout or cancellation had already ended the run.
-  let fatal: { error: Error; origin?: 'harness' | 'evidence'; afterAbort: boolean } | undefined;
+  let fatal: { error: Error; origin?: FaultOrigin; afterAbort: boolean } | undefined;
+  // A limit passed by a failed call's cost. That call's own error comes first, so this waits.
+  let overrun: unknown;
   let executing = false,
     returned = false,
     outage = false;
@@ -249,19 +256,13 @@ export async function runAgent<I, O>(
   const ledgers = [...(env.budgets ?? [])];
   const eventIds = new Set<string>();
   /** Records `error` as the execution's fault unless an earlier one is already recorded. */
-  function latch(error: unknown, origin?: 'harness' | 'evidence') {
+  function latch(error: unknown, origin?: FaultOrigin) {
     fatal ??= { error: error as Error, origin, afterAbort: signal.aborted };
   }
-  function eachLedger(fn: (ledger: BudgetLedger) => void) {
-    let failure: unknown;
-    for (const ledger of ledgers)
-      try {
-        fn(ledger);
-      } catch (error) {
-        latch(error);
-        failure ??= error;
-      }
-    if (failure !== undefined) throw failure;
+  /** A budget stop ends the execution even if the agent catches it. */
+  function budgetStop(error: unknown): never {
+    if (error instanceof BudgetError) latch(error, 'budget');
+    throw error;
   }
   /** Records a run-budget or coordinator failure: fatal to the execution, and not the agent's fault. */
   function harnessFatal(error: unknown) {
@@ -435,9 +436,15 @@ export async function runAgent<I, O>(
       });
       let responded = false,
         dispatched = false,
-        settled = false;
+        settled = false,
+        charged = false,
+        reportedCost: number | undefined,
+        endCall = () => {};
       try {
-        eachLedger((ledger) => ledger.attempt());
+        endCall = await admitCall(ledgers, signal, adapterMaximum).catch(budgetStop);
+        // A provider that ignores the signal must not hold up the test's next execution.
+        signal.addEventListener('abort', endCall, { once: true });
+        signal.throwIfAborted();
         if (runBudget) {
           const { endpoint, generation } = runBudget;
           await latchFatal(() =>
@@ -460,7 +467,6 @@ export async function runAgent<I, O>(
           await latchFatal(() => budgetRequest(endpoint, { action: 'dispatch', generation, id: budgetId }));
           dispatched = true;
         }
-        for (const ledger of ledgers) ledger.dispatch();
         try {
           runBudget?.session?.assertActive();
         } catch (error) {
@@ -474,9 +480,10 @@ export async function runAgent<I, O>(
           const reply = await callProvider(() =>
             mode === 'live' && provider ? provider(signal) : env.model.invoke(prompt, signal, mode),
           );
+          usage = usageSchema.parse(snapshot(reply.usage ?? {}));
+          reportedCost = usage.cost;
           signal.throwIfAborted();
           result = responseSchema.parse(snapshot(reply.result));
-          usage = usageSchema.parse(snapshot(reply.usage ?? {}));
         } catch (error) {
           captureFailed(error);
           throw error;
@@ -494,7 +501,12 @@ export async function runAgent<I, O>(
         }
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;
-        eachLedger((ledger) => ledger.charge(usage.cost));
+        charged = true;
+        try {
+          chargeAll(ledgers, usage.cost);
+        } catch (error) {
+          budgetStop(error);
+        }
         onUsage?.(Object.freeze(usage));
         return result;
       } catch (error) {
@@ -509,9 +521,18 @@ export async function runAgent<I, O>(
             harnessFatal(failure);
           }
         }
+        // A failed call costs what it reported, or nothing. Its own error matters more than a limit.
+        if (!charged && reportedCost !== undefined)
+          try {
+            chargeAll(ledgers, reportedCost);
+          } catch (stop) {
+            overrun ??= stop;
+          }
         if (!closed && !responded) failed(error);
         throw error;
       } finally {
+        endCall();
+        signal.removeEventListener('abort', endCall);
         pending.delete(operationId);
       }
     },
@@ -567,6 +588,7 @@ export async function runAgent<I, O>(
     const result = await raceAbort(work, signal);
     returned = true;
     signal.throwIfAborted();
+    if (overrun) latch(overrun, 'budget');
     if (fatal) throw fatal.error;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
     if (result !== undefined)

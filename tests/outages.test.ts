@@ -196,7 +196,7 @@ describe('isInfrastructure is not asked about failures that already have an orig
 
   test('an exhausted budget', async () => {
     const error = await run(ruled((ctx) => ctx.callModel()), { budget: { modelCalls: 0 } });
-    expect(error.origin).toBe('agent');
+    expect(error.origin).toBe('budget');
     expect(asked).not.toHaveBeenCalled();
   });
 

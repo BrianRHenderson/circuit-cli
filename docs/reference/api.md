@@ -166,7 +166,7 @@ An adapter for code that makes one model call and no tool calls. See [Single-cal
 runAgent<I, O>(agent: Agent<I, O>, options: RunOptions<I>, env?: Environment): Promise<CompletedExecution<I, O>>
 ```
 
-Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`), its infrastructure (`'infrastructure'`), the run around it (`'harness'`) or strict JSON capture (`'evidence'`) failed. For capture failures, inspect `error.evidenceError` for the path, reason and remediation hint.
+Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`), its budget (`'budget'`), its infrastructure (`'infrastructure'`), the run around it (`'harness'`) or strict JSON capture (`'evidence'`) failed. For capture failures, inspect `error.evidenceError` for the path, reason and remediation hint.
 
 ### `createEnvironment()`
 
@@ -238,7 +238,7 @@ Returns an adapter around your own AI SDK agent. `run(input, { model, tools, sig
 | `run` | `(input, context) => Promise<O>` | Builds and runs your agent with the injected `model`, `tools`, `signal`, `history` and `mode`. |
 | `live` | `LanguageModelV3` | Provider model used in live mode. Without it the adapter is mock-only. |
 | `pricing` | `{ perMillionInput, perMillionOutput, reference }` | Estimates each live call's cost from its token counts. |
-| `maxModelCallCost` | `number` | Guaranteed maximum cost of each provider call, used by run budgets. |
+| `maxModelCallCost` | `number` | Guaranteed maximum cost of each provider call, used by run budgets, and to let parallel calls overlap under any `cost` limit. |
 | `capabilities` | `Partial<Capabilities>` | Overrides the declared capabilities, for example `conversation: false`. Tools and models default to complete. |
 | `agentHash` | `string` | Fingerprint stored on records so baselines notice agent changes. Defaults to none. |
 

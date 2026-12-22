@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.16.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.16.0) - 2026-12-22
+
+### Breaking changes
+
+- An execution stopped by `budget` or `testBudget` has the origin `'budget'` on its `ExecutionError`, not `'agent'`. It still fails the trial. Update code that checks for `'agent'`, and tests that match the old messages.
+- `BudgetLedger` changed. `attempt()` and `dispatch()` are gone, and `cost` is read-only. Code that drives a ledger itself now calls `count()`, then `await reserve(signal, maximum)`, then `charge(cost)`, and finally the function that `reserve()` returned. Code that only creates one for `env.budgets` works as before.
+
+### Fixed
+
+- Parallel model calls work under a `cost` limit in `budget` or `testBudget`. The second call used to fail with "Cost budget exhausted or usage unknown". Calls now overlap when their `maxModelCallCost` fits in what is left, and otherwise take turns.
+- A model call that fails costs nothing unless it reported a cost. An outage used to block every later call under a `cost` limit, so `retries` could not help.
+- Costs add up exactly. Three calls at 0.10 no longer exceed a limit of 0.30.
+
+### Changed
+
+- Budget messages name the limit, its value and where it was set: "testBudget.modelCalls 8 reached (set in the project config)."
+
 ## [0.15.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.15.0) - 2026-12-22
 
 ### Added
