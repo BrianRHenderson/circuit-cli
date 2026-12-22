@@ -57,6 +57,17 @@ beforeAll(() => {
       await attachTwo(ctx);
       expect(ctx.artifacts).toEqual([]);
     });
+    test('attaches in a cleanup', options, async ({ attach, onCleanup }) => {
+      writeFileSync(log, 'closed');
+      onCleanup(() => attach(log));
+      expect(1).toBe(2);
+    });
+    test('attaches with always', { ...options, artifacts: 'always' }, attachTwo);
+    let late;
+    test('ends', options, ({ attach }) => {
+      late = attach;
+    });
+    test('attaches to an ended trial', options, () => late(log));
     test('attaches a missing file', options, ({ attach }) => attach('missing.txt'));
     test('attaches a folder', options, ({ attach }) => attach(${JSON.stringify(outside)}));
     let attempt = 0;
@@ -99,6 +110,10 @@ test('reports the expected verdicts', () => {
     ['attaches and passes', 'pass'],
     ['attaches and fails', 'fail'],
     ['attaches with never', 'pass'],
+    ['attaches in a cleanup', 'fail'],
+    ['attaches with always', 'pass'],
+    ['ends', 'pass'],
+    ['attaches to an ended trial', 'error'],
     ['attaches a missing file', 'error'],
     ['attaches a folder', 'error'],
     ['retries', 'pass'],
@@ -123,18 +138,26 @@ test('Circuit deletes no file that a test listed', () => {
   expect(attemptOf('adds files').artifacts).toEqual(added);
 });
 
-test('attach keeps a copy of each file as it was, only for an attempt that does not pass', () => {
-  const copies = attemptOf('attaches and fails').artifacts;
-  expect(copies.map((file) => [basename(file), readFileSync(file, 'utf8')])).toEqual([
+const copiesOf = (name: string) =>
+  attemptOf(name).artifacts.map((file) => [basename(file), readFileSync(file, 'utf8')]);
+
+test('attach keeps a copy of each file as it was, for an attempt that does not pass or with always', () => {
+  const both = [
     ['log.txt', 'first'],
     ['2-log.txt', 'second'],
-  ]);
+  ];
+  expect(copiesOf('attaches and fails')).toEqual(both);
+  expect(copiesOf('attaches with always')).toEqual(both);
+  expect(copiesOf('attaches in a cleanup')).toEqual([['log.txt', 'closed']]);
   expect(attemptOf('attaches and passes').artifacts).toEqual([]);
-  // One folder, for the failed attempt.
-  expect(readdirSync(join(store, 'attachments'))).toEqual([basename(dirname(copies[0]!))]);
+  const kept = ['attaches and fails', 'attaches with always', 'attaches in a cleanup'];
+  expect(readdirSync(join(store, 'attachments')).sort()).toEqual(
+    kept.map((name) => basename(dirname(attemptOf(name).artifacts[0]!))).sort(),
+  );
 });
 
 test('attach names a file it cannot copy', () => {
+  expect(attemptOf('attaches to an ended trial').error).toContain('the trial has ended. Await attach.');
   expect(attemptOf('attaches a missing file').error).toBe("Can't attach missing.txt: there is no such file.");
   expect(attemptOf('attaches a folder').error).toBe(`Can't attach ${outside}: it is not a file.`);
 });

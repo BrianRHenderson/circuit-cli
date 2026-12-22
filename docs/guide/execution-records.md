@@ -90,7 +90,7 @@ test('exports the invoice', async ({ run, attach }) => {
 });
 ```
 
-`attach` copies the file as it is at that moment to `.circuit/attachments/<trial ID>/` and leaves the original alone. The report lists the copy under `artifacts`. The `artifacts` setting applies as for records: with `on-failure`, Circuit deletes its copy when the attempt passes, and with `never` it makes none. A missing file or a folder is an error. Attached files are **not** [redacted](/guide/redaction).
+`attach` copies the file as it is at that moment to `.circuit/attachments/<trial ID>/` and leaves the original alone. The report lists the copy under `artifacts`. The `artifacts` setting applies as for records: with `on-failure`, Circuit deletes its copy when the attempt passes, and with `never` it makes none. It also works in an `onCleanup` callback, for example for the log of a server that you stop there. A missing file or a folder is an error. Attached files are **not** [redacted](/guide/redaction).
 
 You can also push a path to the trial's `artifacts` list, which only lists it in the report. Circuit never deletes a file that it didn't make.
 

@@ -82,7 +82,7 @@ export async function saveBaseline(
 ) {
   const path = baselinePath(directory, name);
   const content = JSON.stringify(data, null, 2);
-  await mkdir(join(directory, 'baselines'), { recursive: true });
+  await mkdir(join(directory, baselinesFolder), { recursive: true });
   const publish = update
     ? (temporary: string) => renameOver(temporary, path)
     : (temporary: string) => publishNew(temporary, path, content);

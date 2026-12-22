@@ -36,20 +36,32 @@ export function testArtifacts(config: Pick<Config, 'artifacts' | 'directory' | '
     else if (config.artifacts === 'always') env.artifacts.push(await store(record));
   }
 
-  /** Copies right away, because the test may change or remove the file before the verdict is known. */
+  const finished = new Set<string>();
+
+  /**
+   * Copies right away, because the test may change or remove the file before the verdict is known.
+   * Works until `finalize`, so also in a cleanup, which runs after the attempt's signal is aborted.
+   */
   async function attach(env: TrialEnvironment, path: string) {
-    env.signal.throwIfAborted();
+    const refuseLate = () => {
+      if (finished.has(env.trialId)) throw Error(`Can't attach ${path}: the trial has ended. Await attach.`);
+    };
+    refuseLate();
     const file = await stat(path).catch(() => undefined);
     if (!file?.isFile()) throw Error(`Can't attach ${path}: ${file ? 'it is not a file' : 'there is no such file'}.`);
     if (config.artifacts === 'never') return;
     const copies = attached.get(env.trialId) ?? new Set();
     attached.set(env.trialId, copies);
     const copy = await copyInto(attachments(env.trialId), path);
+    // The test didn't wait for this copy, and nothing would list or remove it now.
+    if (finished.has(env.trialId)) await rm(copy, { force: true });
+    refuseLate();
     copies.add(copy);
     env.artifacts.push(copy);
   }
 
   async function finalize(result: Attempt) {
+    finished.add(result.trialId);
     const copies = attached.get(result.trialId);
     if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
       if (copies) {
