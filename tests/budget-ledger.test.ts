@@ -106,6 +106,19 @@ describe('cost limits', () => {
     expect(seen.calls).toBe(1);
   });
 
+  test('executions that wait on a shared and an own ledger all finish', async () => {
+    const shared = new BudgetLedger({ cost: 4 }, { name: 'testBudget' });
+    const { call, seen } = meter(0.01);
+    const env = () => ({ ...createEnvironment(), budgets: [shared] });
+    // Maximums of 1 make calls wait on both: 12 for 4 places on the shared ledger, 3 for 1 on each own.
+    const busy = agent(parallel(3, call), 1);
+    const records = await Promise.all(Array.from({ length: 4 }, () => run(busy, { cost: 1.5 }, env(), 2000)));
+    expect(records.map((record) => record.status)).toEqual(Array(4).fill('completed'));
+    expect(seen.calls).toBe(12);
+    expect(seen.peak).toBeGreaterThan(1);
+    expect((await run(agent(parallel(1, call), 1), { cost: 1.5 }, env(), 2000)).status).toBe('completed');
+  });
+
   test('a waiting call stops when the execution times out', async () => {
     let calls = 0;
     const hung = () => (calls++, new Promise<never>(() => {}));
