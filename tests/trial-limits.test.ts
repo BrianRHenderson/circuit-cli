@@ -153,7 +153,7 @@ test('several runs, a slow judge and hung trials in a Circuit test', { timeout: 
       import { test, expect } from './dist/index.js';
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
       const judge = { async evaluate(evidence, { criterion }) {
-        await wait(700);
+        await wait(1700);
         return { criterion, verdict: 'pass', explanation: 'Fine.', evidence: [{ eventId: evidence.events.at(-1).id }],
           evaluator: { provider: 'local', model: 'slow' } };
       } };
@@ -161,7 +161,7 @@ test('several runs, a slow judge and hung trials in a Circuit test', { timeout: 
       test('many runs', { timeout: 1200 }, async ({ run }) => {
         for (let i = 0; i < 12; i++) await run(async () => { await wait(200); return 'ok'; }, { input: null });
       });
-      test('slow judge', { timeout: 100, evaluator: judge }, async ({ run }) => {
+      test('slow judge', { timeout: 1000, evaluator: judge }, async ({ run }) => {
         await expect(await run(() => 'ok', { input: null })).toMeetCriterion('is polite');
       });
       test('hung trials', { trialTimeout: 100, trials: 3 }, async ({ onCleanup }) => {
