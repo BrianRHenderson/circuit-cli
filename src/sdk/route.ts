@@ -10,28 +10,51 @@ export interface Pricing {
   reference: string;
 }
 
+/** Replacements by path, such as `chat.completions.create`. */
+export type Routes = Readonly<Record<string, Function>>;
+
 /**
- * A view of `root` where the method at `path` (such as `['chat', 'completions', 'create']`) is
- * `replacement`. Everything else, including the original client, is untouched.
+ * A view of `root` where the methods named in `routes` are replaced, as far as it has them.
+ * Everything else, including the original client, is untouched.
  */
-function replaceMethod<T extends object>(root: T, path: readonly string[], replacement: Function): T {
-  const [head, ...rest] = path;
+function replaceMethods<T extends object>(root: T, routes: Routes, prefix = ''): T {
   return new Proxy(root, {
     get(target, key, receiver) {
-      if (key !== head) return Reflect.get(target, key, receiver);
-      if (!rest.length) return replacement;
-      const child = Reflect.get(target, key, receiver);
-      if (!child || typeof child !== 'object') throw Error('The client has no ' + path.join('.'));
-      return replaceMethod(child as object, rest, replacement);
+      const value = Reflect.get(target, key, receiver);
+      const path = prefix + String(key);
+      if (typeof value === 'function') return Object.hasOwn(routes, path) ? routes[path] : value;
+      const leads = value && typeof value === 'object' && Object.keys(routes).some((route) => route.startsWith(path + '.'));
+      return leads ? replaceMethods(value, routes, path + '.') : value;
     },
   });
 }
 
+type Fetch = (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
 interface ConfigurableClient {
   withOptions(options: Record<string, unknown>): object;
 }
-const isConfigurable = (client: object): client is ConfigurableClient =>
+export const isConfigurable = (client: object): client is ConfigurableClient =>
   typeof (client as Partial<ConfigurableClient>).withOptions === 'function';
+
+/** A copy of an SDK client that sends its requests through `fetch`. */
+function withFetch<T extends object>(client: T & ConfigurableClient, fetch: Fetch, options: Record<string, unknown> = {}): T {
+  const copy = client.withOptions({ ...options, fetch }) as T & { fetch?: unknown };
+  // A subclass with its own constructor can drop the option.
+  if (copy !== client && 'fetch' in copy) copy.fetch = fetch;
+  return copy;
+}
+
+/** What a `fetch` call sends, and where. */
+function describeRequest(url: string | URL | Request, init?: RequestInit) {
+  const request = url instanceof Request ? url : undefined;
+  const href = request?.url ?? String(url);
+  return {
+    method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
+    href,
+    // Both SDKs probe `fetch` with a data: URL before an upload. It never reaches the network.
+    probe: href.startsWith('data:'),
+  };
+}
 
 /**
  * A copy of an SDK client that can't reach the network, for mock mode. The SDK's other methods keep
@@ -39,25 +62,62 @@ const isConfigurable = (client: object): client is ConfigurableClient =>
  * `fetch` as a connection error, so the fault is recorded on the execution too, with the request.
  * A client without `withOptions`, such as a hand-written fake, is returned as it is.
  */
-function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrapper: string, path: readonly string[]): T {
+function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrapper: string, routes: Routes): T {
   if (!isConfigurable(client)) return client;
-  const guard = async (url: string | URL | Request, init?: RequestInit) => {
-    const request = url instanceof Request ? url : undefined;
-    const href = request?.url ?? String(url);
-    // Both SDKs probe `fetch` with a data: URL before an upload. It never reaches the network.
-    if (href.startsWith('data:')) return new Response();
+  const guard: Fetch = async (url, init) => {
+    const { method, href, probe } = describeRequest(url, init);
+    if (probe) return new Response();
     const { origin, pathname } = new URL(href);
     const error = Error(
-      `${wrapper} blocked ${init?.method ?? request?.method ?? 'GET'} ${origin}${pathname} in mock mode. ` +
-        `Only ${path.join('.')} can be scripted.`,
+      `${wrapper} blocked ${method} ${origin}${pathname} in mock mode. ` +
+        `Only ${Object.keys(routes).join(', ')} can be scripted.`,
     );
     ctx.fault?.(error);
     throw error;
   };
-  const blocked = client.withOptions({ fetch: guard, maxRetries: 0 }) as T & { fetch?: unknown };
-  // A subclass with its own constructor can drop the option.
-  if (blocked !== client && 'fetch' in blocked) blocked.fetch = guard;
-  return blocked;
+  return withFetch(client, guard, { maxRetries: 0 });
+}
+
+/** True when `copy` has the same plain settings as `client`, such as its base URL and key. */
+function sameSettings(client: object, copy: object) {
+  const plain = (value: object) =>
+    Object.entries(value).filter(([, setting]) => setting === null || !['object', 'function'].includes(typeof setting));
+  const settings = plain(copy);
+  return (
+    plain(client).every(([key, setting]) => Reflect.get(copy, key) === setting) &&
+    settings.every(([key, setting]) => Reflect.get(client, key) === setting)
+  );
+}
+
+/**
+ * A copy of an SDK client for live mode that reports the requests its other methods send. The routed
+ * methods use the original client, so what this copy sends isn't in the record. A `GET` runs no
+ * model. A client that can't be copied faithfully is returned as it is, because its live calls
+ * matter more than this check.
+ */
+function observeNetwork<T extends object>(client: T, ctx: ExecutionContext): T {
+  if (!isConfigurable(client) || !('fetch' in client)) return client;
+  const original = client as { fetch: Fetch };
+  try {
+    const copy = withFetch(client as T & ConfigurableClient, async (url, init) => {
+      const { method, probe } = describeRequest(url, init);
+      if (method !== 'GET' && !probe) ctx.unrecorded?.('models');
+      return original.fetch.call(undefined, url, init);
+    });
+    return sameSettings(client, copy) ? copy : client;
+  } catch {
+    return client;
+  }
+}
+
+/**
+ * Runs one of the SDK's own helpers, such as `parse`, on a reply that Circuit already has. The helper
+ * gets it as the answer to its request, so it handles a scripted reply exactly like a real one.
+ */
+export function replay(client: ConfigurableClient, path: string, reply: unknown, ...args: unknown[]) {
+  const answer = JSON.stringify(reply);
+  const offline = withFetch(client, async () => new Response(answer, { headers: { 'content-type': 'application/json' } }), { maxRetries: 0 });
+  return callOriginal(offline, path, ...args);
 }
 
 /**
@@ -74,34 +134,34 @@ const privateFieldMethods: ReadonlySet<string | symbol> = new Set([
 ]);
 
 /**
- * `client` with the method at `path` replaced for one execution. In mock mode every other method is
- * cut off from the network. `withOptions()` returns another wrapped client. `replacement` gets the
- * client the wrapped one stands for.
+ * `client` with the methods in `routes` replaced for one execution. In mock mode every other method is
+ * cut off from the network; in live mode it lowers model coverage. `withOptions()` returns another
+ * wrapped client. `routes` gets the client the wrapped one stands for.
  */
 export function wrapClient<T extends object>(
   client: T,
   ctx: ExecutionContext,
   wrapper: string,
-  path: readonly string[],
-  replacement: (client: T) => Function,
+  routes: (client: T) => Routes,
 ): T {
-  const base = ctx.mode === 'mock' ? blockNetwork(client, ctx, wrapper, path) : client;
-  return new Proxy(replaceMethod(base, path, replacement(base)), {
+  const replaced = routes(client);
+  const base = ctx.mode === 'mock' ? blockNetwork(client, ctx, wrapper, replaced) : observeNetwork(client, ctx);
+  return new Proxy(replaceMethods(base, replaced), {
     get(target, key, receiver) {
-      if (key === 'withOptions' && isConfigurable(base))
-        return (options: Record<string, unknown>) =>
-          wrapClient(base.withOptions(options) as T, ctx, wrapper, path, replacement);
+      if (key === 'withOptions' && isConfigurable(client))
+        return (options: Record<string, unknown>) => wrapClient(client.withOptions(options) as T, ctx, wrapper, routes);
       const value = Reflect.get(target, key, receiver);
       return privateFieldMethods.has(key) && typeof value === 'function' ? value.bind(base) : value;
     },
   });
 }
 
-/** Calls the method at `path` on the real client, with `this` set to its owner. */
-export function callOriginal(root: object, path: readonly string[], ...args: unknown[]): Promise<unknown> {
+/** Calls the method at `path`, such as `chat.completions.create`, with `this` set to its owner. */
+export function callOriginal(root: object, path: string, ...args: unknown[]): Promise<unknown> {
+  const names = path.split('.');
   let owner: any = root;
-  for (const key of path.slice(0, -1)) owner = owner[key];
-  return owner[path.at(-1)!](...args);
+  for (const name of names.slice(0, -1)) owner = owner[name];
+  return owner[names.at(-1)!](...args);
 }
 
 /** Circuit's signal, plus the caller's own request signal if it passed one. */
