@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Judge verdicts follow the requirement, not its wording (0.13.0)
+
+- **Only `actions` asks for a cited tool call.** The test author names the tools, and Circuit checks each one. **Rejected:** matching words such as "completed" or "created", which cancelled correct passes on agents with no tools; and keeping the word list as a warning, which would appear on correct passes just as often.
+- **A failed critical criterion marks the trial critical, even if the test catches the error.** The finding carries the mark, and the trial reads its findings, so the matcher needs no access to the trial. **Rejected:** renaming the field, since authors already expect it to work.
+- **Only a failed verdict is a violation.** An inconclusive verdict or a judge error leaves the trial inconclusive or errored, and an outage can still be retried. The exception is a trial that already had a critical failure the test caught. A later outage makes it an error, but the violation still counts and the trial is not retried, as with `critical(fn)`. **Rejected:** counting every error, as `critical(fn)` does, because a judge that can't decide hasn't shown that anything went wrong.
+- **Accepted limit.** Only verdicts that arrive before the trial ends count. If another check in `Promise.all` rejects first, a later critical failure is missed. `critical(fn)` has the same limit.
+
 ## 2026-12-22: Trials don't share data, and cleanup stays in the evidence folder (0.12.1)
 
 - **Only files inside `directory` are deleted.** The real path of the file's folder decides, so a link inside the evidence folder can't lead cleanup outside it. If the location can't be resolved, the file is kept. A listed file that is already gone is not an error, since there is nothing left to clean up. **Rejected:** deleting nothing, which would leave a passing test's evidence behind under `on-failure`; and comparing path text, which links and `..` can defeat.

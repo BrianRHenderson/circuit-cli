@@ -49,6 +49,17 @@ describe('terminal reporter', () => {
     expect(text).toMatch(/agent\.started → \d+ agent\.completed/);
   });
 
+  test('a critical violation explains a failure above the pass rate', async () => {
+    const report = await runTrials(
+      async (env) => {
+        if (env.trial === 1) await env.critical(() => circuitExpect(1).toBe(2));
+      },
+      { trials: 4, minPassRate: 0.5 },
+    );
+    const failed = { ...(await testCase('leaks', 1)), verdict: report.verdict, report: { ...report, testId: 'leaks', fixtureHash: null, configHash: 'x' } };
+    expect(terminal(run([failed]))).toContain('3/4 passed (75.0%), 1 failed, 1 critical violation');
+  });
+
   test('several trials show counts, the intervals that differ and the failing trial', async () => {
     const text = terminal(run([await testCase('flaky', 4, [2])]));
     // A plain Error from the test body is a harness error, not an agent failure.
@@ -60,7 +71,7 @@ describe('terminal reporter', () => {
 
   test('verbose keeps the full output', async () => {
     const text = terminal(run([await testCase('greets', 1)]), { verbose: true });
-    expect(text).toContain('1/1 passed (100.0%), 0 failed, 0 errors, 0 inconclusive, 0 missing');
+    expect(text).toContain('1/1 passed (100.0%), 0 failed, 0 critical violations, 0 errors, 0 inconclusive, 0 missing');
     expect(text).toContain('Recorded success (1/1): 95% Wilson interval');
     expect(text).toContain('Conclusive success (1/1): 95% Wilson interval');
   });

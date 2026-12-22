@@ -53,7 +53,7 @@ await expect(record).toMeetCriterion({
 | `required` | Phrases the answer must contain |
 | `prohibited` | Phrases the answer must not contain |
 | `actions` | Tools that must have succeeded. A pass must cite a successful event for each. |
-| `critical` | Marks the requirement as critical |
+| `critical` | In `toMeetCriterion`, one failed verdict fails the whole test, whatever `minPassRate` is, and an inconclusive verdict doesn't count as a failure. `evaluateRequirements` only returns findings, so check them yourself. In [judge tests](/guide/judge-tests), a false pass fails the case. |
 | `passWhen` | What a passing answer looks like, in your words. The judge decides by it. |
 | `failWhen` | What a failing answer looks like |
 
@@ -159,7 +159,7 @@ Circuit doesn't take a judge's word for it:
 - A pass or fail must cite at least one event or [state entry](/guide/fixtures#checking-the-record-not-just-the-trace), and every cited ID must exist.
 - An `excerpt` must actually appear in the cited event.
 - The returned `criterion` must match the one asked.
-- A **pass that claims an action**, such as "refund issued", without citing a successful tool event is downgraded to inconclusive. A state entry doesn't count as one. The same applies to each tool named in `actions`.
+- A pass must cite a successful tool event for each tool named in the requirement's `actions`, or it is downgraded to inconclusive. A state entry doesn't count as one. Circuit doesn't guess actions from the wording, so list them when the criterion is about something the agent did.
 
 ## Calibration
 

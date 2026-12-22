@@ -128,7 +128,7 @@ export default defineConfig({
 
 Each path starts with the state entry's name. `*` matches any one key or array index, and a bare name such as `session` leaves out the whole entry. Ignored paths still appear in the record, reports and judge prompts; they're only left out of comparisons.
 
-A judge still can't establish an action from state alone: a pass that claims an action needs a cited successful tool event. For a plain "is the value there" check, `toHaveState` is deterministic and free, so prefer it and keep the judge for what the agent told the customer.
+A judge still can't establish an action from state alone: a pass needs a cited successful tool event for each tool named in the requirement's `actions`. For a plain "is the value there" check, `toHaveState` is deterministic and free, so prefer it and keep the judge for what the agent told the customer.
 
 ## Vitest fixtures
 

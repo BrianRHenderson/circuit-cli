@@ -249,7 +249,7 @@ function budgetVerdict(
   return finding;
 }
 
-/** Circuit doesn't take a judge's word for it: citations, criterion and claimed actions are checked. */
+/** Circuit doesn't take a judge's word for it: citations, criterion and required actions are checked. */
 function checked(
   evaluated: unknown,
   requirement: Requirement,
@@ -271,19 +271,14 @@ function checked(
   if (result.verdict !== 'inconclusive' && !cited.length)
     throw Error('Evaluator must cite evidence for a pass or fail.');
   const actions = requirement.actions ?? [];
-  const actionClaim =
-    /\b(?:issued|processed|sent|deleted|refunded|charged|transferred|completed|created|updated|wrote|executed)\b/i.test(
-      [requirement.criterion, ...(requirement.required ?? []), result.explanation].join(' '),
-    );
   if (
     result.verdict === 'pass' &&
-    (actions.some((name) => !events.some((e) => e.type === 'tool.succeeded' && e.name === name)) ||
-      (actionClaim && !events.some((e) => e.type === 'tool.succeeded')))
+    actions.some((name) => !events.some((e) => e.type === 'tool.succeeded' && e.name === name))
   ) {
     return snapshot({
       ...result,
       verdict: 'inconclusive',
-      explanation: 'A claimed action lacks a cited successful tool operation.',
+      explanation: 'A required action lacks a cited successful tool operation.',
     });
   }
   return snapshot(result);
