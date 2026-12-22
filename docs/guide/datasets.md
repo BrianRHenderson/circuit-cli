@@ -136,6 +136,7 @@ The report of each case has its `fixtureHash`, so a baseline comparison shows ro
 
 `selectDataset` throws when:
 
+- two cases have the same ID
 - an ID in `ids` doesn't exist
 - `tags` is invalid, or a row's `tags` isn't an array of strings
 - nothing matches the filters

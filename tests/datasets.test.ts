@@ -79,6 +79,7 @@ unit('checks the tags of every row and intersects IDs with any requested tag', (
       { ids: ['a'] },
     ),
   ).toThrow('Case b: tags must be an array of strings.');
+  expect(() => selectDataset([...rows, rows[3]!], { ids: ['a'] })).toThrow('Duplicate case ID: d');
   expect(() => selectDataset([{ id: 'a', tags: ['fast'] }] as never)).toThrow('dataset or loadDataset returns');
   expect(() => selectDataset(rows, { ids: ['missing'] })).toThrow('Unknown');
   expect(() => selectDataset(rows, { tags: ['missing'] })).toThrow('no rows');

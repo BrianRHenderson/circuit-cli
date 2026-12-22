@@ -76,10 +76,15 @@ export function selectDataset<T>(
   if (!Array.isArray(rows) || !rows.length) throw Error('Dataset must be a nonempty array.');
   if (!rows.every((row) => row && typeof row === 'object' && typeof row.id === 'string' && Object.hasOwn(row, 'value')))
     throw Error('selectDataset takes the cases that dataset or loadDataset returns.');
+  const known = new Set<string>();
+  for (const { id } of rows) {
+    // Two datasets joined together can repeat an ID, and a sample could then hold one case twice.
+    if (known.has(id)) throw Error('Duplicate case ID: ' + id);
+    known.add(id);
+  }
   const idSet = filterSet('IDs', ids),
     tagSet = filterSet('Tags', tags);
   if (idSet) {
-    const known = new Set(rows.map((row) => row.id));
     const unknown = [...idSet].filter((id) => !known.has(id));
     if (unknown.length) throw Error('Unknown dataset IDs: ' + unknown.join(', '));
   }
