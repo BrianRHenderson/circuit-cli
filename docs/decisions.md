@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Review decisions must agree with the case (0.40.0)
+
+- **A reviewed case can't be ambiguous, or decided against its own `expected`.** `reviewed` is what puts a case in the scored set, so a decision that contradicts it means one of the two is wrong, and only a person knows which. This changes the 0.25.0 rule that `reviewDecision` does nothing. **Rejected:** skipping such a case, because a smaller scored set is easy to miss.
+- **Only the current decision is checked, and only on reviewed cases.** `firstReviewDecision` is the history of a disagreement, and an unreviewed case is not scored.
+- **A reviewed case that expects `inconclusive` has no `reviewDecision`.** The field has no such value, and `circuit review` removed it when it accepted one, so its files still load. The error says to remove the field.
+
 ## 2026-12-22: Formatting and lint checks (0.39.3)
 
 - **oxlint for linting.** It is one package without plugins to keep in step, and it checks import order and import cycles, which the 0.9.0 review found by hand. Only cycles at run time are refused: a type-only import is gone after the build, so it can't cause a load-order bug. **Rejected:** ESLint with typescript-eslint, which needs several packages for the same rules.

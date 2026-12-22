@@ -19,6 +19,29 @@ const toolCallSchema = z.strictObject({
   error: text.optional(),
 });
 
+const reviewDecisionSchema = z.enum(['pass', 'fail', 'ambiguous']);
+
+/** Why a case's current review decision rules out scoring it, or undefined when nothing conflicts. */
+function reviewConflict(item: {
+  id: string;
+  expected: string;
+  reviewed?: boolean;
+  reviewDecision?: z.infer<typeof reviewDecisionSchema>;
+}) {
+  const { id, expected, reviewed, reviewDecision } = item;
+  if (!reviewed || reviewDecision === undefined || reviewDecision === expected) return undefined;
+  const ambiguous = reviewDecision === 'ambiguous';
+  const conflict = ambiguous
+    ? `"ambiguous" conflicts with reviewed true in case ${id}`
+    : `"${reviewDecision}" conflicts with expected "${expected}" in reviewed case ${id}`;
+  // No decision matches an inconclusive verdict, so a case that is settled as inconclusive has none.
+  if (expected === 'inconclusive')
+    return `${conflict}. Remove reviewDecision if inconclusive is the final verdict, or set reviewed to false`;
+  return ambiguous
+    ? `${conflict}. Set reviewed to false, or resolve the case and update reviewDecision`
+    : `${conflict}. Make them agree, or set reviewed to false`;
+}
+
 const caseSchema = z
   .strictObject({
     /** Names the case's test. Stable across runs, so reports and baselines can match it. */
@@ -35,10 +58,12 @@ const caseSchema = z
     expected: verdictSchema,
     /** Only reviewed cases run in `test.judge`. */
     reviewed: z.boolean().optional(),
-    // Written by `circuit review` before 0.25.0, and accepted so that older files still load.
+    // The next four were written by `circuit review` before 0.25.0, and are optional.
     proposal: verdictSchema.optional(),
-    reviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
-    firstReviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
+    /** The reviewer's current decision. A reviewed case can't have one that disagrees with `expected`. */
+    reviewDecision: reviewDecisionSchema.optional(),
+    /** The reviewer's first decision, kept as history. It may disagree with everything else. */
+    firstReviewDecision: reviewDecisionSchema.optional(),
     reviewNote: z.string().optional(),
     origin: z.enum(['hand', 'recording', 'generated']).optional(),
     /** For generated cases: the model that wrote it and a hash of the prompt it got. `circuit generate` wrote it before 0.24.0. */
@@ -56,6 +81,8 @@ const caseSchema = z
       ctx.addIssue({ code: 'custom', message: 'a case with output also needs input' });
     if (!short && (value.input !== undefined || value.toolCalls !== undefined))
       ctx.addIssue({ code: 'custom', message: 'input and toolCalls go with output, not record' });
+    const conflict = reviewConflict(value);
+    if (conflict) ctx.addIssue({ code: 'custom', path: ['reviewDecision'], message: conflict });
   });
 
 export type JudgeCase = z.infer<typeof caseSchema>;
