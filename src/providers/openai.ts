@@ -22,6 +22,7 @@ export interface OpenAIEvaluatorOptions {
    * model, such as `none`, `low`, `medium` or `high`. Unset uses the model's default.
    */
   effort?: string;
+  /** The highest cost of one call, which is what each call counts as in a `runBudget`. */
   maxModelCallCost?: number;
 }
 
@@ -98,7 +99,7 @@ export function openAIEvaluator(options: OpenAIEvaluatorOptions): Evaluator {
   );
 }
 
-type OllamaOptions = Omit<OpenAIEvaluatorOptions, 'provider' | 'apiKey' | 'maxModelCallCost'>;
+type OllamaOptions = Omit<OpenAIEvaluatorOptions, 'provider' | 'apiKey'>;
 
 /** A structured-output client for a local Ollama server, through its OpenAI-compatible API. */
 export function ollamaModel(options: OllamaOptions): StructuredModel {
@@ -111,8 +112,9 @@ export function ollamaModel(options: OllamaOptions): StructuredModel {
 
 /**
  * A judge that runs a local Ollama model through Ollama's OpenAI-compatible API. No key and no
- * network beyond `baseURL` (default `http://localhost:11434/v1`). Cost isn't reported.
+ * network beyond `baseURL` (default `http://localhost:11434/v1`). Set
+ * `maxModelCallCost: 0` to run it under a `runBudget` with a cost limit.
  */
 export function ollamaEvaluator(options: OllamaOptions): Evaluator {
-  return modelEvaluator({ provider: 'ollama', model: options.model }, ollamaModel(options));
+  return modelEvaluator({ provider: 'ollama', model: options.model }, ollamaModel(options), options.maxModelCallCost);
 }

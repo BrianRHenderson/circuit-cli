@@ -22,7 +22,7 @@ export interface WrapAiAgentOptions<I, O> {
   /** The provider model for live mode. Without it the adapter is mock-only. */
   live?: LanguageModelV3;
   pricing?: Pricing;
-  /** Guaranteed maximum cost of each provider call, in the run currency. */
+  /** The highest cost of one provider call, in the run currency. */
   maxModelCallCost?: number;
   /** Overrides for the declared capabilities, for example `conversation: false`. */
   capabilities?: Partial<Capabilities>;

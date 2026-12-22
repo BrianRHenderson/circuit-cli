@@ -71,7 +71,7 @@ Tools are declared as Zod object schemas. Circuit supplies their behavior throug
 | `temperature` | `number` | Passed to generation |
 | `seed` | `number` | Passed to generation |
 | `pricing` | `{ perMillionInput, perMillionOutput, reference }` | Enables cost estimates |
-| `maxModelCallCost` | `number` | Guaranteed upper bound on each model call's cost, for hard [run budgets](/guide/budgets#run-budgets) and [parallel calls](/guide/budgets#how-enforcement-works) under any `cost` limit |
+| `maxModelCallCost` | `number` | The highest cost of one model call. Lets [parallel calls](/guide/budgets#how-enforcement-works) overlap under a `cost` limit, and is what a call without a reported cost counts as in a [run budget](/guide/budgets#what-a-call-costs) |
 
 ## What gets recorded
 

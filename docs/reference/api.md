@@ -227,7 +227,7 @@ Returns an adapter around your own AI SDK agent. `run(input, { model, tools, sig
 | `run` | `(input, context) => Promise<O>` | Builds and runs your agent with the injected `model`, `tools`, `signal`, `history` and `mode`. |
 | `live` | `LanguageModelV3` | Provider model used in live mode. Without it the adapter is mock-only. |
 | `pricing` | `{ perMillionInput, perMillionOutput, reference }` | Estimates each live call's cost from its token counts. |
-| `maxModelCallCost` | `number` | Guaranteed maximum cost of each provider call, used by run budgets, and to let parallel calls overlap under any `cost` limit. |
+| `maxModelCallCost` | `number` | The highest cost of one provider call. Lets parallel calls overlap under a `cost` limit. A run budget counts it for a call that reports no cost. |
 | `capabilities` | `Partial<Capabilities>` | Overrides the declared capabilities, for example `conversation: false`. Tools and models default to complete. |
 | `agentHash` | `string` | Fingerprint stored on records so baselines notice agent changes. Defaults to none. |
 

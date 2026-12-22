@@ -1,8 +1,8 @@
 // `budget` and `testBudget`: the limits a worker checks itself, before and after each model call.
-// The run budget, which spans workers, has its own ledger in run-budget.ts.
+// The run budget, which spans workers, keeps the same books in run-budget.ts.
 import { z } from 'zod';
 import { budgetSchema, raceAbort } from './internal.js';
-import { costUnits, unitsToCost } from './run-budget.js';
+import { costUnits, unitsToCost } from './cost-units.js';
 
 export interface Budget {
   modelCalls?: number;
@@ -79,10 +79,15 @@ export class BudgetLedger {
       throw Error(`Invalid maxModelCallCost: ${maximum}. Use zero or a positive number.`);
     }
   }
-  private admits(call: InFlight) {
-    if (this.cap === undefined) return true;
+  /** Throws when no more calls may start: spending has reached the cost limit, or is unknown. */
+  assertOpen() {
+    if (this.cap === undefined) return;
     this.assertKnown();
     if (this.spent >= this.cap) this.stop('cost', 'reached', this.spentText());
+  }
+  private admits(call: InFlight) {
+    if (this.cap === undefined) return true;
+    this.assertOpen();
     if (!this.inFlight.size) return true;
     let committed = this.spent;
     for (const { maximum } of [...this.inFlight, call]) {

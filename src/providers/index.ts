@@ -20,6 +20,7 @@ export interface CreateEvaluatorOptions {
   apiKey?: string;
   baseURL?: string;
   timeout?: number;
+  /** The highest cost of one call, which is what each call counts as in a `runBudget`. */
   maxModelCallCost?: number;
   fetch?: typeof fetch;
 }
@@ -28,14 +29,12 @@ type ProviderSettings = Omit<CreateEvaluatorOptions, 'provider'>;
 /** A provider supplies only its structured model; judges are built on top of it the same way for all. */
 interface ProviderEntry {
   keyVariable?: string;
-  /** False when the provider reports no cost, so a per-call cost cap can't apply. */
-  reportsCost?: false;
   model(settings: ProviderSettings): StructuredModel;
 }
 const registry: Record<ProviderName, ProviderEntry> = {
   anthropic: { keyVariable: 'ANTHROPIC_API_KEY', model: anthropicModel },
   openai: { keyVariable: 'OPENAI_API_KEY', model: openAIModel },
-  ollama: { reportsCost: false, model: ({ model, baseURL, timeout, fetch }) => ollamaModel({ model, baseURL, timeout, fetch }) },
+  ollama: { model: ({ model, baseURL, timeout, fetch }) => ollamaModel({ model, baseURL, timeout, fetch }) },
 };
 
 /** Picks the provider's entry and its API key. The environment key never goes to a custom baseURL. */
@@ -53,8 +52,7 @@ function resolve(options: CreateEvaluatorOptions): { name: ProviderName; entry: 
 /** Creates a judge for a provider named in config, such as `{ provider: 'claude', model }`. */
 export function createEvaluator(options: CreateEvaluatorOptions): Evaluator {
   const { name, entry, settings } = resolve(options);
-  const maxCost = entry.reportsCost === false ? undefined : settings.maxModelCallCost;
-  return modelEvaluator({ provider: name, model: settings.model }, entry.model(settings), maxCost);
+  return modelEvaluator({ provider: name, model: settings.model }, entry.model(settings), settings.maxModelCallCost);
 }
 
 /**

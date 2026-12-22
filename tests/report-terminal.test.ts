@@ -3,7 +3,7 @@ import { join, win32 } from 'node:path';
 import { defineAdapter, expect as circuitExpect, runAgent, runTrials } from '../src/index.js';
 import { terminal, type CaseReport, type RunReport } from '../src/report.js';
 import { displayLocation, runSummary } from '../src/report-terminal.js';
-import { RunBudgetLedger } from '../src/run-budget.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 import { explainGap } from '../src/inconclusive-message.js';
 import type { Finding } from '../src/matchers.js';
 
@@ -220,18 +220,16 @@ describe('readable numbers', () => {
   });
 
   test('the run budget is a short summary', () => {
-    const ledger = new RunBudgetLedger({ modelCalls: 2, cost: 0.5, evaluator: { modelCalls: 1 } });
-    ledger.reserve('a', 'agent', 0.1);
-    ledger.dispatch('a');
-    ledger.settle('a', 0.1);
-    ledger.reserve('b', 'agent', 0.2);
-    expect(() => ledger.reserve('c', 'agent', 0.1)).toThrow();
-    expect(lines({ runBudget: ledger.snapshot() })).toEqual([
-      'Run budget (hard)',
-      '  overall: 2 of 2 model calls, cost 0.1 of 0.5, 0.2 reserved',
-      '  agent: 2 model calls, cost 0.1, 0.2 reserved',
-      '  evaluator: 0 of 1 model call, cost 0',
-      '  blocked 1 call: Model call budget exhausted',
+    const budget = new RunBudgetCounter({ modelCalls: 2, cost: 0.5 });
+    budget.start();
+    budget.charge(0.1);
+    budget.start();
+    expect(lines({ runBudget: budget.snapshot() })).toEqual(['Run budget: 2 of 2 model calls, cost 0.1 of 0.5']);
+    expect(() => budget.start()).toThrow();
+    budget.charge();
+    expect(lines({ runBudget: budget.snapshot() })).toEqual([
+      'Run budget: 2 of 2 model calls, cost unknown, limit 0.5',
+      '  blocked 1 call: runBudget.modelCalls 2 reached.',
     ]);
   });
 });

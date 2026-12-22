@@ -121,13 +121,13 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `--update-baseline requires --save-baseline.` | `--update-baseline` alone | Add `--save-baseline <name>` |
 | `--update-baseline cannot be used with --rerun, which runs only the selected cases.` | Both flags together | Update the baseline from a full run |
 | `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
-| `Model call budget exhausted` | A [run budget](/guide/budgets#run-budgets) `modelCalls` limit was reached | Raise the limit or reduce calls |
-| `Cost budget exhausted` | A run budget cost cap would be exceeded | Raise the cap or lower `maxModelCallCost` |
-| `A guaranteed per-call maximum is required for a hard cost budget` | Hard cost enforcement and no `maxModelCallCost` | Set `maxModelCallCost`, or use `enforcement: 'soft'` |
+| `runBudget.modelCalls … reached.` or `runBudget.cost … reached: … spent.` | The [run budget](/guide/budgets#run-budgets) refused a call | Raise the limit or make fewer calls |
+| `runBudget.cost … can't be checked: a model call reported no cost, …` | A call under a run budget with a `cost` limit has no cost and no `maxModelCallCost` | [Set `maxModelCallCost`](/guide/budgets#what-a-call-costs) on the judge or adapter |
+| `Lost the run budget: …` | A worker couldn't reach the CLI, which keeps the run budget | Run the tests again. If it repeats, check that local connections to `127.0.0.1` are allowed. |
 | `Evaluator must declare budget-aware model dispatch` | A custom evaluator under a run budget without `budgetAware: true` | Route calls through `context.modelCall` and set `budgetAware: true` |
 | `fileConcurrency must be configured at project scope or with --file-concurrency.` | `fileConcurrency` in `suiteTest` or test options | Move it to `circuit.config.ts` |
 | `runBudget must be configured at project scope.` | `runBudget` in `suiteTest` or test options | Move it to `circuit.config.ts` |
-| `runBudget requires the Circuit CLI coordinator.` | A run budget with Vitest run directly | Run `circuit test` |
+| `runBudget needs the Circuit CLI. Run the tests with circuit test.` | A run budget with Vitest run directly | Run `circuit test` |
 | `test.extend is unsupported: …` | Vitest's extended fixtures run once, without Circuit's trials, settings or report | Use `setup` and `onCleanup`, or import `test` from `vitest` |
 | `Pass the options, such as timeout, with the rows: …` | Options before the callback of `test.each` or `test.for`, or a timeout after it | `test.each(rows, options)(name, callback)` |
 | `The appeal of judge … must be an evaluator or a judge.` | `appeal: { judge }`, the form before 0.29.0 | Pass the appeals judge itself: `appeal: judge` |

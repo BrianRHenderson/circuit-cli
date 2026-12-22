@@ -1,6 +1,6 @@
 import { redactRecord } from './redaction.js';
 import type { WorkerSettings } from './worker-settings.js';
-import { startBudgetSession } from './run-budget-ipc.js';
+import { connectRunBudget } from './run-budget-ipc.js';
 import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
 import { describe, test as base, type TestContext } from 'vitest';
 import { readFile, realpath, rm } from 'node:fs/promises';
@@ -216,7 +216,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { fileConcurrency: _scheduling, state: _comparison, ...hashedConfig } = config;
     const cliOverrides = collectCliOverrides(suite, local, cli, pinned);
     if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
-      throw Error('runBudget requires the Circuit CLI coordinator.');
+      throw Error('runBudget needs the Circuit CLI. Run the tests with circuit test.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = testLimit(config);
     /** Names the layer behind each limit of `key`, so a budget stop says which setting to change. */
@@ -236,160 +236,149 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         if (!expected || expected.id !== testId || expected.fixtureHash !== fixtureHash)
           throw Error('Rerun identity changed after preflight.');
       }
-      const session = runBudgetEndpoint ? await startBudgetSession(runBudgetEndpoint) : undefined;
       const { capture, finalize } = testArtifacts(config);
-      try {
-        const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
-        const report = await runTrials(
-          async (env) => {
-            env.budgets = [ledger];
-            if (runBudgetEndpoint && session)
-              env.runBudget = {
-                endpoint: runBudgetEndpoint,
-                generation: session.generation,
-                session,
-                enforcement: config.runBudget.enforcement ?? 'hard',
-              };
-            const softErrors: unknown[] = [];
-            const run: Run = async (agent, opts) => {
-              let limits: Config;
-              try {
-                limits = resolveConfig(
-                  config,
-                  { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
-                  cli ?? {},
-                );
-                if (limits.mode === 'live') markLive(env);
-                if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live))
-                  throw new ConfigurationError(liveCapabilityMessage(agent));
-              } catch (error) {
-                // Registered before it propagates, so a test that catches it still can't pass and the
-                // remaining trials aren't scheduled (36-1, 36-3).
-                if (error instanceof ConfigurationError) env.fault(error);
-                throw error;
-              }
-              const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
-              try {
-                const result = await runAgent(
-                  agent,
-                  {
-                    ...opts,
-                    mode: limits.mode,
-                    signal,
-                    timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
-                    // Passed below, as a ledger that knows where each limit was set.
-                    budget: undefined,
-                    testId,
-                    trial: env.trial,
-                    trialId: env.trialId,
-                    metadata: {
-                      ...projectMeta,
-                      ...metadata,
-                      ...opts.metadata,
-                      testHash,
-                      fixtureHash,
-                    },
-                  },
-                  { ...env, budgets: [...(env.budgets ?? []), new BudgetLedger(limits.budget, { setIn: setIn('budget', opts.budget) })] },
-                );
-                await capture(env, result);
-                return result;
-              } catch (error) {
-                if (error instanceof ExecutionError) {
-                  await capture(env, error.execution);
-                  // A capture failure invalidates the attempt even if the test catches this error.
-                  if (error.origin === 'evidence') env.fault(error);
-                }
-                throw error;
-              }
-            };
-            const context = Object.assign(Object.create(ctx), env, {
-              run,
-              conversation: conversations(run),
-              async soft(check: () => MaybePromise<void>) {
-                try {
-                  await check();
-                } catch (error) {
-                  softErrors.push(error);
-                }
-              },
-            });
-            await assertionScope.run(
-              {
-                findings: env.findings,
-                signal: env.signal,
-                redaction: config.redaction,
-                evaluator,
-                task,
-                evaluationEnabled: config.evaluation,
-                runBudget: env.runBudget,
-              },
-              async () => fn(context),
-            );
-            for (const verdict of ['error', 'fail', 'inconclusive']) {
-              const error = softErrors.find((e) => classify(e) === verdict);
-              if (error) throw error;
+      const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
+      const report = await runTrials(
+        async (env) => {
+          env.budgets = [ledger];
+          if (runBudgetEndpoint) env.runBudget = connectRunBudget(runBudgetEndpoint);
+          const softErrors: unknown[] = [];
+          const run: Run = async (agent, opts) => {
+            let limits: Config;
+            try {
+              limits = resolveConfig(
+                config,
+                { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
+                cli ?? {},
+              );
+              if (limits.mode === 'live') markLive(env);
+              if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live))
+                throw new ConfigurationError(liveCapabilityMessage(agent));
+            } catch (error) {
+              // Registered before it propagates, so a test that catches it still can't pass and the
+              // remaining trials aren't scheduled (36-1, 36-3).
+              if (error instanceof ConfigurationError) env.fault(error);
+              throw error;
             }
-          },
-          {
-            ...config,
-            timeout: trialLimit(config),
-            signal: ctx.signal,
-            setup,
-            finalize,
-          },
-        );
-        const configurationErrors = new Map<string, number>();
-        for (const trial of report.trials)
-          if (trial.configurationError && trial.error)
-            configurationErrors.set(trial.error, (configurationErrors.get(trial.error) ?? 0) + 1);
-        const stripConfigurationError = <T extends Attempt>(attempt: T): T => {
-          if (!attempt.configurationError) return attempt;
-          const { error: _error, ...rest } = attempt;
-          return rest as T;
-        };
-        const summary: TestReport = {
-          ...report,
-          trials: report.trials.map((trial) => ({
-            ...stripConfigurationError(trial),
-            attempts: trial.attempts.map(stripConfigurationError),
-          })),
-          ...(configurationErrors.size ? { configurationErrors: Array.from(configurationErrors, ([message, blockedTrials]) => ({ message, blockedTrials })) } : {}),
-          testId,
-          ...(cliOverrides.length ? { cliOverrides } : {}),
-          fixtureHash,
-          // fileConcurrency only schedules files and state.ignore only shapes comparisons, so neither
-          // changes what a test measures.
-          configHash: fingerprint({
-            ...hashedConfig,
-            redaction: { keys: config.redaction.keys ?? [] },
+            const signal = opts.signal ? AbortSignal.any([opts.signal, env.signal]) : env.signal;
+            try {
+              const result = await runAgent(
+                agent,
+                {
+                  ...opts,
+                  mode: limits.mode,
+                  signal,
+                  timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
+                  // Passed below, as a ledger that knows where each limit was set.
+                  budget: undefined,
+                  testId,
+                  trial: env.trial,
+                  trialId: env.trialId,
+                  metadata: {
+                    ...projectMeta,
+                    ...metadata,
+                    ...opts.metadata,
+                    testHash,
+                    fixtureHash,
+                  },
+                },
+                { ...env, budgets: [...(env.budgets ?? []), new BudgetLedger(limits.budget, { setIn: setIn('budget', opts.budget) })] },
+              );
+              await capture(env, result);
+              return result;
+            } catch (error) {
+              if (error instanceof ExecutionError) {
+                await capture(env, error.execution);
+                // A capture failure invalidates the attempt even if the test catches this error.
+                if (error.origin === 'evidence') env.fault(error);
+              }
+              throw error;
+            }
+          };
+          const context = Object.assign(Object.create(ctx), env, {
+            run,
+            conversation: conversations(run),
+            async soft(check: () => MaybePromise<void>) {
+              try {
+                await check();
+              } catch (error) {
+                softErrors.push(error);
+              }
+            },
+          });
+          await assertionScope.run(
+            {
+              findings: env.findings,
+              signal: env.signal,
+              redaction: config.redaction,
+              evaluator,
+              task,
+              evaluationEnabled: config.evaluation,
+              runBudget: env.runBudget,
+            },
+            async () => fn(context),
+          );
+          for (const verdict of ['error', 'fail', 'inconclusive']) {
+            const error = softErrors.find((e) => classify(e) === verdict);
+            if (error) throw error;
+          }
+        },
+        {
+          ...config,
+          timeout: trialLimit(config),
+          signal: ctx.signal,
+          setup,
+          finalize,
+        },
+      );
+      const configurationErrors = new Map<string, number>();
+      for (const trial of report.trials)
+        if (trial.configurationError && trial.error)
+          configurationErrors.set(trial.error, (configurationErrors.get(trial.error) ?? 0) + 1);
+      const stripConfigurationError = <T extends Attempt>(attempt: T): T => {
+        if (!attempt.configurationError) return attempt;
+        const { error: _error, ...rest } = attempt;
+        return rest as T;
+      };
+      const summary: TestReport = {
+        ...report,
+        trials: report.trials.map((trial) => ({
+          ...stripConfigurationError(trial),
+          attempts: trial.attempts.map(stripConfigurationError),
+        })),
+        ...(configurationErrors.size ? { configurationErrors: Array.from(configurationErrors, ([message, blockedTrials]) => ({ message, blockedTrials })) } : {}),
+        testId,
+        ...(cliOverrides.length ? { cliOverrides } : {}),
+        fixtureHash,
+        // fileConcurrency only schedules files and state.ignore only shapes comparisons, so neither
+        // changes what a test measures.
+        configHash: fingerprint({
+          ...hashedConfig,
+          redaction: { keys: config.redaction.keys ?? [] },
+        }),
+        ...(datasetSelection ? { datasetSelection } : {}),
+      };
+      Object.assign(ctx.task.meta, {
+        circuit: redactRecord(summary, config.redaction),
+      });
+      if (report.verdict === 'pass') return;
+      // CLI reporters read grouped diagnostics from the report. Standalone Vitest needs them in the error.
+      const details = [
+        ...(cli ? [] : configurationErrors.keys()),
+        ...report.trials
+          .filter(t => t.verdict !== 'pass')
+          .map(t => {
+            const errors = [t.configurationError ? undefined : t.error, ...t.cleanupErrors].filter(Boolean);
+            return errors.length ? 'Trial ' + t.trial + ' ' + errors.join(' | ') : '';
           }),
-          ...(datasetSelection ? { datasetSelection } : {}),
-        };
-        Object.assign(ctx.task.meta, {
-          circuit: redactRecord(summary, config.redaction),
-        });
-        if (report.verdict === 'pass') return;
-        // CLI reporters read grouped diagnostics from the report. Standalone Vitest needs them in the error.
-        const details = [
-          ...(cli ? [] : configurationErrors.keys()),
-          ...report.trials
-            .filter(t => t.verdict !== 'pass')
-            .map(t => {
-              const errors = [t.configurationError ? undefined : t.error, ...t.cleanupErrors].filter(Boolean);
-              return errors.length ? 'Trial ' + t.trial + ' ' + errors.join(' | ') : '';
-            }),
-        ].filter(Boolean).join('\n');
-        const message = String(
-          redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
-        );
-        if (report.verdict === 'inconclusive') throw new InconclusiveError(message);
-        const error = Error(message);
-        error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
-        throw error;
-      } finally {
-        await session?.close();
-      }
+      ].filter(Boolean).join('\n');
+      const message = String(
+        redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
+      );
+      if (report.verdict === 'inconclusive') throw new InconclusiveError(message);
+      const error = Error(message);
+      error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
+      throw error;
     }
     return { timeout, execute, registration: { caseId, fixtureHash } };
   }

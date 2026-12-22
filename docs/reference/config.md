@@ -55,7 +55,7 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `budget` | `{ modelCalls?, cost? }` | `{}` | Limits for each execution |
 | `testBudget` | `{ modelCalls?, cost? }` | `{}` | Limits across all trials and retries of a test |
-| `runBudget` | `{ modelCalls?, cost?, agent?, evaluator?, enforcement? }` | `{}` | Limits across the whole CLI run, every worker included. Project config only. See [Run budgets](/guide/budgets#run-budgets). |
+| `runBudget` | `{ modelCalls?, cost? }` | `{}` | Limits across the whole CLI run, every worker included. Project config only. See [Run budgets](/guide/budgets#run-budgets). |
 
 See [Budgets and timeouts](/guide/budgets).
 
