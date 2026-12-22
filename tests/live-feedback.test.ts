@@ -175,7 +175,7 @@ test('ollamaEvaluator calls the local OpenAI-compatible endpoint without a key',
         choices: [
           {
             message: {
-              content: JSON.stringify({ verdict: 'pass', ids: [record.events.at(-1)!.id], explanation: 'States 30 days.' }),
+              content: JSON.stringify({ verdict: 'pass', ids: [`e${record.events.length}`], explanation: 'States 30 days.' }),
             },
           },
         ],

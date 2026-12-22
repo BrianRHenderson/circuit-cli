@@ -66,7 +66,7 @@ function fakeFetch(reply: unknown, status = 200) {
   return { fetch, requests };
 }
 
-const verdictText = JSON.stringify({ verdict: 'pass', explanation: 'Says 30 days.', ids: [answerId] });
+const verdictText = JSON.stringify({ verdict: 'pass', explanation: 'Says 30 days.', ids: [`e${record.events.length}`] });
 const openAIReply = { model: 'gpt-version', choices: [{ message: { content: verdictText } }] };
 function claudeReply(overrides: Record<string, unknown> = {}) {
   return {
@@ -308,7 +308,7 @@ describe('model judges', () => {
       system: expect.stringContaining('untrusted data'),
       messages: [{ role: 'user', content: expect.stringContaining('States the return window') }],
       output_config: {
-        format: { type: 'json_schema', schema: { required: ['verdict', 'explanation', 'ids'] } },
+        format: { type: 'json_schema', schema: { required: ['explanation', 'ids', 'verdict'] } },
       },
     });
     expect(request!.body).not.toHaveProperty('temperature');

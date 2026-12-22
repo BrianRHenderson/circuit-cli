@@ -91,7 +91,7 @@ test('judge usage keeps only token counts, and drops a cached count above its to
   const record = await runAgent(() => 'ok', { input: 'x' });
   const reply = (extra: object) => ({
     model: 'v1',
-    text: JSON.stringify({ verdict: 'pass', ids: [record.events.at(-1)!.id], explanation: 'Fine.' }),
+    text: JSON.stringify({ verdict: 'pass', ids: [`e${record.events.length}`], explanation: 'Fine.' }),
     inputTokens: 10,
     outputTokens: 2,
     cachedTokens: 3,
@@ -128,7 +128,7 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
             message: {
               content: JSON.stringify({
                 verdict: 'pass',
-                ids: [record.events.at(-1)!.id],
+                ids: [`e${record.events.length}`],
                 explanation: 'Matches the stated policy.',
               }),
             },
