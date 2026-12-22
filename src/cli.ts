@@ -279,6 +279,8 @@ async function main() {
     update = flag('--update-baseline'),
     compare = take('--compare');
   if (update && !save) throw Error('--update-baseline requires --save-baseline.');
+  // A rerun would replace a full baseline with a partial one.
+  if (update && rerun) throw Error('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
   const config = resolveConfig(project, cli);
   if (command === 'test' && config.baselineChecks && !compare)
     throw Error('baselineChecks requires --compare.');

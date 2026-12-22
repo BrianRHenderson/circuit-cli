@@ -53,6 +53,10 @@ test('checks baseline names before running, and replaces one only when asked', {
   const alone = circuit(['--update-baseline']);
   expect(alone).toMatchObject({ status: 2, ran: false });
   expect(alone.stderr).toContain('--update-baseline requires --save-baseline.');
+
+  const partial = circuit(['--save-baseline', 'base', '--update-baseline', '--rerun', 'report.json']);
+  expect(partial).toMatchObject({ status: 2, ran: false });
+  expect(partial.stderr).toContain('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
 });
 
 test('writes the reports even when the baseline is not saved', { timeout: 60000 }, () => {

@@ -88,6 +88,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Baseline … can't be used (…): …` | The file isn't valid JSON, was edited by hand, or comes from a newer Circuit | Save a new baseline, or upgrade Circuit |
 | `Baseline not saved: …` | The run exited `2`, or the file couldn't be written | Fix the cause it names and run again. The reports are already written |
 | `--update-baseline requires --save-baseline.` | `--update-baseline` alone | Add `--save-baseline <name>` |
+| `--update-baseline cannot be used with --rerun, which runs only the selected cases.` | Both flags together | Update the baseline from a full run |
 | `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
 | `Model call budget exhausted` | A [run budget](/guide/budgets#run-budgets) `modelCalls` limit was reached | Raise the limit or reduce calls |
 | `Cost budget exhausted` | A run budget cost cap would be exceeded | Raise the cap or lower `maxModelCallCost` |
