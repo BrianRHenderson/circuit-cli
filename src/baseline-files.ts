@@ -122,11 +122,12 @@ export interface BaselineOptions {
 export type PendingBaseline = { data: BaselineData } | { reason: string };
 
 /** Why a finished run can't become a baseline, or undefined when it can. */
-function unusableReason(report: RunReport, interrupted: boolean) {
+function unusableReason(report: RunReport, interrupted: boolean, comparisonFailed: boolean) {
   if (report.exitCode !== 2) return;
   if (interrupted) return 'the run was interrupted.';
   const errored = report.cases.filter((c) => c.verdict === 'error').length;
   if (errored) return plural(errored, 'test') + ' errored.';
+  if (comparisonFailed) return 'the baseline comparison failed.';
   return 'the run had ' + plural(report.errors.length, 'error') + '.';
 }
 
@@ -138,6 +139,7 @@ export async function openBaselines({ directory, save, update, compare, checks, 
   if (save) checkBaselineTarget(directory, save, update);
   const reference = compare ? await loadBaseline(directory, compare) : undefined;
   let finishedRun = false;
+  const uncompared = new WeakSet<RunReport>();
   const fail = (report: RunReport, message: string) => {
     report.errors.push(message);
     report.exitCode = 2;
@@ -149,6 +151,7 @@ export async function openBaselines({ directory, save, update, compare, checks, 
       try {
         applyBaselineChecks(report, compareBaseline(reference, report, checks, ignoreState));
       } catch (error) {
+        uncompared.add(report);
         fail(report, 'Baseline comparison failed: ' + errorMessage(error));
       }
     },
@@ -160,7 +163,7 @@ export async function openBaselines({ directory, save, update, compare, checks, 
       // Only the first run is a candidate: a watch rerun reports just the files that ran again.
       if (!save || finishedRun) return;
       finishedRun = true;
-      const reason = unusableReason(report, interrupted);
+      const reason = unusableReason(report, interrupted, uncompared.has(report));
       if (reason) return { reason };
       try {
         return { data: baselineData(report, ignoreState) };

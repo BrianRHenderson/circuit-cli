@@ -140,6 +140,14 @@ test('duplicate case IDs become a report error instead of a crash', async () => 
   expect(comparing).toMatchObject({ exitCode: 2, errors: [expect.stringContaining('Baseline comparison failed: Duplicate case ID')] });
 });
 
+test('blames a failed comparison, not the tests, for an unsaved run', async () => {
+  await saveBaseline(dir, 'reference', baselineData(runOf(testCase('a'))));
+  const baselines = await openBaselines({ directory: dir, save: 'main', compare: 'reference' });
+  const run = runOf(testCase('a'), testCase('a'));
+  baselines.compare(run);
+  expect(baselines.prepare(run, false)).toEqual({ reason: 'the baseline comparison failed.' });
+});
+
 test('a write that fails after the run is reported, not thrown', async () => {
   const baselines = await openBaselines({ directory: dir, save: 'main' });
   const pending = baselines.prepare(runOf(testCase('a')), false)!;
