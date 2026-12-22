@@ -82,7 +82,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
-| `Unknown option --trails. Did you mean --trials?` | An option one or two letters away from a Circuit option | Correct the spelling |
+| `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |
 | `Option … was given twice, or with a value it does not take.` | A repeated option, or a value on a switch such as `--verbose=true` | Give it once. For several reporters, use `--reporter terminal,json` |
 | `Invalid --trials "abc". …` (and other options) | A value the option doesn't accept | Use a value from [the options table](/reference/cli#options) |
 | `Invalid config in …:` | `circuit.config.ts` has an unknown setting or a bad value. Each problem is on its own line | Fix the settings it lists. See [Configuration](/reference/config) |

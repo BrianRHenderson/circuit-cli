@@ -14,17 +14,15 @@ describe('passedToVitest', () => {
     ['--min-pas-rate', '--min-pass-rate'],
     ['--minPassRate', '--min-pass-rate'],
     ['--timeot=100', '--timeout'],
-    ['--moed', undefined],
+    ['--moed', '--mode'],
     ['--mod', '--mode'],
     ['--reporters', '--reporter'],
     ['--outputfile', '--outputFile'],
     ['--include-error', '--include-errors'],
   ])('%s suggests %s', (typo, suggestion) => {
-    if (suggestion)
-      expect(() => passedToVitest([typo])).toThrow(
-        'Unknown option ' + typo.split('=')[0] + '. Did you mean ' + suggestion + '?',
-      );
-    else expect(passedToVitest([typo])).toEqual([typo]);
+    expect(() => passedToVitest([typo])).toThrow(
+      'Unknown option ' + typo.split('=')[0] + '. Did you mean ' + suggestion + '?',
+    );
   });
 
   test('lists other flags once, without values, short flags or anything after --', () => {
