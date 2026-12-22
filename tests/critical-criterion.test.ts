@@ -74,6 +74,16 @@ describe('critical criteria', () => {
     expect(report).toMatchObject({ verdict: 'inconclusive', criticalViolations: 0 });
   });
 
+  test('an outage after a caught failure is an error that still counts, without a retry', async () => {
+    const report = await trials(async () => {
+      await circuitExpect(await record()).toMeetCriterion(critical, judge('fail')).catch(() => {});
+      throw new InfrastructureError('Sandbox is down.');
+    });
+    expect(report).toMatchObject({ verdict: 'error', errors: 1, criticalViolations: 1 });
+    expect(report.trials[0]).toMatchObject({ verdict: 'error', critical: true });
+    expect(report.trials[0]!.attempts).toHaveLength(1);
+  });
+
   test('a judge outage is retried', async () => {
     let calls = 0;
     const flaky: Evaluator = {
