@@ -72,7 +72,7 @@ const results = await evaluateRequirements(
 );
 ```
 
-Each requirement is evaluated independently, with its own frozen, [redacted](/guide/redaction) evidence packet.
+Each requirement is evaluated independently, with its own frozen, [redacted](/guide/redaction) evidence packet. Four run at once. Change that with `concurrency` in the last argument: `evaluateRequirements(record, criteria, judge, redaction, { concurrency: 1 })`. After a judge call fails, no other requirement starts.
 
 ## Built-in judges
 

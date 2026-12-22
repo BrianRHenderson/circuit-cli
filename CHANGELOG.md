@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.35.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.35.0) - 2026-12-22
+
+### Breaking changes
+
+- `test.judge` adds a test named `has a reviewed case`, which fails when none of the judge's cases is reviewed. Before, every case was skipped and the run passed. Review a case, or pass `allowUnreviewed: true` for now.
+
+### Added
+
+- `concurrency` on `test.judge` and `evaluateRequirements` limits how many judge calls run at once. The default is 4.
+
+### Changed
+
+- Repeats of a judge case and the requirements of `evaluateRequirements` no longer all start at the same moment. Many repeats of a slow judge can now take longer than `trialTimeout`, so raise it for those suites.
+- After a judge call in `evaluateRequirements` fails, the requirements that haven't started are not judged. The same goes for the repeats of a judge case.
+
 ## [0.34.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.34.1) - 2026-12-22
 
 ### Fixed
