@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.39.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.2) - 2026-12-22
+
+### Changed
+
+- `runAgent` is split into parts with their own tests. Its behavior is the same.
+
 ## [0.39.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.1) - 2026-12-22
 
 ### Fixed
