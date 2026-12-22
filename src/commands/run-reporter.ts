@@ -1,22 +1,20 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { openBaselines } from '../baseline-files.js';
-import type { Config } from '../config.js';
 import { redact, type Redaction } from '../redaction.js';
 import { collectReport, junit, terminal, type RunReport } from '../report.js';
 import type { serveRunBudget } from '../run-budget-ipc.js';
+import type { ReportOutput } from './report-outputs.js';
 import type { RunListener, RunnerResult, TestRunner } from '../runner/types.js';
 
-/** Writes a machine report to `target`, or to stdout without one. */
-export async function writeOutput(target: string | undefined, content: string) {
-  if (!target) return console.log(content);
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, content);
+export async function writeOutput({ path }: ReportOutput, content: string) {
+  if (!path) return console.log(content);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content);
 }
 
 export interface ReporterOptions {
-  reporters: Config['reporters'];
-  target?: string;
+  outputs: readonly ReportOutput[];
   verbose: boolean;
   redaction: Redaction;
   runner: TestRunner;
@@ -81,10 +79,12 @@ export class RunReporter implements RunListener {
   }
 
   private async write(report: RunReport) {
-    const { reporters, target, verbose } = this.options;
-    for (const format of reporters) {
-      if (format === 'terminal') console.log(terminal(report, { verbose, durationMs: report.durationMs }));
-      else await writeOutput(target, format === 'json' ? JSON.stringify(report) : junit(report));
-    }
+    const { outputs, verbose } = this.options;
+    const render = {
+      terminal: () => terminal(report, { verbose, durationMs: report.durationMs }),
+      json: () => JSON.stringify(report),
+      junit: () => junit(report),
+    };
+    for (const output of outputs) await writeOutput(output, render[output.format]());
   }
 }

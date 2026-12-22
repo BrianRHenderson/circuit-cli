@@ -132,7 +132,7 @@ When verdicts are mixed, the exit code follows the precedence `2` > `1` > `3` > 
 
 | Command | Does |
 | --- | --- |
-| `circuit test [files]` | Run tests. `-t`, `--trials`, `--min-pass-rate`, `--mode`, `--reporter terminal,json,junit`, `--outputFile`, `--file-concurrency`, `--env-file`. `circuit test --help` lists them all |
+| `circuit test [files]` | Run tests. `-t`, `--trials`, `--min-pass-rate`, `--mode`, `--reporter terminal,json,junit`, `--output json=<path>`, `--file-concurrency`, `--env-file`. `circuit test --help` lists them all |
 | `circuit test --save-baseline <name>` / `--compare <name>` | Save or compare a [baseline](/guide/ci). Add `--update-baseline` to replace one |
 | `circuit test --rerun <report.json>` | Rerun failures from an earlier JSON report |
 | `circuit list [-t pattern]` | List tests without running them |

@@ -7,6 +7,7 @@ import { REPORT_VERSION } from '../report.js';
 import { parseRerun, rerunSelectionMetadata, selectRerun } from '../rerun.js';
 import { serveRunBudget } from '../run-budget-ipc.js';
 import { hasRunBudgetLimits } from '../run-budget.js';
+import { reportOutputs, type ReportOutput } from './report-outputs.js';
 import { RunReporter, writeOutput } from './run-reporter.js';
 import { passedOptions, testFlags, vitestHelp, type TestInput } from './test-flags.js';
 import { prepareRun, type PreparedRun } from './test-run.js';
@@ -26,8 +27,6 @@ function checkFlags(flags: TestInput['flags']) {
 function checkConfig(config: Config, flags: TestInput['flags']) {
   if (config.baselineChecks && !flags.has('--compare') && !flags.has('--save-baseline'))
     throw Error('baselineChecks needs a baseline: add --compare, or --save-baseline to save one.');
-  if (flags.has('--outputFile') && config.reporters.filter((format) => format !== 'terminal').length !== 1)
-    throw Error('Select one machine reporter for --outputFile.');
 }
 
 /** Finds the cases that `--rerun` selects among the current tests, and runs them. */
@@ -57,7 +56,7 @@ async function selectAndRun(file: string, flags: TestInput['flags'], prepared: P
 }
 
 /** Runs `--rerun`. A failure before the run still gives a JSON report, for the tool that asked for one. */
-async function rerunCases(file: string, { flags, redaction }: TestInput, prepared: PreparedRun, reporter: RunReporter) {
+async function rerunCases(file: string, { flags, redaction }: TestInput, prepared: PreparedRun, reporter: RunReporter, outputs: readonly ReportOutput[]) {
   const warnings: string[] = [];
   try {
     await selectAndRun(file, flags, prepared, reporter, redaction, warnings);
@@ -65,9 +64,9 @@ async function rerunCases(file: string, { flags, redaction }: TestInput, prepare
     const message = redact(readableError(error), redaction);
     console.error(message);
     reporter.exitCode = 2;
-    if (!prepared.config.reporters.includes('json')) return;
     const report = { version: REPORT_VERSION, cases: [], errors: [message], exitCode: 2, rerun: { selectedIds: [], warnings } };
-    await writeOutput(flags.value('--outputFile'), JSON.stringify(redactRecord(report, redaction)));
+    for (const output of outputs.filter(({ format }) => format === 'json'))
+      await writeOutput(output, JSON.stringify(redactRecord(report, redaction)));
   } finally {
     await prepared.runner.close();
   }
@@ -105,6 +104,7 @@ export const testCommand = defineCommand({
     const prepared = await prepareRun(input);
     const { config, runner, updateSettings } = prepared;
     checkConfig(config, flags);
+    const outputs = reportOutputs(config.reporters, flags);
     const rerun = flags.value('--rerun');
     if (rerun && runner.watch) throw Error('--rerun cannot be used with --watch.');
     const baselines = await openBaselines({
@@ -117,8 +117,7 @@ export const testCommand = defineCommand({
     const runBudget = hasRunBudgetLimits(config.runBudget) ? await serveRunBudget(config.runBudget) : undefined;
     updateSettings({ runBudgetEndpoint: runBudget?.endpoint });
     const reporter = new RunReporter({
-      reporters: config.reporters,
-      target: flags.value('--outputFile'),
+      outputs,
       verbose: flags.has('--verbose'),
       redaction,
       runner,
@@ -131,7 +130,7 @@ export const testCommand = defineCommand({
       process.exitCode = reporter.exitCode;
     };
     if (rerun) {
-      await rerunCases(rerun, input, prepared, reporter);
+      await rerunCases(rerun, input, prepared, reporter, outputs);
       return finish();
     }
     const handle = await runner.run(reporter);

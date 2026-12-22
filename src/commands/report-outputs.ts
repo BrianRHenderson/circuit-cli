@@ -1,0 +1,51 @@
+import { resolve } from 'node:path';
+import type { Config } from '../config.js';
+import type { TestInput } from './test-flags.js';
+
+type Format = Config['reporters'][number];
+
+/** One report of a run. Without a `path`, it goes to stdout. */
+export interface ReportOutput {
+  format: Format;
+  path?: string;
+}
+
+const isMachineFormat = (format: string): format is Exclude<Format, 'terminal'> => format === 'json' || format === 'junit';
+
+/** Reads `--output json=report.json`. */
+function readOutput(text: string): ReportOutput {
+  const equals = text.indexOf('=');
+  const format = text.slice(0, Math.max(equals, 0));
+  const path = text.slice(equals + 1);
+  if (!isMachineFormat(format) || !path)
+    throw Error('Invalid --output ' + JSON.stringify(text) + '. Use json=<path> or junit=<path>.');
+  return { format, path };
+}
+
+/** The files that the flags name. */
+function fileOutputs(reporters: readonly Format[], flags: TestInput['flags']): ReportOutput[] {
+  const files = flags.values('--output').map(readOutput);
+  const path = flags.value('--outputFile');
+  if (path === undefined) return files;
+  if (files.length) throw Error('Use --output for every report file, or only --outputFile.');
+  const formats = reporters.filter(isMachineFormat);
+  if (formats.length !== 1)
+    throw Error('--outputFile needs one machine reporter in --reporter. Use --output json=<path> or --output junit=<path>.');
+  return [{ format: formats[0]!, path }];
+}
+
+/**
+ * Where each report goes. A format with a file goes there, and doesn't have to be in `reporters`.
+ * The rest of `reporters` goes to stdout, which has room for one report, or nothing could parse it.
+ */
+export function reportOutputs(reporters: readonly Format[], flags: TestInput['flags']): ReportOutput[] {
+  const files = fileOutputs(reporters, flags);
+  const paths = files.map((file) => resolve(file.path!));
+  if (new Set(paths).size < paths.length) throw Error('Two reports have the same --output path.');
+  const printed = [...new Set(reporters)].filter((format) => !files.some((file) => file.format === format));
+  if (printed.length > 1) {
+    const [machine] = printed.filter(isMachineFormat);
+    throw Error(printed.join(' and ') + ' would mix on stdout. Add --output ' + machine + '=<path>.');
+  }
+  return [...printed.map((format) => ({ format })), ...files];
+}

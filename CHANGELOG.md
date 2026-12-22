@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.39.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.0) - 2026-12-22
+
+### Breaking changes
+
+- Two reporters without a file, such as `--reporter terminal,json`, stop the command before the run. Both went to stdout, where nothing could parse them. Write one to a file with `--output`.
+
+### Added
+
+- `--output json=<path>` and `--output junit=<path>` write report files, and can be combined in one run. The terminal report is still printed.
+
 ## [0.38.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.2) - 2026-12-22
 
 ### Fixed

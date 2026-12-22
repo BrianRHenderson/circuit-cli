@@ -73,7 +73,7 @@ See [Budgets and timeouts](/guide/budgets).
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `reporters` | `('terminal' \| 'json' \| 'junit')[]` | `['terminal']` | Output formats. See [Reporters](/reference/cli#reporters). |
+| `reporters` | `('terminal' \| 'json' \| 'junit')[]` | `['terminal']` | What is printed: one of these, unless the others have a file. See [Reporters](/reference/cli#reporters). |
 | `baselineChecks` | object | none | Regression rules. See [CI and baselines](/guide/ci#regression-checks). |
 
 ## Precedence

@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
+      - run: npx circuit test --output junit=reports/circuit.xml
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -150,7 +150,7 @@ export default defineConfig({
 **3. Compare in CI:**
 
 ```sh
-npx circuit test --compare main --reporter terminal,json --outputFile reports/circuit.json
+npx circuit test --compare main --output json=reports/circuit.json
 ```
 
 Once `baselineChecks` is configured, every `circuit test` needs `--compare`, or `--save-baseline` to record a new baseline without checking it.
