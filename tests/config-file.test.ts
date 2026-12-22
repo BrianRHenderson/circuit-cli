@@ -54,7 +54,9 @@ describe('loadProjectConfig', { timeout: 20000 }, () => {
   test('names the file when the config throws', async () => {
     const dir = await project();
     await writeFile(join(dir, 'circuit.config.ts'), "throw new Error('broken on purpose');\n");
-    await expect(loadProjectConfig(undefined, dir)).rejects.toThrow(/Could not load .*circuit\.config\.ts: .*broken on purpose/);
+    await expect(loadProjectConfig(undefined, dir)).rejects.toThrow(
+      /Could not load .*circuit\.config\.ts: .*broken on purpose/,
+    );
   });
 
   test('names the file and the setting when a value is invalid', async () => {

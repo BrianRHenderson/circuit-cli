@@ -39,7 +39,7 @@ describe('an HTTP 429 or 5xx from a model call is an outage', () => {
 
   test('through a wrapped client, with the SDK error left as it was', async () => {
     const thrown = http(503);
-    const client = { chat: { completions: { create: async (_: unknown) => Promise.reject(thrown) } } };
+    const client = { chat: { completions: { create: async (_request: unknown) => Promise.reject(thrown) } } };
     let caught: unknown;
     const error = await failure(
       agent(async (ctx) => {
@@ -70,7 +70,11 @@ describe('an HTTP 429 or 5xx from a model call is an outage', () => {
       async (env) => {
         if (++attempts === 1) env.model.rejectOnce(http(503));
         else env.model.respondWithText('ok');
-        await runAgent(agent((ctx) => ctx.callModel()), { input: null }, env);
+        await runAgent(
+          agent((ctx) => ctx.callModel()),
+          { input: null },
+          env,
+        );
       },
       { trials: 1, retries: 1 },
     );
@@ -145,7 +149,15 @@ describe("the same status on the agent's own errors is a failure", () => {
   test('when a tool throws it', async () => {
     const env = createEnvironment();
     env.tools.intercept('save', down(503));
-    expect((await failure(agent((ctx) => ctx.callTool('save', {})), 'live', env)).origin).toBe('agent');
+    expect(
+      (
+        await failure(
+          agent((ctx) => ctx.callTool('save', {})),
+          'live',
+          env,
+        )
+      ).origin,
+    ).toBe('agent');
   });
 });
 
@@ -176,26 +188,35 @@ describe('isInfrastructure', () => {
   ])('%s is reported and marks nothing', async (_, rule) => {
     const error = await failure(direct(rule as unknown as Adapter<null, unknown>['isInfrastructure']));
     expect(error.origin).toBe('agent');
-    expect(error.message).toBe('Agent failed: HTTP 503; isInfrastructure also failed: isInfrastructure must return true or false');
+    expect(error.message).toBe(
+      'Agent failed: HTTP 503; isInfrastructure also failed: isInfrastructure must return true or false',
+    );
   });
 });
 
 describe('isInfrastructure is not asked about failures that already have an origin', () => {
   const asked = vi.fn(() => true);
-  const ruled = (execute: (context: ExecutionContext) => Promise<unknown>) => agent(execute, { isInfrastructure: asked });
+  const ruled = (execute: (context: ExecutionContext) => Promise<unknown>) =>
+    agent(execute, { isInfrastructure: asked });
   const run = (adapter: Adapter<null, unknown>, options: { timeout?: number; budget?: { modelCalls: number } } = {}) =>
     runAgent(adapter, { input: null, ...options }).catch((error: ExecutionError) => error) as Promise<ExecutionError>;
   beforeEach(() => asked.mockClear());
 
   test('a timeout', async () => {
-    const error = await run(ruled(() => new Promise(() => {})), { timeout: 10 });
+    const error = await run(
+      ruled(() => new Promise(() => {})),
+      { timeout: 10 },
+    );
     expect(error.execution.status).toBe('timed_out');
     expect(error.origin).toBe('agent');
     expect(asked).not.toHaveBeenCalled();
   });
 
   test('an exhausted budget', async () => {
-    const error = await run(ruled((ctx) => ctx.callModel()), { budget: { modelCalls: 0 } });
+    const error = await run(
+      ruled((ctx) => ctx.callModel()),
+      { budget: { modelCalls: 0 } },
+    );
     expect(error.origin).toBe('budget');
     expect(asked).not.toHaveBeenCalled();
   });

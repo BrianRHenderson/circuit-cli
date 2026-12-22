@@ -45,7 +45,7 @@ describe('inconclusive messages', () => {
     );
   });
 
-  test('a malformed gap from a custom matcher keeps the matcher\'s own message', async () => {
+  test("a malformed gap from a custom matcher keeps the matcher's own message", async () => {
     defineMatcher('toHaveBogusGap', {
       check: () => ({ pass: null, explanation: 'bogus claim', expected: 1, actual: 2, gap: { kind: 'nope' } as never }),
     });
@@ -63,14 +63,22 @@ describe('inconclusive messages', () => {
   });
 
   test('toSatisfy cannot be redefined', () => {
-    vitestExpect(() => defineMatcher('toSatisfy', { check: () => ({ pass: true, explanation: '', expected: 0, actual: 0 }) })).toThrow(
-      'Cannot replace built-in matcher toSatisfy',
-    );
+    vitestExpect(() =>
+      defineMatcher('toSatisfy', { check: () => ({ pass: true, explanation: '', expected: 0, actual: 0 }) }),
+    ).toThrow('Cannot replace built-in matcher toSatisfy');
   });
 
   test('a redacted record with partial tool coverage blames the coverage, not the redaction', async () => {
-    const partial = defineAdapter({ name: 'half-seen', capabilities: { tools: 'partial', models: 'unavailable' }, execute: () => 'ok' });
-    const full = defineAdapter({ name: 'all-seen', capabilities: { tools: 'complete', models: 'unavailable' }, execute: () => 'ok' });
+    const partial = defineAdapter({
+      name: 'half-seen',
+      capabilities: { tools: 'partial', models: 'unavailable' },
+      execute: () => 'ok',
+    });
+    const full = defineAdapter({
+      name: 'all-seen',
+      capabilities: { tools: 'complete', models: 'unavailable' },
+      execute: () => 'ok',
+    });
     const redacted = async (agent: typeof partial) => {
       const record = await runAgent(agent, { input: null });
       return { ...record, provenance: { ...record.provenance, redacted: true } };

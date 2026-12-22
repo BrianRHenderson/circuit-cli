@@ -5,7 +5,7 @@ import type { MaybePromise } from './controllers.js';
 import { safeEvidence } from './artifacts.js';
 import type { Redaction } from './redaction.js';
 import { citedIn, snapshot, type Execution } from './records.js';
-import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './evaluation-schema.js';
+import { criterionSchema, evaluatorFindingSchema, type findingSchema, text } from './evaluation-schema.js';
 import { AppealError, decided, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
 import { briefWithInstructions } from './judge-protocol.js';
@@ -47,11 +47,7 @@ export interface Evaluator {
    * first judge's identity, so a baseline notices when the appeals judge changes.
    */
   readonly identity?: Readonly<EvaluatorIdentity>;
-  evaluate(
-    evidence: Execution,
-    criterion: Criterion,
-    context?: EvaluationContext,
-  ): Promise<EvaluationFinding>;
+  evaluate(evidence: Execution, criterion: Criterion, context?: EvaluationContext): Promise<EvaluationFinding>;
 }
 /** What a Circuit test supplies to an evaluation beyond the record and the criterion. */
 export interface EvaluationScope {
@@ -261,7 +257,9 @@ function checked(
     if (!found) throw new UnusableReplyError(`Evaluator cited nonexistent evidence: "${ref.eventId}".`);
     const source = 'event' in found ? found.event : found.state;
     if (ref.excerpt && !quotes(source, ref.excerpt))
-      throw new UnusableReplyError(`Evaluator excerpt does not match evidence "${ref.eventId}": ${JSON.stringify(ref.excerpt)}.`);
+      throw new UnusableReplyError(
+        `Evaluator excerpt does not match evidence "${ref.eventId}": ${JSON.stringify(ref.excerpt)}.`,
+      );
     return found;
   });
   const events = cited.flatMap((found) => ('event' in found ? [found.event] : []));

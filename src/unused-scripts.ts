@@ -37,5 +37,7 @@ export function describeUnused({ modelReplies, toolReplies }: UnusedScripts) {
 
 /** The failure of a trial under `strictScripts`. */
 export function unusedScriptsFailure(unused: UnusedScripts) {
-  return new TrialFailure(`Scripted replies were not used: ${describeUnused(unused)}. The agent made fewer calls than the test expects. Remove the extra replies, or turn off strictScripts.`);
+  return new TrialFailure(
+    `Scripted replies were not used: ${describeUnused(unused)}. The agent made fewer calls than the test expects. Remove the extra replies, or turn off strictScripts.`,
+  );
 }

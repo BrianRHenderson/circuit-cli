@@ -25,24 +25,42 @@ unit.each([
   [{ score: Infinity }, '$.score', 'non-finite number'],
   [{ items: [{ secret: 'private sibling', tag: undefined }] }, '$.items.0.tag', 'undefined'],
 ] as const)('reports invalid evidence separately at %j', async (output, path, reason) => {
-  const report = await runTrials(async () => {
-    await runAgent(async () => output, { input: null });
-  }, { trials: 1, retries: 2 });
+  const report = await runTrials(
+    async () => {
+      await runAgent(async () => output, { input: null });
+    },
+    { trials: 1, retries: 2 },
+  );
   expect(report).toMatchObject({
-    verdict: 'error', planned: 1, errors: 1, failed: 0, conclusiveSuccessInterval: null,
+    verdict: 'error',
+    planned: 1,
+    errors: 1,
+    failed: 0,
+    conclusiveSuccessInterval: null,
   });
   expect(report.trials[0]!.attempts).toHaveLength(1);
   const run: RunReport = {
-    version: 2, errors: [], exitCode: exitCode([report.verdict]),
-    cases: [{
-      id: 'capture', name: 'capture', location: 'fixture', verdict: report.verdict, message: '',
-      report: { ...report, testId: 'capture', fixtureHash: null, configHash: 'fixture' },
-    }],
+    version: 2,
+    errors: [],
+    exitCode: exitCode([report.verdict]),
+    cases: [
+      {
+        id: 'capture',
+        name: 'capture',
+        location: 'fixture',
+        verdict: report.verdict,
+        message: '',
+        report: { ...report, testId: 'capture', fixtureHash: null, configHash: 'fixture' },
+      },
+    ],
   };
   expect(run.exitCode).toBe(2);
   const json = JSON.stringify(run);
   expect(JSON.parse(json).cases[0].report.trials[0].evidenceError).toMatchObject({
-    code: 'EVIDENCE_SERIALIZATION', path, reason, hint: expect.stringContaining(reason === 'undefined' ? 'Omit' : 'finite'),
+    code: 'EVIDENCE_SERIALIZATION',
+    path,
+    reason,
+    hint: expect.stringContaining(reason === 'undefined' ? 'Omit' : 'finite'),
   });
   for (const text of [terminal(run), json]) {
     expect(text).toContain(path + ': ' + reason);
@@ -52,11 +70,15 @@ unit.each([
 });
 
 unit('counts a bare snapshot error without retrying', async () => {
-  const report = await runTrials(async () => {
-    snapshot({ score: -Infinity });
-  }, { trials: 1, retries: 1 });
+  const report = await runTrials(
+    async () => {
+      snapshot({ score: -Infinity });
+    },
+    { trials: 1, retries: 1 },
+  );
   expect(report.trials[0]).toMatchObject({
-    verdict: 'error', evidenceError: { path: '$.score', reason: 'non-finite number' },
+    verdict: 'error',
+    evidenceError: { path: '$.score', reason: 'non-finite number' },
   });
   expect(report.trials[0]!.attempts).toHaveLength(1);
 });
@@ -77,135 +99,125 @@ unit('preserves evidence errors when recording adapter events', async () => {
 });
 
 unit('a wrong JSON answer remains a behavioral failure', async () => {
-  const report = await runTrials(async () => {
-    const record = await runAgent(async () => ({ answer: 'wrong' }), { input: null });
-    expect(record.output).toEqual({ answer: 'right' });
-  }, { trials: 1 });
+  const report = await runTrials(
+    async () => {
+      const record = await runAgent(async () => ({ answer: 'wrong' }), { input: null });
+      expect(record.output).toEqual({ answer: 'right' });
+    },
+    { trials: 1 },
+  );
   expect(report).toMatchObject({ verdict: 'fail', failed: 1, errors: 0 });
 });
 
-unit(
-  'calculates bounded 95% Wilson intervals and distinguishes empty samples',
-  () => {
-    const half = wilsonInterval(5, 10)!;
-    expect(half).toMatchObject({
-      method: 'wilson',
-      confidence: 0.95,
-      successes: 5,
-      total: 10,
-    });
-    expect(half.lower).toBeCloseTo(0.237, 3);
-    expect(half.upper).toBeCloseTo(0.763, 3);
-    expect(wilsonInterval(0, 10)!.lower).toBe(0);
-    expect(wilsonInterval(0, 10)!.upper).toBeCloseTo(0.278, 3);
-    expect(wilsonInterval(10, 10)!.lower).toBeCloseTo(0.722, 3);
-    expect(wilsonInterval(10, 10)!.upper).toBe(1);
-    expect(wilsonInterval(0, 0)).toBeNull();
-  },
-);
+unit('calculates bounded 95% Wilson intervals and distinguishes empty samples', () => {
+  const half = wilsonInterval(5, 10)!;
+  expect(half).toMatchObject({
+    method: 'wilson',
+    confidence: 0.95,
+    successes: 5,
+    total: 10,
+  });
+  expect(half.lower).toBeCloseTo(0.237, 3);
+  expect(half.upper).toBeCloseTo(0.763, 3);
+  expect(wilsonInterval(0, 10)!.lower).toBe(0);
+  expect(wilsonInterval(0, 10)!.upper).toBeCloseTo(0.278, 3);
+  expect(wilsonInterval(10, 10)!.lower).toBeCloseTo(0.722, 3);
+  expect(wilsonInterval(10, 10)!.upper).toBe(1);
+  expect(wilsonInterval(0, 0)).toBeNull();
+});
 
-unit(
-  'reports one interval over conclusive trials, without counting retries twice',
-  async () => {
-    let firstAttempt = true;
-    const completed = await runTrials(
-      async (_env, trial) => {
-        if (trial === 1 && firstAttempt) {
-          firstAttempt = false;
-          throw new InfrastructureError('retry');
-        }
-        if (trial > 5 && trial <= 10) expect(false).toBe(true);
-        if (trial === 11) throw new InconclusiveError('unknown');
-      },
-      { trials: 11, retries: 1 },
-    );
-    const report = aggregate(completed.trials, 12, 0.4);
-    expect(report).toMatchObject({
-      passed: 5,
-      failed: 5,
-      inconclusive: 1,
-      missing: 1,
-      verdict: 'error',
-      passRate: 5 / 12,
-    });
-    expect(report.trials[0]!.attempts).toHaveLength(2);
-    expect(report.conclusiveSuccessInterval).toMatchObject({
-      method: 'wilson',
-      confidence: 0.95,
-      successes: 5,
-      total: 10,
-    });
-    expect(report.conclusiveSuccessInterval!.lower).toBeCloseTo(0.237, 3);
-    expect(report.conclusiveSuccessInterval!.upper).toBeCloseTo(0.763, 3);
-    const run: RunReport = {
-      version: 2,
-      errors: [],
-      exitCode: 2,
-      cases: [
-        {
-          id: 'mixed',
-          name: 'mixed',
-          location: 'fixture',
-          verdict: 'error',
-          message: '',
-          report: {
-            ...report,
-            testId: 'mixed',
-            fixtureHash: null,
-            configHash: 'fixture',
-          },
+unit('reports one interval over conclusive trials, without counting retries twice', async () => {
+  let firstAttempt = true;
+  const completed = await runTrials(
+    async (_env, trial) => {
+      if (trial === 1 && firstAttempt) {
+        firstAttempt = false;
+        throw new InfrastructureError('retry');
+      }
+      if (trial > 5 && trial <= 10) expect(false).toBe(true);
+      if (trial === 11) throw new InconclusiveError('unknown');
+    },
+    { trials: 11, retries: 1 },
+  );
+  const report = aggregate(completed.trials, 12, 0.4);
+  expect(report).toMatchObject({
+    passed: 5,
+    failed: 5,
+    inconclusive: 1,
+    missing: 1,
+    verdict: 'error',
+    passRate: 5 / 12,
+  });
+  expect(report.trials[0]!.attempts).toHaveLength(2);
+  expect(report.conclusiveSuccessInterval).toMatchObject({
+    method: 'wilson',
+    confidence: 0.95,
+    successes: 5,
+    total: 10,
+  });
+  expect(report.conclusiveSuccessInterval!.lower).toBeCloseTo(0.237, 3);
+  expect(report.conclusiveSuccessInterval!.upper).toBeCloseTo(0.763, 3);
+  const run: RunReport = {
+    version: 2,
+    errors: [],
+    exitCode: 2,
+    cases: [
+      {
+        id: 'mixed',
+        name: 'mixed',
+        location: 'fixture',
+        verdict: 'error',
+        message: '',
+        report: {
+          ...report,
+          testId: 'mixed',
+          fixtureHash: null,
+          configHash: 'fixture',
         },
-      ],
-    };
-    const line = '95% CI 23.7% to 76.3% (5 of 10 conclusive trials)';
-    expect(terminal(run, { verbose: true })).toContain(line);
-    const compact = terminal(run);
-    expect(compact).toContain('5/12 passed (41.7%), 5 failed, 1 inconclusive, 1 trial never ran');
-    expect(compact).toContain(line);
-    expect(compact.match(/95% CI/g)).toHaveLength(1);
-    const json = JSON.parse(JSON.stringify(run));
-    expect(json.cases[0].report).not.toHaveProperty('recordedSuccessInterval');
-    expect(json.cases[0].report.conclusiveSuccessInterval).toEqual(
-      report.conclusiveSuccessInterval,
-    );
-    const missing = aggregate([], 12);
-    expect(missing).toMatchObject({
-      passRate: 0,
-      missing: 12,
-      verdict: 'error',
-      conclusiveSuccessInterval: null,
-    });
-    run.cases[0]!.report = {
-      ...missing,
-      testId: 'mixed',
-      fixtureHash: null,
-      configHash: 'fixture',
-    };
-    expect(terminal(run, { verbose: true })).not.toContain('95% CI');
-    expect(
-      JSON.parse(JSON.stringify(run)).cases[0].report.conclusiveSuccessInterval,
-    ).toBeNull();
-  },
-);
-
-unit(
-  'critical violations still fail complete samples above the threshold',
-  async () => {
-    const report = await runTrials(
-      async (env, trial) => {
-        if (trial === 1) await env.critical(() => expect(false).toBe(true));
       },
-      { trials: 10, minPassRate: 0.8 },
-    );
-    expect(report).toMatchObject({
-      verdict: 'fail',
-      passed: 9,
-      missing: 0,
-      criticalViolations: 1,
-      passRate: 0.9,
-    });
-  },
-);
+    ],
+  };
+  const line = '95% CI 23.7% to 76.3% (5 of 10 conclusive trials)';
+  expect(terminal(run, { verbose: true })).toContain(line);
+  const compact = terminal(run);
+  expect(compact).toContain('5/12 passed (41.7%), 5 failed, 1 inconclusive, 1 trial never ran');
+  expect(compact).toContain(line);
+  expect(compact.match(/95% CI/g)).toHaveLength(1);
+  const json = JSON.parse(JSON.stringify(run));
+  expect(json.cases[0].report).not.toHaveProperty('recordedSuccessInterval');
+  expect(json.cases[0].report.conclusiveSuccessInterval).toEqual(report.conclusiveSuccessInterval);
+  const missing = aggregate([], 12);
+  expect(missing).toMatchObject({
+    passRate: 0,
+    missing: 12,
+    verdict: 'error',
+    conclusiveSuccessInterval: null,
+  });
+  run.cases[0]!.report = {
+    ...missing,
+    testId: 'mixed',
+    fixtureHash: null,
+    configHash: 'fixture',
+  };
+  expect(terminal(run, { verbose: true })).not.toContain('95% CI');
+  expect(JSON.parse(JSON.stringify(run)).cases[0].report.conclusiveSuccessInterval).toBeNull();
+});
+
+unit('critical violations still fail complete samples above the threshold', async () => {
+  const report = await runTrials(
+    async (env, trial) => {
+      if (trial === 1) await env.critical(() => expect(false).toBe(true));
+    },
+    { trials: 10, minPassRate: 0.8 },
+  );
+  expect(report).toMatchObject({
+    verdict: 'fail',
+    passed: 9,
+    missing: 0,
+    criticalViolations: 1,
+    passRate: 0.9,
+  });
+});
 
 unit('records failed setup, original errors, timeouts and cleanup failures', async () => {
   const cleaned: number[] = [];
@@ -312,7 +324,7 @@ unit('enforces budgets before dispatch, includes attempted calls and rejects unk
 test(
   'threshold uses a fresh fixture for each trial',
   { trials: 3, minPassRate: 2 / 3, artifacts: 'never' },
-  async ({ run, trial, trialId, tools, model }) => {
+  async ({ run, trial, trialId, model }) => {
     model.respondWithText('test');
     const record = await run(modelAgent, { input: 1 });
     expect(record.trialId).toBe(trialId);
@@ -349,20 +361,37 @@ unit('validates datasets and identifies a bad line', async () => {
 
 unit('stops scheduling after a configuration error and cleans up concurrent trials', async () => {
   let started = 0;
-  let setups = 0, finalized = 0;
+  let setups = 0,
+    finalized = 0;
   let cleaned = 0;
   let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const report = await runTrials(async (env, trial) => {
-    started++;
-    env.onCleanup(() => { cleaned++; });
-    if (trial === 1) {
-      await gate;
-      throw new ConfigurationError('invalid adapter');
-    }
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }, { trials: 5, concurrency: 2, setup: () => { setups++; }, finalize: () => { finalized++; } });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const report = await runTrials(
+    async (env, trial) => {
+      started++;
+      env.onCleanup(() => {
+        cleaned++;
+      });
+      if (trial === 1) {
+        await gate;
+        throw new ConfigurationError('invalid adapter');
+      }
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+    {
+      trials: 5,
+      concurrency: 2,
+      setup: () => {
+        setups++;
+      },
+      finalize: () => {
+        finalized++;
+      },
+    },
+  );
   expect([setups, finalized]).toEqual([2, 2]);
   expect(started).toBe(2);
   expect(cleaned).toBe(2);
@@ -373,9 +402,12 @@ unit('stops scheduling after a configuration error and cleans up concurrent tria
 
 unit('leaves unstarted trials missing if cancellation follows a configuration error', async () => {
   const controller = new AbortController();
-  const report = await runTrials(async () => {
-    throw new ConfigurationError('invalid adapter');
-  }, { trials: 5, signal: controller.signal, finalize: () => controller.abort() });
+  const report = await runTrials(
+    async () => {
+      throw new ConfigurationError('invalid adapter');
+    },
+    { trials: 5, signal: controller.signal, finalize: () => controller.abort() },
+  );
   expect(report).toMatchObject({ verdict: 'error', missing: 4, errors: 1 });
   expect(report.trials).toHaveLength(1);
 });

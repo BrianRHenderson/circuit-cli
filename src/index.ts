@@ -1,4 +1,3 @@
-import { redactRecord } from './redaction.js';
 import { connectRunBudget } from './run-budget-ipc.js';
 import { describe, test as base, type TestContext } from 'vitest';
 import { readFile } from 'node:fs/promises';
@@ -18,11 +17,18 @@ import { conversations, type Run } from './conversation.js';
 import { workerSettings } from './runner/vitest-settings.js';
 import { testArtifacts } from './test-artifacts.js';
 import type { Evaluator } from './evaluation.js';
-import { redact } from './redaction.js';
+import { redact, redactRecord } from './redaction.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { markLive } from './unused-scripts.js';
-import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
+import {
+  classify,
+  ConfigurationError,
+  runTrials,
+  type Attempt,
+  type TrialEnvironment,
+  type TrialReport,
+} from './trials.js';
 import { liveCapabilityMessage } from './internal.js';
 import { testLimit, trialLimit } from './trial-limits.js';
 import { budgetSources } from './budget-ledger.js';
@@ -59,13 +65,7 @@ export {
   type UnusedScripts,
 } from './trials.js';
 export type { ChatOptions, Conversation, Run } from './conversation.js';
-export {
-  dataset,
-  loadDataset,
-  selectDataset,
-  type DatasetCase,
-  type DatasetSelectionOptions,
-} from './datasets.js';
+export { dataset, loadDataset, selectDataset, type DatasetCase, type DatasetSelectionOptions } from './datasets.js';
 export { type JudgeTestOptions } from './judge-tests.js';
 export { judgeAgreement } from './judge-case-run.js';
 export {
@@ -152,10 +152,7 @@ function collectCliOverrides(
 
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
-  function prepare(
-    options: CircuitTestOptions,
-    pinned?: PinnedSettings,
-  ) {
+  function prepare(options: CircuitTestOptions, pinned?: PinnedSettings) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
@@ -195,11 +192,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           const run: Run = async (agent, opts) => {
             let limits: Config;
             try {
-              limits = resolveConfig(
-                config,
-                { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} },
-                cli ?? {},
-              );
+              limits = resolveConfig(config, { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} }, cli ?? {});
               if (limits.mode === 'live') markLive(env);
               if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live))
                 throw new ConfigurationError(liveCapabilityMessage(agent));
@@ -231,7 +224,13 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                     fixtureHash,
                   },
                 },
-                { ...env, budgets: [...(env.budgets ?? []), new BudgetLedger(limits.budget, { setIn: setIn('budget', opts.budget) })] },
+                {
+                  ...env,
+                  budgets: [
+                    ...(env.budgets ?? []),
+                    new BudgetLedger(limits.budget, { setIn: setIn('budget', opts.budget) }),
+                  ],
+                },
               );
               await capture(env, result);
               return result;
@@ -296,7 +295,14 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           ...stripConfigurationError(trial),
           attempts: trial.attempts.map(stripConfigurationError),
         })),
-        ...(configurationErrors.size ? { configurationErrors: Array.from(configurationErrors, ([message, blockedTrials]) => ({ message, blockedTrials })) } : {}),
+        ...(configurationErrors.size
+          ? {
+              configurationErrors: Array.from(configurationErrors, ([message, blockedTrials]) => ({
+                message,
+                blockedTrials,
+              })),
+            }
+          : {}),
         testId,
         ...(cliOverrides.length ? { cliOverrides } : {}),
         fixtureHash,
@@ -310,15 +316,15 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       const details = [
         ...(cli ? [] : configurationErrors.keys()),
         ...report.trials
-          .filter(t => t.verdict !== 'pass')
-          .map(t => {
+          .filter((t) => t.verdict !== 'pass')
+          .map((t) => {
             const errors = [t.configurationError ? undefined : t.error, ...t.cleanupErrors].filter(Boolean);
             return errors.length ? 'Trial ' + t.trial + ' ' + errors.join(' | ') : '';
           }),
-      ].filter(Boolean).join('\n');
-      const message = String(
-        redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction),
-      );
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const message = String(redact(report.passed + '/' + report.planned + ' passed. ' + details, config.redaction));
       if (report.verdict === 'inconclusive') throw new InconclusiveError(message);
       const error = Error(message);
       error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
@@ -334,20 +340,27 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     return register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) => execute(ctx, fn));
   };
   function each<T>(rows: readonly T[], options: CircuitEachOptions = {}) {
-    return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>, ...rest: unknown[]) => {
+    return (
+      name: string,
+      fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>,
+      ...rest: unknown[]
+    ) => {
       // Vitest takes options before the callback, or a timeout after it. Both would be lost here.
-      if (typeof fn !== 'function' || rest.length) throw Error('Pass the options, such as timeout, with the rows: test.each(rows, options)(name, callback).');
+      if (typeof fn !== 'function' || rest.length)
+        throw Error('Pass the options, such as timeout, with the rows: test.each(rows, options)(name, callback).');
       rows.forEach((row, index) => {
         const caseId =
-          row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
-            ? name + ' ' + row.id
-            : undefined;
+          row && typeof row === 'object' && 'id' in row && typeof row.id === 'string' ? name + ' ' + row.id : undefined;
         const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId });
         // Vitest formats all other placeholders; preserve the original row index.
-        const title = name.replace(/%%/g, '__vitest_escaped_%__').replaceAll('%#', String(index))
-          .replaceAll('%$', String(index + 1)).replaceAll('__vitest_escaped_%__', '%%');
-        register.for([row])(title, { timeout, meta: registrationMeta(registration) },
-          async (value, ctx) => execute(ctx, (context) => fn(value, context)));
+        const title = name
+          .replace(/%%/g, '__vitest_escaped_%__')
+          .replaceAll('%#', String(index))
+          .replaceAll('%$', String(index + 1))
+          .replaceAll('__vitest_escaped_%__', '%%');
+        register.for([row])(title, { timeout, meta: registrationMeta(registration) }, async (value, ctx) =>
+          execute(ctx, (context) => fn(value, context)),
+        );
       });
     };
   }
@@ -377,7 +390,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
  * without a word. The types leave `extend` out; this is for JavaScript and older tests.
  */
 function extend(): never {
-  throw Error("test.extend is unsupported: Vitest runs those tests once, without Circuit's trials, settings or report. Use the setup option and onCleanup, or import test from vitest for a plain test.");
+  throw Error(
+    "test.extend is unsupported: Vitest runs those tests once, without Circuit's trials, settings or report. Use the setup option and onCleanup, or import test from vitest for a plain test.",
+  );
 }
 export type TestRegistration = CircuitTest & {
   skip: CircuitTest;

@@ -27,7 +27,11 @@ export function createCliSandbox(prefix: string): CliSandbox {
     copyFileSync(join(repo, 'package.json'), join(dir, 'package.json'));
     // A junction needs no extra rights on Windows. Other platforms ignore the type.
     symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
-    const build = spawnSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')], { cwd: repo, encoding: 'utf8' });
+    const build = spawnSync(
+      process.execPath,
+      [join(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', join(dir, 'dist')],
+      { cwd: repo, encoding: 'utf8' },
+    );
     // tsc prints its errors to stdout, so keep both streams in the message.
     if (build.status !== 0) throw new Error(`Sandbox build failed:\n${build.stdout}${build.stderr}`);
   } catch (error) {

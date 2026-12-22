@@ -2,10 +2,9 @@ import { lstat, readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { iterateExecutions, loadExecutions, replayExecution, safeEvidence } from '../artifacts.js';
-import { redact, type Redaction } from '../redaction.js';
+import { redact, redactRecord, type Redaction } from '../redaction.js';
 import type { Verdict } from '../matchers.js';
 import { serializeError, type Execution } from '../records.js';
-import { redactRecord } from '../redaction.js';
 import { exitCode } from '../report.js';
 import { classify } from '../trials.js';
 import { defineCommand } from './types.js';
@@ -25,8 +24,7 @@ interface ReplayResult {
 function replayVerdict(value: unknown): Verdict {
   if (value === false) return 'fail';
   const verdict = (value as { verdict?: unknown } | null)?.verdict ?? 'pass';
-  if (verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' || verdict === 'error')
-    return verdict;
+  if (verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' || verdict === 'error') return verdict;
   throw Error('Invalid replay verdict.');
 }
 
@@ -90,19 +88,17 @@ async function replayFile(file: string, callback: Check, json: boolean, redactio
   const results: ReplayResult[] = [];
   const lines =
     json && file.endsWith('.jsonl')
-      ? (await readFile(file, 'utf8'))
-          .split(/\r?\n/)
-          .flatMap((line, index) => (line.trim() ? [index + 1] : []))
+      ? (await readFile(file, 'utf8')).split(/\r?\n/).flatMap((line, index) => (line.trim() ? [index + 1] : []))
       : [1];
   for (const [index, raw] of records.entries()) {
     const record = safeEvidence(raw, redaction);
     try {
       const value = await callback(replayExecution(record));
       const verdict = replayVerdict(value);
-      const result = redactRecord(
-        { id: record.id, mode: 'replay', verdict, value },
-        redaction,
-      ) as Omit<ReplayResult, 'source' | 'line'>;
+      const result = redactRecord({ id: record.id, mode: 'replay', verdict, value }, redaction) as Omit<
+        ReplayResult,
+        'source' | 'line'
+      >;
       result.verdict = verdict;
       const serialized = JSON.stringify(result);
       outcomes.push(verdict);

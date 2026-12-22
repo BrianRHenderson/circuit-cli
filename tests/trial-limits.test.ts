@@ -60,7 +60,9 @@ describe('judges stop with their trial', () => {
       50,
     );
     expect(report).toMatchObject({ verdict: 'error' });
-    expect(report.trials[0]!.error).toBe('Trial timed out after 50 ms. Raise trialTimeout, or timeout if you call runTrials.');
+    expect(report.trials[0]!.error).toBe(
+      'Trial timed out after 50 ms. Raise trialTimeout, or timeout if you call runTrials.',
+    );
     expect(await second).toMatchObject({ message: expect.stringContaining('Trial timed out') });
     expect(calls).toEqual([]);
   });
@@ -106,14 +108,18 @@ test('a trial that ends while the run budget admits a call sends nothing and cos
   };
   const fetch = vi.fn<typeof globalThis.fetch>();
   const judge = openAIEvaluator({ apiKey: 'k', model: 'm', maxModelCallCost: 0.5, fetch });
-  await expect(evaluate(await record(), 'is polite', judge, undefined, { signal: trial.signal, budget })).rejects.toThrow(/abort/i);
+  await expect(
+    evaluate(await record(), 'is polite', judge, undefined, { signal: trial.signal, budget }),
+  ).rejects.toThrow(/abort/i);
   expect(fetch).not.toHaveBeenCalled();
   expect(counter.snapshot()).toMatchObject({ modelCalls: 1, cost: 0 });
 });
 
 describe('a judge has its own limit', () => {
   const ask = async (fetch: typeof globalThis.fetch, signal?: AbortSignal) =>
-    evaluate(await record(), 'is polite', openAIEvaluator({ apiKey: 'k', model: 'm', timeout: 20, fetch }), undefined, { signal }).then(
+    evaluate(await record(), 'is polite', openAIEvaluator({ apiKey: 'k', model: 'm', timeout: 20, fetch }), undefined, {
+      signal,
+    }).then(
       () => undefined,
       (error: unknown) => error,
     );
@@ -173,8 +179,7 @@ test('several runs, a slow judge and hung trials in a Circuit test', { timeout: 
       { cwd: sandbox.dir, encoding: 'utf8' },
     );
     const report = JSON.parse(readFileSync(join(sandbox.dir, 'report.json'), 'utf8'));
-    const byName = (name: string) =>
-      report.cases.find((item: { name: string }) => item.name === name).report;
+    const byName = (name: string) => report.cases.find((item: { name: string }) => item.name === name).report;
     expect(byName('many runs'), result.stderr).toMatchObject({ verdict: 'pass' });
     expect(byName('slow judge')).toMatchObject({ verdict: 'pass' });
     expect(byName('hung trials')).toMatchObject({ verdict: 'error', errors: 3 });

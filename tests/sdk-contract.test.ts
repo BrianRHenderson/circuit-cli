@@ -12,7 +12,12 @@ function fakeFetch(body: unknown) {
   const requests: { method: string; url: string; body: unknown; signal?: AbortSignal | null }[] = [];
   const fetch = async (url: string | URL | Request, init?: RequestInit) => {
     const sent = init?.body ?? null;
-    requests.push({ method: init?.method ?? 'GET', url: String(url), body: typeof sent === 'string' ? JSON.parse(sent) : sent, signal: init?.signal });
+    requests.push({
+      method: init?.method ?? 'GET',
+      url: String(url),
+      body: typeof sent === 'string' ? JSON.parse(sent) : sent,
+      signal: init?.signal,
+    });
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   return { fetch, requests };
@@ -43,7 +48,11 @@ function publicMethods(root: object) {
   const walk = (owner: any, path: string[]) => {
     if (seen.has(owner)) return;
     seen.add(owner);
-    for (let proto = Object.getPrototypeOf(owner); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto))
+    for (
+      let proto = Object.getPrototypeOf(owner);
+      proto && proto !== Object.prototype;
+      proto = Object.getPrototypeOf(proto)
+    )
       for (const key of Object.getOwnPropertyNames(proto)) {
         const method = Object.getOwnPropertyDescriptor(proto, key)!.value;
         if (typeof method !== 'function' || key === 'constructor' || key.startsWith('_')) continue;
@@ -84,7 +93,14 @@ describe('wrapOpenAI with the openai package', () => {
     object: 'chat.completion',
     created: 0,
     model: 'gpt-test-2026',
-    choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: 'hello', refusal: null } }],
+    choices: [
+      {
+        index: 0,
+        finish_reason: 'stop',
+        logprobs: null,
+        message: { role: 'assistant', content: 'hello', refusal: null },
+      },
+    ],
     usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
   };
 
@@ -146,14 +162,18 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     }
   }
   const clients = {
-    openai: (fetch: typeof globalThis.fetch) => new OpenAI({ apiKey: 'test', adminAPIKey: 'test', fetch, maxRetries: 0 }),
+    openai: (fetch: typeof globalThis.fetch) =>
+      new OpenAI({ apiKey: 'test', adminAPIKey: 'test', fetch, maxRetries: 0 }),
     anthropic: (fetch: typeof globalThis.fetch) => new Anthropic({ apiKey: 'test', fetch, maxRetries: 0 }),
   };
   const wrap = (client: OpenAI | Anthropic, ctx: ExecutionContext) =>
     client instanceof OpenAI ? wrapOpenAI(client, ctx) : wrapAnthropic(client, ctx);
 
   test.each([
-    ['openai', ['post', 'request', 'chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create']],
+    [
+      'openai',
+      ['post', 'request', 'chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create'],
+    ],
     ['anthropic', ['post', 'request', 'messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list']],
   ] as const)('%s', async (name, expected) => {
     // The unwrapped client shows that the walk really does send requests.
@@ -187,7 +207,10 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     const { fetch, requests } = fakeFetch({});
     const agent = adapter(async (ctx) => {
       const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx);
-      return client.embeddings.create({ model: 'm', input: 'hi' }).then(() => 'sent', () => 'recovered');
+      return client.embeddings.create({ model: 'm', input: 'hi' }).then(
+        () => 'sent',
+        () => 'recovered',
+      );
     });
     await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toMatchObject({
       origin: 'harness',
@@ -199,22 +222,30 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     expect(requests).toHaveLength(0);
   });
 
-  test.each(['openai', 'anthropic'] as const)('%s client.post is blocked in mock mode and sends in live mode', async (name) => {
-    const { fetch, requests } = fakeFetch({ ok: true });
-    const post = (ctx: ExecutionContext) => wrap(clients[name](fetch), ctx).post('/things', { body: {} });
-    const recovering = adapter((ctx) => post(ctx).then(() => 'sent', () => 'recovered'));
-    await expect(runAgent(recovering, { input: 'x' }, createEnvironment())).rejects.toMatchObject({
-      origin: 'harness',
-      message: expect.stringMatching(/blocked POST .*\/things in mock mode/),
-    });
-    expect(requests).toHaveLength(0);
+  test.each(['openai', 'anthropic'] as const)(
+    '%s client.post is blocked in mock mode and sends in live mode',
+    async (name) => {
+      const { fetch, requests } = fakeFetch({ ok: true });
+      const post = (ctx: ExecutionContext) => wrap(clients[name](fetch), ctx).post('/things', { body: {} });
+      const recovering = adapter((ctx) =>
+        post(ctx).then(
+          () => 'sent',
+          () => 'recovered',
+        ),
+      );
+      await expect(runAgent(recovering, { input: 'x' }, createEnvironment())).rejects.toMatchObject({
+        origin: 'harness',
+        message: expect.stringMatching(/blocked POST .*\/things in mock mode/),
+      });
+      expect(requests).toHaveLength(0);
 
-    // The SDK's reply carries a hidden request ID, which a record can't hold, so keep a plain copy.
-    const plain = adapter(async (ctx) => ({ ...(await post(ctx) as object) }));
-    const record = await runAgent(plain, { input: 'x', mode: 'live' }, createEnvironment());
-    expect(record.output).toMatchObject({ ok: true });
-    expect(requests.map((r) => r.url)).toEqual([expect.stringMatching(/\/things$/)]);
-  });
+      // The SDK's reply carries a hidden request ID, which a record can't hold, so keep a plain copy.
+      const plain = adapter(async (ctx) => ({ ...((await post(ctx)) as object) }));
+      const record = await runAgent(plain, { input: 'x', mode: 'live' }, createEnvironment());
+      expect(record.output).toMatchObject({ ok: true });
+      expect(requests.map((r) => r.url)).toEqual([expect.stringMatching(/\/things$/)]);
+    },
+  );
 
   const file = () => new File(['x'], 'notes.txt');
   test.each([
@@ -242,7 +273,10 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     const record = await runAgent(
       adapter(async (ctx) => {
         const openai = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx).withOptions({ timeout: 5, fetch });
-        const anthropic = wrapAnthropic(new Anthropic({ apiKey: 'test', fetch }), ctx).withOptions({ timeout: 5, fetch });
+        const anthropic = wrapAnthropic(new Anthropic({ apiKey: 'test', fetch }), ctx).withOptions({
+          timeout: 5,
+          fetch,
+        });
         const a = await openai.chat.completions.create({ model: 'm', messages: [] });
         const b = await anthropic.messages.create({ model: 'm', max_tokens: 1, messages: [] });
         return [a.choices[0]!.message.content, b.content[0]];
@@ -252,7 +286,9 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     );
     expect(record.output).toEqual(['one', { type: 'text', text: 'two' }]);
     const leak = adapter((ctx) =>
-      wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx).withOptions({ fetch }).embeddings.create({ model: 'm', input: 'x' }),
+      wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx)
+        .withOptions({ fetch })
+        .embeddings.create({ model: 'm', input: 'x' }),
     );
     await expect(runAgent(leak, { input: 'x' }, createEnvironment())).rejects.toThrow('wrapOpenAI blocked POST');
     expect(requests).toHaveLength(0);
@@ -270,27 +306,33 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     expect(requests).toHaveLength(0);
   });
 
-  test.each(['mock', 'live'] as const)('a method a subclass adds still goes through Circuit in %s mode', async (mode) => {
-    const { fetch } = fakeFetch({
-      id: 'x', object: 'chat.completion', created: 0, model: 'm',
-      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'reply', refusal: null } }],
-    });
-    class TeamClient extends OpenAI {
-      async ask() {
-        return (await this.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
+  test.each(['mock', 'live'] as const)(
+    'a method a subclass adds still goes through Circuit in %s mode',
+    async (mode) => {
+      const { fetch } = fakeFetch({
+        id: 'x',
+        object: 'chat.completion',
+        created: 0,
+        model: 'm',
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'reply', refusal: null } }],
+      });
+      class TeamClient extends OpenAI {
+        async ask() {
+          return (await this.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
+        }
+        // An override of one of the client's own methods, one that `create` doesn't use itself.
+        override put(): any {
+          return this.ask();
+        }
       }
-      // An override of one of the client's own methods, one that `create` doesn't use itself.
-      override put(): any {
-        return this.ask();
-      }
-    }
-    const env = createEnvironment();
-    env.model.respondWithText('reply');
-    const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).put());
-    const record = await runAgent(agent, { input: 'x', mode }, env);
-    expect(record.output).toBe('reply');
-    expect(record.metrics).toMatchObject({ modelCalls: 1 });
-  });
+      const env = createEnvironment();
+      env.model.respondWithText('reply');
+      const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).put());
+      const record = await runAgent(agent, { input: 'x', mode }, env);
+      expect(record.output).toBe('reply');
+      expect(record.metrics).toMatchObject({ modelCalls: 1 });
+    },
+  );
 
   test.each(['openai', 'anthropic'] as const)('%s builds URLs and requests through a wrapped client', async (name) => {
     const { fetch } = fakeFetch({});
@@ -305,12 +347,17 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
 
   test('live mode still sends through withOptions', async () => {
     const { fetch, requests } = fakeFetch({
-      id: 'x', object: 'chat.completion', created: 0, model: 'm',
+      id: 'x',
+      object: 'chat.completion',
+      created: 0,
+      model: 'm',
       choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'live', refusal: null } }],
     });
     const record = await runAgent(
       adapter(async (ctx) => {
-        const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).withOptions({ baseURL: 'https://gateway.test/v1' });
+        const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).withOptions({
+          baseURL: 'https://gateway.test/v1',
+        });
         return (await client.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
       }),
       { input: 'x', mode: 'live' },
@@ -381,7 +428,9 @@ describe('wrapAnthropic with the @anthropic-ai/sdk package', () => {
     const agent = adapter((ctx) =>
       wrapAnthropic(client, ctx).messages.create({ model: 'claude-test', max_tokens: 10, messages: [], stream: true }),
     );
-    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow('Streaming is unsupported');
+    await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toThrow(
+      'Streaming is unsupported',
+    );
     expect(requests).toHaveLength(0);
   });
 });

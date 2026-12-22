@@ -67,7 +67,8 @@ export class RunReporter implements RunListener {
     if (baselines && pending) {
       const { message, failed } = await baselines.write(pending);
       // Later watch reruns are never saved, so say how to get another chance.
-      const retry = this.options.runner.watch && ('reason' in pending || failed) ? ' Restart the command to try again.' : '';
+      const retry =
+        this.options.runner.watch && ('reason' in pending || failed) ? ' Restart the command to try again.' : '';
       // On stderr, so a machine report on stdout stays parseable.
       console.error(redact(message + retry, this.options.redaction));
       if (failed) this.exitCode = 2;

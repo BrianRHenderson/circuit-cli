@@ -74,7 +74,12 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
     model,
     content: [
       ...(text === undefined ? [] : [{ type: 'text', text }]),
-      ...calls.map((c) => ({ type: 'tool_use', id: 'toolu_' + randomUUID().replace(/-/g, ''), name: c.name, input: c.input })),
+      ...calls.map((c) => ({
+        type: 'tool_use',
+        id: 'toolu_' + randomUUID().replace(/-/g, ''),
+        name: c.name,
+        input: c.input,
+      })),
     ],
     stop_reason: calls.length ? 'tool_use' : 'end_turn',
     stop_sequence: null,
@@ -106,7 +111,8 @@ export function wrapAnthropic<T extends AnthropicLike>(
         messages: params.messages,
         tools: (params.tools ?? []).map((t) => t.name),
       },
-      send: (signal) => callOriginal(real, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
+      send: (signal) =>
+        callOriginal(real, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
       normalize: (reply) => normalize(reply, options.pricing),
       synthesize: (response, usage) => synthesize(response, params.model, usage),
     });

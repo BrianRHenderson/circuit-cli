@@ -7,11 +7,6 @@ export async function saveBaseline(dir: string, name: string, run: RunReport) {
   return save(dir, name, baselineData(run));
 }
 /** Loads a baseline and compares a run with it in one step, as `--compare` does. */
-export async function compareBaseline(
-  dir: string,
-  name: string,
-  run: RunReport,
-  checks?: BaselineChecks,
-) {
+export async function compareBaseline(dir: string, name: string, run: RunReport, checks?: BaselineChecks) {
   return compare(await loadBaseline(dir, name), run, checks);
 }

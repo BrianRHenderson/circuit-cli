@@ -66,7 +66,11 @@ function fakeFetch(reply: unknown, status = 200) {
   return { fetch, requests };
 }
 
-const verdictText = JSON.stringify({ verdict: 'pass', explanation: 'Says 30 days.', ids: [`e${record.events.length}`] });
+const verdictText = JSON.stringify({
+  verdict: 'pass',
+  explanation: 'Says 30 days.',
+  ids: [`e${record.events.length}`],
+});
 const openAIReply = { model: 'gpt-version', choices: [{ message: { content: verdictText } }] };
 function claudeReply(overrides: Record<string, unknown> = {}) {
   return {
@@ -167,8 +171,7 @@ describe('defineJudge', () => {
     });
 
     const hashOf = async (instructions: string, criterion: string | Criterion = judge.rubric.window) =>
-      (await evaluate(record, criterion, defineJudge({ name: 'other', evaluator, instructions }))).judge!
-        .hash;
+      (await evaluate(record, criterion, defineJudge({ name: 'other', evaluator, instructions }))).judge!.hash;
     expect(await hashOf('Be strict about numbers.')).toBe(finding.judge!.hash);
     expect(await hashOf('Be lenient.')).not.toBe(finding.judge!.hash);
     expect(await hashOf('Be strict about numbers.', 'Is polite')).not.toBe(finding.judge!.hash);
@@ -258,7 +261,10 @@ describe('model judges', () => {
   });
 
   it('accept null OpenAI usage counts, including total_tokens', async () => {
-    const { fetch } = fakeFetch({ ...openAIReply, usage: { total_tokens: null, prompt_tokens: 7, completion_tokens: null } });
+    const { fetch } = fakeFetch({
+      ...openAIReply,
+      usage: { total_tokens: null, prompt_tokens: 7, completion_tokens: null },
+    });
     const finding = await evaluate(record, 'Answers', openAIEvaluator({ apiKey: 'key', model: 'gpt', fetch }));
     expect(finding.verdict).toBe('pass');
     expect(finding.usage).toEqual({ inputTokens: 7 });
@@ -266,11 +272,7 @@ describe('model judges', () => {
 
   it('turn an OpenAI refusal into an inconclusive verdict', async () => {
     const { fetch } = fakeFetch({ model: 'gpt', choices: [{ message: { content: null, refusal: 'No.' } }] });
-    const finding = await evaluate(
-      record,
-      'Answers',
-      openAIEvaluator({ apiKey: 'key', model: 'gpt', fetch }),
-    );
+    const finding = await evaluate(record, 'Answers', openAIEvaluator({ apiKey: 'key', model: 'gpt', fetch }));
     expect(finding).toMatchObject({
       verdict: 'inconclusive',
       explanation: 'The judge model declined to answer: No.',
@@ -365,18 +367,14 @@ describe('model judges', () => {
         )
       ).explanation,
     ).toBe('The judge model declined to answer.');
-    await expect(
-      evaluate(record, 'Answers', judge(claudeReply({ stop_reason: 'max_tokens' }))),
-    ).rejects.toThrow('The judge reply used all 16000 tokens before it finished. Raise maxTokens.');
+    await expect(evaluate(record, 'Answers', judge(claudeReply({ stop_reason: 'max_tokens' })))).rejects.toThrow(
+      'The judge reply used all 16000 tokens before it finished. Raise maxTokens.',
+    );
   });
 
   it('report provider outages as infrastructure errors, which Circuit retries', async () => {
     const failure = (fetch: typeof globalThis.fetch) =>
-      evaluate(
-        record,
-        'Answers',
-        anthropicEvaluator({ apiKey: 'key', model: 'claude-opus-5-5', fetch }),
-      ).then(
+      evaluate(record, 'Answers', anthropicEvaluator({ apiKey: 'key', model: 'claude-opus-5-5', fetch })).then(
         () => Error('expected a failure'),
         (error: Error & { status?: number }) => error,
       );
@@ -409,9 +407,14 @@ describe('model judges', () => {
 describe('createEvaluator', () => {
   it('normalizes provider names and aliases', () => {
     expect(providerNames).toEqual(['anthropic', 'openai', 'ollama']);
-    expect(
-      ['Claude', ' anthropic ', 'CHATGPT', 'chat-gpt', 'openai', 'ollama'].map(normalizeProvider),
-    ).toEqual(['anthropic', 'anthropic', 'openai', 'openai', 'openai', 'ollama']);
+    expect(['Claude', ' anthropic ', 'CHATGPT', 'chat-gpt', 'openai', 'ollama'].map(normalizeProvider)).toEqual([
+      'anthropic',
+      'anthropic',
+      'openai',
+      'openai',
+      'openai',
+      'ollama',
+    ]);
     for (const name of ['gemini', 'constructor', ''])
       expect(() => normalizeProvider(name)).toThrow(
         `Unknown provider "${name}". Use one of: anthropic (or claude), openai (or chatgpt, chat-gpt), ollama.`,
@@ -514,9 +517,7 @@ describe('createEvaluator', () => {
       }),
     );
     expect(explicit.requests[0]!.headers.Authorization).toBe('Bearer mine');
-    expect(() => createEvaluator({ provider: 'mistral' as never, model: 'm' })).toThrow(
-      'Unknown provider "mistral"',
-    );
+    expect(() => createEvaluator({ provider: 'mistral' as never, model: 'm' })).toThrow('Unknown provider "mistral"');
   });
 });
 
@@ -641,9 +642,7 @@ afterAll(() => {
 describe('toSatisfy after the rename', () => {
   it('runs Vitest predicates again', () => {
     expect(5).toSatisfy((n: number) => n > 3);
-    expect(() => expect(2).toSatisfy((n: number) => n > 3, 'more than three')).toThrow(
-      'to satisfy more than three',
-    );
+    expect(() => expect(2).toSatisfy((n: number) => n > 3, 'more than three')).toThrow('to satisfy more than three');
     expect(2).not.toSatisfy((n: number) => n > 3);
   });
   it('still grades a criterion, with a deprecation warning', async () => {

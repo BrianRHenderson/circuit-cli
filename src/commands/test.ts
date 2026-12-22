@@ -16,7 +16,10 @@ import { defineCommand } from './types.js';
 /** Refuses flags that make no sense together. */
 function checkFlags(flags: TestInput['flags']) {
   const rerun = flags.has('--rerun');
-  if (!rerun && (flags.has('--include-errors') || flags.has('--include-inconclusive') || flags.has('--allow-fallback-ids')))
+  if (
+    !rerun &&
+    (flags.has('--include-errors') || flags.has('--include-inconclusive') || flags.has('--allow-fallback-ids'))
+  )
     throw Error('Rerun flags require --rerun.');
   if (!flags.has('--update-baseline')) return;
   if (!flags.has('--save-baseline')) throw Error('--update-baseline requires --save-baseline.');
@@ -30,7 +33,14 @@ function checkConfig(config: Config, flags: TestInput['flags']) {
 }
 
 /** Finds the cases that `--rerun` selects among the current tests, and runs them. */
-async function selectAndRun(file: string, flags: TestInput['flags'], prepared: PreparedRun, reporter: RunReporter, redaction: Redaction, warnings: string[]) {
+async function selectAndRun(
+  file: string,
+  flags: TestInput['flags'],
+  prepared: PreparedRun,
+  reporter: RunReporter,
+  redaction: Redaction,
+  warnings: string[],
+) {
   const { runner, root, updateSettings } = prepared;
   const rows = parseRerun(
     JSON.parse(await readFile(file, 'utf8')),
@@ -52,11 +62,20 @@ async function selectAndRun(file: string, flags: TestInput['flags'], prepared: P
     redaction,
   ) as RunReporter['selection'];
   updateSettings({ selection: rerunSelectionMetadata(result.selected, root) });
-  await current.runCases(result.selected.map((s) => s.test), reporter);
+  await current.runCases(
+    result.selected.map((s) => s.test),
+    reporter,
+  );
 }
 
 /** Runs `--rerun`. A failure before the run still gives a JSON report, for the tool that asked for one. */
-async function rerunCases(file: string, { flags, redaction }: TestInput, prepared: PreparedRun, reporter: RunReporter, outputs: readonly ReportOutput[]) {
+async function rerunCases(
+  file: string,
+  { flags, redaction }: TestInput,
+  prepared: PreparedRun,
+  reporter: RunReporter,
+  outputs: readonly ReportOutput[],
+) {
   const warnings: string[] = [];
   try {
     await selectAndRun(file, flags, prepared, reporter, redaction, warnings);
@@ -64,7 +83,13 @@ async function rerunCases(file: string, { flags, redaction }: TestInput, prepare
     const message = redact(readableError(error), redaction);
     console.error(message);
     reporter.exitCode = 2;
-    const report = { version: REPORT_VERSION, cases: [], errors: [message], exitCode: 2, rerun: { selectedIds: [], warnings } };
+    const report = {
+      version: REPORT_VERSION,
+      cases: [],
+      errors: [message],
+      exitCode: 2,
+      rerun: { selectedIds: [], warnings },
+    };
     for (const output of outputs.filter(({ format }) => format === 'json'))
       await writeOutput(output, JSON.stringify(redactRecord(report, redaction)));
   } finally {

@@ -56,7 +56,12 @@ function scripted(response: ModelResponse, usage: Readonly<Usage>): LanguageMode
     finishReason: { unified: calls.length ? 'tool-calls' : 'stop', raw: undefined },
     warnings: [],
     usage: {
-      inputTokens: { total: usage.inputTokens, noCache: undefined, cacheRead: usage.cachedTokens, cacheWrite: undefined },
+      inputTokens: {
+        total: usage.inputTokens,
+        noCache: undefined,
+        cacheRead: usage.cachedTokens,
+        cacheWrite: undefined,
+      },
       outputTokens: { total: usage.outputTokens, text: undefined, reasoning: usage.reasoningTokens },
     },
   };
@@ -137,9 +142,7 @@ export class AiSession {
             messages: request.prompt.map((m) => ({
               role: m.role,
               content:
-                typeof m.content === 'string'
-                  ? m.content
-                  : m.content.map((p) => (p.type === 'text' ? p.text : p.type)),
+                typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : p.type)),
             })),
           },
           async (signal) => {
@@ -147,7 +150,9 @@ export class AiSession {
             original = await live.doGenerate({ ...request, abortSignal: signal });
             return normalized(original, options.pricing);
           },
-          value => { usage = value; },
+          (value) => {
+            usage = value;
+          },
         );
         for (const call of toolCalls(response)) {
           if (!this.known.has(call.name))

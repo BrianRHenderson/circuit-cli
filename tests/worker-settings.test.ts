@@ -7,7 +7,10 @@ import { createCliSandbox } from './support/cli-sandbox.js';
 test('a process that a test starts gets no settings, but the test itself does', { timeout: 60000 }, () => {
   const { dir, cli, remove } = createCliSandbox('circuit-settings-');
   try {
-    writeFileSync(join(dir, 'circuit.config.ts'), "export default { trials: 2, redaction: { secrets: ['hidden-value'] } };");
+    writeFileSync(
+      join(dir, 'circuit.config.ts'),
+      "export default { trials: 2, redaction: { secrets: ['hidden-value'] } };",
+    );
     writeFileSync(
       join(dir, 'child.test.js'),
       `import { test } from './dist/index.js';
@@ -21,7 +24,11 @@ test('a process that a test starts gets no settings, but the test itself does', 
       });`,
     );
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('CIRCUIT')));
-    const result = spawnSync(process.execPath, [cli, 'test', 'child.test.js', '--reporter', 'json'], { cwd: dir, encoding: 'utf8', env });
+    const result = spawnSync(process.execPath, [cli, 'test', 'child.test.js', '--reporter', 'json'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env,
+    });
     expect(result.status, result.stdout + result.stderr).toBe(0);
     // The config's trials reached the worker.
     expect(JSON.parse(result.stdout).cases[0].report.trials).toHaveLength(2);

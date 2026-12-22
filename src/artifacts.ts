@@ -54,8 +54,7 @@ export async function loadExecutions(path: string): Promise<Execution[]> {
 }
 /** A directory replay row; line is null when the file or directory could not be read. */
 export type ExecutionRow =
-  | { source: string; line: number; record: Execution }
-  | { source: string; line: number | null; error: string };
+  { source: string; line: number; record: Execution } | { source: string; line: number | null; error: string };
 
 /** Discover artifacts without following links and retain errors independently of other records. */
 export async function* iterateExecutions(directory: string): AsyncGenerator<ExecutionRow> {

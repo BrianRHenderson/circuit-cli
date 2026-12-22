@@ -18,7 +18,11 @@ describe('createStructuredModel', () => {
       expect(url).toBe('https://api.anthropic.com/v1/messages');
       bodies.push(JSON.parse(String(init?.body)));
       headers.push(init?.headers as Record<string, string>);
-      return Response.json({ model: 'claude-x', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"variants":[]}' }] });
+      return Response.json({
+        model: 'claude-x',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: '{"variants":[]}' }],
+      });
     };
     const schema = { type: 'object', properties: {} };
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');

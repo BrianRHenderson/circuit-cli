@@ -34,7 +34,7 @@ function causeOf(error: ErrorFields) {
 /** `error` and what caused it, outermost first. Limited, because a chain can loop. */
 function chain(error: unknown): ErrorFields[] {
   const links: ErrorFields[] = [];
-  for (let current = error; current && typeof current === 'object' && links.length < 8; ) {
+  for (let current = error; current && typeof current === 'object' && links.length < 8;) {
     links.push(current);
     current = causeOf(current as ErrorFields);
   }

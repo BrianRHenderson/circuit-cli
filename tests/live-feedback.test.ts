@@ -8,7 +8,7 @@ import {
   createEnvironment,
   defineAdapter,
   defineModelCall,
-  ExecutionError,
+  type ExecutionError,
   InfrastructureError,
   ollamaEvaluator,
   runAgent,
@@ -32,9 +32,12 @@ async function failure(promise: Promise<unknown>) {
 describe('agent errors and the pass rate', () => {
   test('an agent that throws is a failed trial, not an error', async () => {
     const error = await failure(
-      runAgent(() => {
-        throw Error('schema check failed');
-      }, { input: null }),
+      runAgent(
+        () => {
+          throw Error('schema check failed');
+        },
+        { input: null },
+      ),
     );
     expect(error.origin).toBe('agent');
     expect(classify(error)).toBe('fail');
@@ -48,18 +51,24 @@ describe('agent errors and the pass rate', () => {
 
   test('an InfrastructureError inside the agent stays an error and is retried', async () => {
     const error = await failure(
-      runAgent(() => {
-        throw new InfrastructureError('provider down');
-      }, { input: null }),
+      runAgent(
+        () => {
+          throw new InfrastructureError('provider down');
+        },
+        { input: null },
+      ),
     );
     expect(classify(error)).toBe('error');
     let calls = 0;
     const report = await runTrials(
       async () => {
-        await runAgent(() => {
-          if (calls++ === 0) throw new InfrastructureError('provider down');
-          return 'ok';
-        }, { input: null });
+        await runAgent(
+          () => {
+            if (calls++ === 0) throw new InfrastructureError('provider down');
+            return 'ok';
+          },
+          { input: null },
+        );
       },
       { trials: 1, retries: 1 },
     );
@@ -86,10 +95,13 @@ describe('agent errors and the pass rate', () => {
     let calls = 0;
     const report = await runTrials(
       async () => {
-        await runAgent(() => {
-          if (calls++ === 0) throw new TypeError('fetch failed');
-          return 'ok';
-        }, { input: null });
+        await runAgent(
+          () => {
+            if (calls++ === 0) throw new TypeError('fetch failed');
+            return 'ok';
+          },
+          { input: null },
+        );
       },
       { trials: 1, retries: 1 },
     );
@@ -117,10 +129,13 @@ describe('agent errors and the pass rate', () => {
   test('minPassRate decides a test where one trial threw', async () => {
     const report = await runTrials(
       async ({ trial }) => {
-        await runAgent(() => {
-          if (trial === 10) throw Error('empty reply');
-          return 'ok';
-        }, { input: null });
+        await runAgent(
+          () => {
+            if (trial === 10) throw Error('empty reply');
+            return 'ok';
+          },
+          { input: null },
+        );
       },
       { trials: 10, minPassRate: 0.66 },
     );
@@ -175,7 +190,11 @@ test('ollamaEvaluator calls the local OpenAI-compatible endpoint without a key',
         choices: [
           {
             message: {
-              content: JSON.stringify({ verdict: 'pass', ids: [`e${record.events.length}`], explanation: 'States 30 days.' }),
+              content: JSON.stringify({
+                verdict: 'pass',
+                ids: [`e${record.events.length}`],
+                explanation: 'States 30 days.',
+              }),
             },
           },
         ],
@@ -257,11 +276,7 @@ test('state is rejected below project scope', () => {
 
 describe('CLI', { timeout: 30000 }, () => {
   function cli(cwd: string, ...args: string[]) {
-    return spawnSync(
-      process.execPath,
-      sourceCliArgs(...args),
-      { cwd, encoding: 'utf8' },
-    );
+    return spawnSync(process.execPath, sourceCliArgs(...args), { cwd, encoding: 'utf8' });
   }
   test('circuit test --help prints Circuit options', () => {
     const result = cli(root, 'test', '--help');

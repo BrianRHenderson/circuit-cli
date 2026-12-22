@@ -1,6 +1,13 @@
 // One judge-test case, without Vitest: judge it `repeats` times, sort the outcomes, and decide.
 // judge-tests.ts registers the tests; this module holds the rules, so they can be tested directly.
-import { evaluate, isBudgetBlockedFinding, type Criterion, type EvaluationFinding, type EvaluationScope, type Evaluator } from './evaluation.js';
+import {
+  evaluate,
+  isBudgetBlockedFinding,
+  type Criterion,
+  type EvaluationFinding,
+  type EvaluationScope,
+  type Evaluator,
+} from './evaluation.js';
 import { DEFAULT_JUDGE_CONCURRENCY, mapConcurrently } from './concurrency.js';
 import { isNoVerdictFinding } from './unusable-reply.js';
 import type { Redaction } from './redaction.js';

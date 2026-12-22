@@ -100,7 +100,8 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
           concurrency,
         });
         for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
-        for (const finding of [...run.blocked, ...run.unusable]) publish(env, scope?.redaction, item, finding, 'inconclusive');
+        for (const finding of [...run.blocked, ...run.unusable])
+          publish(env, scope?.redaction, item, finding, 'inconclusive');
         if (run.errors.length) throw run.errors[0];
         if (run.unusable.length) throw Error(unusableMessage(judge.name, item.id, run));
         if (run.blocked.length) throw new InconclusiveError(blockedMessage(judge.name, item.id, run));
@@ -108,7 +109,14 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
         if (result.pass) return;
         throw new JudgeTestFailure(
-          disagreementMessage({ judge: judge.name, caseId: item.id, expected: item.expected, findings: run.findings, minAgreement, result }),
+          disagreementMessage({
+            judge: judge.name,
+            caseId: item.id,
+            expected: item.expected,
+            findings: run.findings,
+            minAgreement,
+            result,
+          }),
         );
       });
     }

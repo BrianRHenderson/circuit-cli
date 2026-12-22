@@ -56,7 +56,11 @@ describe('terminal reporter', () => {
       },
       { trials: 4, minPassRate: 0.5 },
     );
-    const failed = { ...(await testCase('leaks', 1)), verdict: report.verdict, report: { ...report, testId: 'leaks', fixtureHash: null, configHash: 'x' } };
+    const failed = {
+      ...(await testCase('leaks', 1)),
+      verdict: report.verdict,
+      report: { ...report, testId: 'leaks', fixtureHash: null, configHash: 'x' },
+    };
     expect(terminal(run([failed]))).toContain('3/4 passed (75.0%), 1 failed, 1 critical violation');
   });
 
@@ -109,12 +113,19 @@ describe('terminal reporter', () => {
       negated: true,
       expected: 'issueRefund',
       actual: [],
-      explanation: explainGap({ kind: 'tools', coverage: 'unavailable', adapter: 'unit' }, 'tool issueRefund to have been called', true)!,
+      explanation: explainGap(
+        { kind: 'tools', coverage: 'unavailable', adapter: 'unit' },
+        'tool issueRefund to have been called',
+        true,
+      )!,
       evidenceIds: [],
       durationMs: 0,
     };
     const [trial] = report.trials;
-    const withFinding = { ...report, trials: [{ ...trial!, attempts: [{ ...trial!.attempts[0]!, findings: [finding] }] }] };
+    const withFinding = {
+      ...report,
+      trials: [{ ...trial!, attempts: [{ ...trial!.attempts[0]!, findings: [finding] }] }],
+    };
     const text = terminal(
       run([
         {
@@ -128,7 +139,9 @@ describe('terminal reporter', () => {
       ]),
     );
     const lines = text.split('\n');
-    const claim = lines.findIndex((l) => l.includes(`toHaveCalledTool Can't prove that "tool issueRefund to have been called" is false`));
+    const claim = lines.findIndex((l) =>
+      l.includes(`toHaveCalledTool Can't prove that "tool issueRefund to have been called" is false`),
+    );
     expect(claim).toBeGreaterThan(-1);
     expect(lines[claim + 1]).toMatch(/^\s+Route tool calls through context\.callTool/);
     expect(lines.slice(claim).some((l) => /^\s+expected "issueRefund" observed \[\]$/.test(l))).toBe(true);
@@ -148,9 +161,15 @@ describe('partially executed blocked trials', () => {
       },
       { trials },
     );
-    const configurationErrors = [{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: trials }];
+    const configurationErrors = [
+      { message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: trials },
+    ];
     return {
-      id: 'partial', name: 'partial', location: 'tests/partial.circuit.test.ts:3', verdict: report.verdict, message: '',
+      id: 'partial',
+      name: 'partial',
+      location: 'tests/partial.circuit.test.ts:3',
+      verdict: report.verdict,
+      message: '',
       report: { ...report, configurationErrors, testId: 'partial', fixtureHash: null, configHash: 'x' },
     };
   }
@@ -178,9 +197,18 @@ describe('partially executed blocked trials', () => {
     const c = await partialCase(1);
     const attempt = c.report!.trials[0]!.attempts[0]!;
     attempt.records = [];
-    attempt.findings = [{
-      matcher: 'toEqual', verdict: 'fail', negated: false, expected: 'a', actual: 'b', explanation: 'Fixture mismatch', evidenceIds: [], durationMs: 0,
-    }];
+    attempt.findings = [
+      {
+        matcher: 'toEqual',
+        verdict: 'fail',
+        negated: false,
+        expected: 'a',
+        actual: 'b',
+        explanation: 'Fixture mismatch',
+        evidenceIds: [],
+        durationMs: 0,
+      },
+    ];
     const text = terminal(run([c]), { verbose: true });
     expect(text).toContain('Trial 1 blocked\n');
     expect(text).toContain('toEqual');
@@ -201,13 +229,19 @@ describe('readable numbers', () => {
   test('baseline rules drop floating-point noise and keep small values', () => {
     const rule = { rule: 'maxCostIncrease', threshold: 0.1, units: 'cost', status: 'pass' as const };
     const text = lines({
-      comparison: [{
-        id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
-        rules: [
-          { ...rule, baseline: 0.1 + 0.2, observed: 23.674999999999955 },
-          { ...rule, baseline: null, observed: 0.00000012 },
-        ],
-      }],
+      comparison: [
+        {
+          id: 'a',
+          state: 'matched',
+          configChanged: false,
+          agentChanged: false,
+          evaluatorChanged: false,
+          rules: [
+            { ...rule, baseline: 0.1 + 0.2, observed: 23.674999999999955 },
+            { ...rule, baseline: null, observed: 0.00000012 },
+          ],
+        },
+      ],
     });
     expect(text[2]).toBe('    PASS maxCostIncrease: baseline 0.3, observed 23.675, threshold 0.1 cost');
     expect(text[3]).toBe('    PASS maxCostIncrease: baseline ?, observed 1.2e-7, threshold 0.1 cost');
@@ -215,7 +249,20 @@ describe('readable numbers', () => {
 
   test('without checks a comparison says what moved in each case', () => {
     const row = {
-      id: 'a', name: 'a', fixture: null, config: null, evaluators: [], agents: [], sample: 10, completed: 10, passRate: 0.9, median: 12.34, p95: 20, cost: null, modelCalls: 30, critical: 0,
+      id: 'a',
+      name: 'a',
+      fixture: null,
+      config: null,
+      evaluators: [],
+      agents: [],
+      sample: 10,
+      completed: 10,
+      passRate: 0.9,
+      median: 12.34,
+      p95: 20,
+      cost: null,
+      modelCalls: 30,
+      critical: 0,
       coverage: { passRate: true, median: true, p95: true, cost: true, modelCalls: true, critical: true },
     };
     const entry = { id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false };

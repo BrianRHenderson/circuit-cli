@@ -10,7 +10,7 @@ import { buildExecution } from '../src/execution/record.js';
 import { EventRecorder } from '../src/execution/recorder.js';
 import { callTool } from '../src/execution/tool-call.js';
 import { OutageDetector } from '../src/outages.js';
-import { EvidenceError, snapshot, unknownMetadata } from '../src/records.js';
+import { snapshot, unknownMetadata, type EvidenceError } from '../src/records.js';
 
 function setup() {
   const controller = new AbortController();
@@ -60,7 +60,10 @@ describe('EventRecorder', () => {
     const { recorder } = setup();
     recorder.root = recorder.record({ type: 'agent.started', input: null });
     recorder.record({ type: 'output', result: 1 });
-    expect(recorder.events.map((e) => [e.sequence, e.parentId])).toEqual([[1, null], [2, recorder.root]]);
+    expect(recorder.events.map((e) => [e.sequence, e.parentId])).toEqual([
+      [1, null],
+      [2, recorder.root],
+    ]);
   });
 
   test('an event that cannot be recorded is a fault, and none is taken after the end', () => {
@@ -163,18 +166,45 @@ describe('ModelCalls', () => {
 
 describe('explainFailure', () => {
   const explain = (thrown: unknown, context: Partial<FailureContext> = {}, faults = setup().faults) =>
-    explainFailure(thrown, { faults, phase: 'executing', timedOut: false, aborted: false, outages: new OutageDetector(), ...context });
+    explainFailure(thrown, {
+      faults,
+      phase: 'executing',
+      timedOut: false,
+      aborted: false,
+      outages: new OutageDetector(),
+      ...context,
+    });
 
   test.each<[string, unknown, Partial<FailureContext>, object]>([
     ['the agent threw', Error('x'), {}, { status: 'failed', origin: 'agent', prefix: 'Agent failed: ' }],
-    ['an outage', Object.assign(Error('x'), { code: 'ECONNREFUSED' }), {}, { status: 'failed', origin: 'infrastructure' }],
+    [
+      'an outage',
+      Object.assign(Error('x'), { code: 'ECONNREFUSED' }),
+      {},
+      { status: 'failed', origin: 'infrastructure' },
+    ],
     ['the adapter calls it an outage', Error('x'), { isInfrastructure: () => true }, { origin: 'infrastructure' }],
-    ['that rule is not asked about a result', Error('x'), { phase: 'returned', isInfrastructure: () => true }, { origin: 'agent' }],
+    [
+      'that rule is not asked about a result',
+      Error('x'),
+      { phase: 'returned', isInfrastructure: () => true },
+      { origin: 'agent' },
+    ],
     ['a timeout', Error('x'), { timedOut: true, aborted: true }, { status: 'timed_out', origin: 'agent' }],
     ['a cancellation', Error('x'), { aborted: true }, { status: 'cancelled', origin: 'harness' }],
     ['bad options', Error('x'), { phase: 'ready' }, { origin: 'harness', prefix: 'Agent failed: ' }],
-    ['an input that is not JSON', evidenceError(), { phase: 'ready' }, { origin: 'harness', prefix: 'Invalid run options: ' }],
-    ['a result that is not JSON', evidenceError(), { phase: 'returned' }, { origin: 'evidence', prefix: 'Evidence error: ' }],
+    [
+      'an input that is not JSON',
+      evidenceError(),
+      { phase: 'ready' },
+      { origin: 'harness', prefix: 'Invalid run options: ' },
+    ],
+    [
+      'a result that is not JSON',
+      evidenceError(),
+      { phase: 'returned' },
+      { origin: 'evidence', prefix: 'Evidence error: ' },
+    ],
   ])('%s', (_name, thrown, context, expected) => {
     expect(explain(thrown, context)).toMatchObject(expected);
   });
@@ -185,12 +215,17 @@ describe('explainFailure', () => {
     before.controller.abort();
     const timeout = { timedOut: true, aborted: true };
     expect(explain(Error('late'), timeout, before.faults)).toMatchObject({
-      status: 'failed', origin: 'evidence', error: { message: 'capture (the execution then timed out)' },
+      status: 'failed',
+      origin: 'evidence',
+      error: { message: 'capture (the execution then timed out)' },
     });
     const after = setup();
     after.controller.abort();
     after.faults.add(Error('capture'), 'evidence');
-    expect(explain(Error('timeout'), timeout, after.faults)).toMatchObject({ status: 'timed_out', error: { message: 'timeout' } });
+    expect(explain(Error('timeout'), timeout, after.faults)).toMatchObject({
+      status: 'timed_out',
+      error: { message: 'timeout' },
+    });
   });
 });
 
@@ -199,14 +234,29 @@ test('buildExecution keeps an output only for a completed run, and says when the
   const { recorder } = setup();
   const build = (parts: object) =>
     buildExecution({
-      id: 'run', testId: 't', trialId: 'x', trial: 1, turnId: null, mode: 'mock', status: 'completed',
-      startedAt, finishedAt: new Date(Date.now() + 1000).toISOString(), durationMs: 1, events: recorder.events,
-      adapter: 'a', capabilities: { tools: 'complete', models: 'unavailable' }, metadata: unknownMetadata, ...parts,
+      id: 'run',
+      testId: 't',
+      trialId: 'x',
+      trial: 1,
+      turnId: null,
+      mode: 'mock',
+      status: 'completed',
+      startedAt,
+      finishedAt: new Date(Date.now() + 1000).toISOString(),
+      durationMs: 1,
+      events: recorder.events,
+      adapter: 'a',
+      capabilities: { tools: 'complete', models: 'unavailable' },
+      metadata: unknownMetadata,
+      ...parts,
     });
   recorder.root = recorder.record({ type: 'agent.started', input: 1 });
   recorder.record({ type: 'agent.completed', result: 'done' });
   expect(build({ input: { value: 1 }, output: 'done' })).toMatchObject({
-    input: 1, output: 'done', coverage: { output: 'complete', memory: 'unavailable' }, metrics: { toolCalls: 0, modelCalls: null },
+    input: 1,
+    output: 'done',
+    coverage: { output: 'complete', memory: 'unavailable' },
+    metrics: { toolCalls: 0, modelCalls: null },
   });
   const failing = setup().recorder;
   const error = { name: 'Error', message: 'bad' };

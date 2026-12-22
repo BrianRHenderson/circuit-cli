@@ -28,9 +28,7 @@ export const MAX_TIMER_MS = 2147483647;
 export function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return Promise.race([
     work,
-    new Promise<never>((_, reject) =>
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
-    ),
+    new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })),
   ]);
 }
 
@@ -47,7 +45,7 @@ export type TokenCounts = Partial<Record<TokenField, number>>;
 export function usageCoverage(m: { tokens: number | null; cost: number | null } & TokenCounts): Coverage {
   return m.tokens !== null && m.cost !== null
     ? 'complete'
-    : m.tokens !== null || m.cost !== null || tokenFields.some(field => m[field] !== undefined)
+    : m.tokens !== null || m.cost !== null || tokenFields.some((field) => m[field] !== undefined)
       ? 'partial'
       : 'unavailable';
 }

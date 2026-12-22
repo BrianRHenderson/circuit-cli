@@ -21,8 +21,14 @@ describe('reportOutputs', () => {
   });
 
   test('a reporter with a file is not printed too', () => {
-    expect(outputs(['terminal', 'json'], '--output', 'json=r.json')).toEqual([{ format: 'terminal' }, { format: 'json', path: 'r.json' }]);
-    expect(outputs(['terminal', 'junit'], '--outputFile', 'r.xml')).toEqual([{ format: 'terminal' }, { format: 'junit', path: 'r.xml' }]);
+    expect(outputs(['terminal', 'json'], '--output', 'json=r.json')).toEqual([
+      { format: 'terminal' },
+      { format: 'json', path: 'r.json' },
+    ]);
+    expect(outputs(['terminal', 'junit'], '--outputFile', 'r.xml')).toEqual([
+      { format: 'terminal' },
+      { format: 'junit', path: 'r.xml' },
+    ]);
     expect(outputs(['json'])).toEqual([{ format: 'json' }]);
   });
 
@@ -47,7 +53,9 @@ test('one run writes every report that it can, and prints the terminal report', 
     writeFileSync(join(dir, 'one.test.js'), "import { test } from './dist/index.js';\ntest('works', () => {});\n");
     const run = (...args: string[]) =>
       spawnSync(process.execPath, [cli, 'test', 'one.test.js', ...args], {
-        cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' },
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, NO_COLOR: '1' },
       });
     const result = run('--output', 'json=out/r.json', '--output', 'junit=out/r.xml');
     expect(result.status, result.stderr).toBe(0);

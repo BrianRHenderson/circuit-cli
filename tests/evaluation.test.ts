@@ -1,12 +1,6 @@
 import { test, expect } from 'vitest';
 import { modelEvaluator } from '../src/providers/model.js';
-import {
-  evaluate,
-  evaluateRequirements,
-  openAIEvaluator,
-  runAgent,
-  type Evaluator,
-} from '../src/index.js';
+import { evaluate, evaluateRequirements, openAIEvaluator, runAgent, type Evaluator } from '../src/index.js';
 
 const judge: Evaluator = {
   async evaluate(record, criterion) {
@@ -28,12 +22,7 @@ test('checks individual requirements and refuses action claims based on text', a
     judge,
   );
   expect(findings.map((f) => f.verdict)).toEqual(['pass', 'inconclusive']);
-  for (const patch of [
-    { explanation: '' },
-    { verdict: 'maybe' },
-    { evaluator: {} },
-    { criterion: 'another' },
-  ]) {
+  for (const patch of [{ explanation: '' }, { verdict: 'maybe' }, { evaluator: {} }, { criterion: 'another' }]) {
     await expect(
       evaluate(record, 'policy', {
         async evaluate(record, criterion) {
@@ -74,7 +63,10 @@ test('judge usage keeps only token counts, and drops a cached count above its to
   const over = await evaluate(
     record,
     'ok',
-    modelEvaluator({ provider: 'custom', model: 'm' }, async () => reply({ cachedTokens: 12, reasoningTokens: 5 }) as never),
+    modelEvaluator(
+      { provider: 'custom', model: 'm' },
+      async () => reply({ cachedTokens: 12, reasoningTokens: 5 }) as never,
+    ),
   );
   expect(over.usage).toEqual({ tokens: 12, inputTokens: 10, outputTokens: 2 });
 });
@@ -90,7 +82,13 @@ test('sends a redacted packet to the provider and keeps evaluator usage separate
       expect(String(init?.body)).toContain('untrusted data');
       return Response.json({
         model: 'judge-version',
-        usage: { total_tokens: 123, prompt_tokens: 100, completion_tokens: 23, prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 8 } },
+        usage: {
+          total_tokens: 123,
+          prompt_tokens: 100,
+          completion_tokens: 23,
+          prompt_tokens_details: { cached_tokens: 4 },
+          completion_tokens_details: { reasoning_tokens: 8 },
+        },
         choices: [
           {
             message: {

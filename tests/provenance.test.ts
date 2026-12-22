@@ -20,7 +20,11 @@ function folder() {
 function repository() {
   const dir = folder();
   const git = (...args: string[]) =>
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    execFileSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
+      { cwd: dir, encoding: 'utf8' },
+    ).trim();
   git('init', '-q');
   mkdirSync(join(dir, 'app'));
   writeFileSync(join(dir, 'prompt.txt'), 'one');
@@ -35,7 +39,12 @@ describe('projectProvenance', () => {
     const { dir, git } = repository();
     const app = join(dir, 'app');
     const read = () => projectProvenance(app, join(app, '.circuit'));
-    expect(await read()).toEqual({ application: '1.2.3', gitCommit: git('rev-parse', 'HEAD'), gitDirty: false, lockHash: null });
+    expect(await read()).toEqual({
+      application: '1.2.3',
+      gitCommit: git('rev-parse', 'HEAD'),
+      gitDirty: false,
+      lockHash: null,
+    });
     writeFileSync(join(dir, 'prompt.txt'), 'two');
     expect(await read()).toMatchObject({ gitDirty: true });
     git('checkout', '-q', '.');
@@ -68,7 +77,11 @@ describe('projectProvenance', () => {
   test('knows nothing about Git outside a repository, and reads bun.lock', async () => {
     const dir = folder();
     writeFileSync(join(dir, 'bun.lock'), '{}');
-    expect(await projectProvenance(dir, join(dir, '.circuit'))).toEqual({ application: null, gitCommit: null, lockHash: fingerprint('{}') });
+    expect(await projectProvenance(dir, join(dir, '.circuit'))).toEqual({
+      application: null,
+      gitCommit: null,
+      lockHash: fingerprint('{}'),
+    });
   });
 });
 
@@ -83,20 +96,30 @@ test('a watch rerun reads the state of the files again', async () => {
   const sandbox = createCliSandbox('circuit-watch-');
   const { dir, cli } = sandbox;
   const report = join(dir, 'reports', 'run.json');
-  const source = "import { test } from './dist/index.js'; test('watched', async ({ run }) => { await run(() => 'ok', { input: null }); });\n";
+  const source =
+    "import { test } from './dist/index.js'; test('watched', async ({ run }) => { await run(() => 'ok', { input: null }); });\n";
   writeFileSync(join(dir, 'watched.test.js'), source);
   writeFileSync(join(dir, '.gitignore'), 'node_modules\ndist\nreports\n');
   const git = (...args: string[]) =>
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: dir });
+    execFileSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
+      { cwd: dir },
+    );
   git('init', '-q');
   git('add', '.');
   git('commit', '-qm', 'first');
-  const child = spawn(process.execPath, [cli, 'test', 'watched.test.js', '--watch', '--reporter', 'json', '--outputFile', report], { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'] });
+  const child = spawn(
+    process.execPath,
+    [cli, 'test', 'watched.test.js', '--watch', '--reporter', 'json', '--outputFile', report],
+    { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'] },
+  );
   const exited = new Promise((done) => child.once('exit', done));
   const dirty = () => {
     if (!existsSync(report)) return undefined;
     try {
-      return JSON.parse(readFileSync(report, 'utf8')).cases[0].report.trials[0].attempts[0].records[0].provenance.gitDirty;
+      return JSON.parse(readFileSync(report, 'utf8')).cases[0].report.trials[0].attempts[0].records[0].provenance
+        .gitDirty;
     } catch {
       return undefined; // Read while the CLI was writing it.
     }

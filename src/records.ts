@@ -12,7 +12,7 @@ export { EvidenceError, snapshot };
  */
 export function evidenceErrorOf(error: unknown): EvidenceError | undefined {
   const seen = new Set<unknown>();
-  for (let current = error; current && typeof current === 'object' && !seen.has(current); ) {
+  for (let current = error; current && typeof current === 'object' && !seen.has(current);) {
     if (current instanceof EvidenceError) return current;
     seen.add(current);
     try {
@@ -337,8 +337,7 @@ export function validateExecution(raw: unknown): Execution {
   const parsed = executionSchema.safeParse(data);
   if (!parsed.success)
     throw new Error(
-      'Invalid execution artifact: ' +
-        parsed.error.issues.map((i) => i.path.join('.') + ' ' + i.message).join(', '),
+      'Invalid execution artifact: ' + parsed.error.issues.map((i) => i.path.join('.') + ' ' + i.message).join(', '),
     );
   const r = data as Execution,
     cap = r.provenance.capabilities;
@@ -363,14 +362,8 @@ export function validateExecution(raw: unknown): Execution {
   );
   check(
     success
-      ? end.type === 'agent.completed' &&
-          !r.error &&
-          r.inputAvailable &&
-          isDeepStrictEqual(end.result, r.output)
-      : end.type === 'agent.failed' &&
-          !!r.error &&
-          isDeepStrictEqual(r.error, end.error) &&
-          !r.outputAvailable,
+      ? end.type === 'agent.completed' && !r.error && r.inputAvailable && isDeepStrictEqual(end.result, r.output)
+      : end.type === 'agent.failed' && !!r.error && isDeepStrictEqual(r.error, end.error) && !r.outputAvailable,
     'status',
   );
   check(
@@ -398,10 +391,8 @@ export function validateExecution(raw: unknown): Execution {
     if (e.type === 'agent.started') check(i === 0, 'duplicate start');
     if (e.type.startsWith('tool.')) check(cap.tools !== 'unavailable', 'missing tool coverage');
     if (e.type.startsWith('model.')) check(cap.models !== 'unavailable', 'missing model coverage');
-    if (e.type.startsWith('memory.'))
-      check(cap.memory && cap.memory !== 'unavailable', 'missing memory coverage');
-    if (e.type === 'message')
-      check(cap.messages && cap.messages !== 'unavailable', 'missing message coverage');
+    if (e.type.startsWith('memory.')) check(cap.memory && cap.memory !== 'unavailable', 'missing memory coverage');
+    if (e.type === 'message') check(cap.messages && cap.messages !== 'unavailable', 'missing message coverage');
     if (e.type === 'agent.completed' || (e.type === 'agent.failed' && i > 0))
       check(e.parentId === first.id, 'agent parent');
     if (e.type === 'agent.failed' || e.type === 'agent.completed') check(e === end, 'premature termination');
@@ -423,8 +414,7 @@ export function validateExecution(raw: unknown): Execution {
       }
       ops.set(e.operationId, e);
     }
-    if (e.type === 'model.responded' && e.usage.cost !== undefined)
-      check(!!e.usage.source, 'unknown cost source');
+    if (e.type === 'model.responded' && e.usage.cost !== undefined) check(!!e.usage.source, 'unknown cost source');
     ids.set(e.id, e);
   }
   for (const e of ops.values())

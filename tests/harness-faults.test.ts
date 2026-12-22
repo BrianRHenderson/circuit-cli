@@ -36,9 +36,12 @@ test('a wrapped evidence error is still an evidence error', async () => {
     origin: 'evidence',
     evidenceError: { code: 'EVIDENCE_SERIALIZATION', path: '$.result.metadata', reason: 'undefined' },
   });
-  const report = await runTrials(async () => {
-    await runAgent(agent, { input: null });
-  }, { trials: 1, retries: 2 });
+  const report = await runTrials(
+    async () => {
+      await runAgent(agent, { input: null });
+    },
+    { trials: 1, retries: 2 },
+  );
   expect(report).toMatchObject({ verdict: 'error', errors: 1, failed: 0 });
   expect(report.trials[0]!.attempts).toHaveLength(1);
   expect(report.trials[0]!.evidenceError).toMatchObject({ path: '$.result.metadata' });
@@ -57,7 +60,11 @@ test('finds evidence errors through nested and cyclic cause chains only', () => 
   cyclic.cause = new Error('back', { cause: cyclic });
   expect(classify(cyclic)).toBe('error'); // plain errors are errors; the point is it terminates
   const hostile = new Error('hostile');
-  Object.defineProperty(hostile, 'cause', { get() { throw Error('nope'); } });
+  Object.defineProperty(hostile, 'cause', {
+    get() {
+      throw Error('nope');
+    },
+  });
   expect(() => classify(hostile)).not.toThrow();
   const assertion = new Error('wrong', { cause: { not: 'an error' } });
   assertion.name = 'AssertionError';
@@ -87,13 +94,16 @@ test('a swallowed model-response capture error still fails the execution', async
   // Evidence captured before the fault is kept.
   expect(failed.execution.events.filter((e) => e.type === 'model.responded')).toHaveLength(1);
   // A trial whose callback catches the execution error is still an error.
-  const report = await runTrials(async (env) => {
-    try {
-      await runAgent(agent, { input: null, mode: 'live' }, env);
-    } catch (error) {
-      env.fault(error);
-    }
-  }, { trials: 1 });
+  const report = await runTrials(
+    async (env) => {
+      try {
+        await runAgent(agent, { input: null, mode: 'live' }, env);
+      } catch (error) {
+        env.fault(error);
+      }
+    },
+    { trials: 1 },
+  );
   expect(report).toMatchObject({ verdict: 'error', errors: 1 });
 });
 
@@ -164,15 +174,18 @@ test('a caught evidence execution error still makes the trial an error, without 
     return 'ok';
   });
   let calls = 0;
-  const report = await runTrials(async (env) => {
-    calls++;
-    try {
-      await runAgent(agent, { input: null }, env);
-    } catch (error) {
-      env.fault(error); // what the Circuit `run` fixture does for evidence faults
-    }
-    await runAgent(() => 'second run is fine', { input: null }, env);
-  }, { trials: 2, retries: 2 });
+  const report = await runTrials(
+    async (env) => {
+      calls++;
+      try {
+        await runAgent(agent, { input: null }, env);
+      } catch (error) {
+        env.fault(error); // what the Circuit `run` fixture does for evidence faults
+      }
+      await runAgent(() => 'second run is fine', { input: null }, env);
+    },
+    { trials: 2, retries: 2 },
+  );
   expect(calls).toBe(2);
   expect(report).toMatchObject({ verdict: 'error', errors: 2, passed: 0 });
   expect(report.trials[0]).toMatchObject({ evidenceError: { path: '$.result.bad' } });
@@ -180,21 +193,27 @@ test('a caught evidence execution error still makes the trial an error, without 
 
 test('faults do not leak between retry attempts or concurrent trials', async () => {
   let attempt = 0;
-  const report = await runTrials(async (env, trial) => {
-    if (trial === 1 && attempt++ === 0) {
-      env.fault(new InfrastructureError('ignored as secondary'));
-      throw new InfrastructureError('flaky');
-    }
-  }, { trials: 3, retries: 1, concurrency: 3 });
+  const report = await runTrials(
+    async (env, trial) => {
+      if (trial === 1 && attempt++ === 0) {
+        env.fault(new InfrastructureError('ignored as secondary'));
+        throw new InfrastructureError('flaky');
+      }
+    },
+    { trials: 3, retries: 1, concurrency: 3 },
+  );
   expect(report).toMatchObject({ verdict: 'pass', passed: 3 });
   expect(report.trials[0]!.attempts).toHaveLength(2);
 });
 
 test('infrastructure retries still work', async () => {
   let attempts = 0;
-  const report = await runTrials(async () => {
-    if (attempts++ === 0) throw new InfrastructureError('flaky');
-  }, { trials: 1, retries: 1 });
+  const report = await runTrials(
+    async () => {
+      if (attempts++ === 0) throw new InfrastructureError('flaky');
+    },
+    { trials: 1, retries: 1 },
+  );
   expect(report).toMatchObject({ verdict: 'pass' });
   expect(report.trials[0]!.attempts).toHaveLength(2);
 });
@@ -285,16 +304,19 @@ test.each([
 // 36-1: a configuration error the test catches still blocks scheduling.
 test('a caught configuration error blocks the remaining trials', async () => {
   let started = 0;
-  const report = await runTrials(async (env) => {
-    started++;
-    try {
-      const error = new ConfigurationError('invalid adapter');
-      env.fault(error);
-      throw error;
-    } catch {
-      // swallowed by the test
-    }
-  }, { trials: 5 });
+  const report = await runTrials(
+    async (env) => {
+      started++;
+      try {
+        const error = new ConfigurationError('invalid adapter');
+        env.fault(error);
+        throw error;
+      } catch {
+        // swallowed by the test
+      }
+    },
+    { trials: 5 },
+  );
   expect(started).toBe(1);
   expect(report).toMatchObject({ verdict: 'error', errors: 5, passed: 0 });
   expect(report.trials.every((t) => t.configurationError)).toBe(true);
@@ -302,11 +324,14 @@ test('a caught configuration error blocks the remaining trials', async () => {
 
 test('a configuration error recorded after another fault still blocks scheduling', async () => {
   let started = 0;
-  const report = await runTrials(async (env) => {
-    started++;
-    env.fault(new EvidenceError('$.x', 'undefined'));
-    env.fault(new ConfigurationError('invalid adapter'));
-  }, { trials: 3 });
+  const report = await runTrials(
+    async (env) => {
+      started++;
+      env.fault(new EvidenceError('$.x', 'undefined'));
+      env.fault(new ConfigurationError('invalid adapter'));
+    },
+    { trials: 3 },
+  );
   expect(started).toBe(1);
   expect(report.trials[0]).toMatchObject({ verdict: 'error', evidenceError: { path: '$.x' } });
   expect(report.trials[0]!.configurationError).toBeUndefined();
@@ -317,20 +342,23 @@ test('concurrent trials that already started finish and clean up after a caught 
   let cleaned = 0;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
-  const report = await runTrials(async (env, trial) => {
-    env.onCleanup(() => {
-      cleaned++;
-    });
-    if (trial === 1) {
-      try {
-        const error = new ConfigurationError('invalid adapter');
-        env.fault(error);
-        throw error;
-      } catch {
-        release();
-      }
-    } else await gate;
-  }, { trials: 6, concurrency: 2 });
+  const report = await runTrials(
+    async (env, trial) => {
+      env.onCleanup(() => {
+        cleaned++;
+      });
+      if (trial === 1) {
+        try {
+          const error = new ConfigurationError('invalid adapter');
+          env.fault(error);
+          throw error;
+        } catch {
+          release();
+        }
+      } else await gate;
+    },
+    { trials: 6, concurrency: 2 },
+  );
   expect(cleaned).toBe(2);
   expect(report.trials).toHaveLength(6);
   expect(report.trials[1]).toMatchObject({ verdict: 'pass' });

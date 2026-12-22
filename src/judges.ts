@@ -93,10 +93,8 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
   const inner = options.evaluator;
   if (typeof inner?.evaluate !== 'function') throw Error(`Judge ${name} needs an evaluator.`);
   if (isJudge(inner)) throw Error(`Judge ${name} can't wrap another judge.`);
-  const instructions =
-    options.instructions === undefined ? undefined : readInstructions(name, options.instructions);
-  const appeal =
-    options.appeal === undefined ? undefined : appealSettings(name, options.appeal, instructions);
+  const instructions = options.instructions === undefined ? undefined : readInstructions(name, options.instructions);
+  const appeal = options.appeal === undefined ? undefined : appealSettings(name, options.appeal, instructions);
   // Without an appeal the hash is what it was before 0.7.0, so baselines of such judges still match.
   const appealKey = appeal === undefined ? {} : { appeal: appealIdentity(appeal) };
   const rubric = Object.freeze(

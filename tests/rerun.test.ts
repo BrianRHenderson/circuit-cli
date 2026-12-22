@@ -9,15 +9,24 @@ let dir: string, cli: string, fixture: string, calls: string, reportFile: string
 let original: { cases: any[]; version: number; errors: string[]; exitCode: number; durationMs: number };
 function run(...flags: string[]) {
   // Rerun preflight collects every test under the project root, which is the sandbox.
-  const result = spawnSync(process.execPath, [cli, 'test', 'scenario.test.js', '--reporter', 'json', ...flags],
-    { cwd: dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } });
+  const result = spawnSync(process.execPath, [cli, 'test', 'scenario.test.js', '--reporter', 'json', ...flags], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0' },
+  });
   expect(result.error).toBeUndefined();
   if (!result.stdout.trim()) throw Error(`CLI returned no JSON: ${result.stderr} (status ${result.status})`);
   return { ...result, json: JSON.parse(result.stdout) };
 }
-function clear() { writeFileSync(calls, ''); }
-function recorded() { return readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).sort(); }
-function save(value: unknown) { writeFileSync(reportFile, JSON.stringify(value)); }
+function clear() {
+  writeFileSync(calls, '');
+}
+function recorded() {
+  return readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).sort();
+}
+function save(value: unknown) {
+  writeFileSync(reportFile, JSON.stringify(value));
+}
 
 beforeAll(() => {
   sandbox = createCliSandbox('circuit-rerun-');
@@ -26,7 +35,9 @@ beforeAll(() => {
   calls = join(dir, 'calls');
   reportFile = join(dir, 'report.json');
   writeFileSync(calls, '');
-  writeFileSync(fixture, `
+  writeFileSync(
+    fixture,
+    `
     import { describe, expect, test as native } from 'vitest';
     import { test, InconclusiveError } from './dist/index.js';
     import { appendFileSync } from 'node:fs';
@@ -39,7 +50,8 @@ beforeAll(() => {
       native('native', () => { record('native'); expect(1).toBe(2) });
       test.skip('skipped', () => record('skipped'));
     }));
-  `);
+  `,
+  );
   const initial = run();
   original = initial.json;
   expect(original.cases.map((c) => c.verdict)).toEqual(['fail', 'pass', 'error', 'inconclusive', 'fail', 'skip']);
@@ -61,7 +73,17 @@ test('rejects mixed fallback selection before any callback and emits JSON', () =
 
 test('runs exact matches with fallback override and additive verdicts', () => {
   clear();
-  const result = run('--rerun', reportFile, '--allow-fallback-ids', '--include-errors', '--include-inconclusive', '--timeout', '6000', '--trials', '2');
+  const result = run(
+    '--rerun',
+    reportFile,
+    '--allow-fallback-ids',
+    '--include-errors',
+    '--include-inconclusive',
+    '--timeout',
+    '6000',
+    '--trials',
+    '2',
+  );
   expect(result.status).toBe(2);
   expect(recorded()).toEqual(['a', 'a', 'error', 'error', 'native', 'setup', 'setup', 'uncertain', 'uncertain']);
   expect(result.json.rerun.selectedIds).toHaveLength(4);
@@ -95,7 +117,7 @@ test('reports stale and fallback problems together before any callback', () => {
   clear();
   const altered = structuredClone(original);
   altered.cases[0].report.fixtureHash = 'changed';
-  altered.cases.push({ id:'missing', idSource:'stable', verdict:'fail' });
+  altered.cases.push({ id: 'missing', idSource: 'stable', verdict: 'fail' });
   save(altered);
   const result = run('--rerun', reportFile);
   expect(result.status).toBe(2);
@@ -108,7 +130,11 @@ test('reports stale and fallback problems together before any callback', () => {
 
 test('rejects duplicates, invalid verdicts and empty selections', () => {
   clear();
-  for (const cases of [[original.cases[0], original.cases[0]], [{ ...original.cases[0], verdict:'bad' }], [original.cases[1]]]) {
+  for (const cases of [
+    [original.cases[0], original.cases[0]],
+    [{ ...original.cases[0], verdict: 'bad' }],
+    [original.cases[1]],
+  ]) {
     save({ ...original, cases });
     const result = run('--rerun', reportFile);
     expect(result.status).toBe(2);
@@ -117,9 +143,6 @@ test('rejects duplicates, invalid verdicts and empty selections', () => {
   }
   save(original);
 }, 60000);
-
-
-
 
 test('supports fallback-only reports with an explicit override', () => {
   clear();
@@ -139,9 +162,16 @@ test('finds a failed case again from another folder of the project', () => {
   mkdirSync(nested);
   try {
     writeFileSync(config, 'export default { artifacts: "never" };');
-    writeFileSync(join(nested, 'inner.test.js'), "import { test } from '../dist/index.js'; test('inner', () => { throw Error('x') });");
+    writeFileSync(
+      join(nested, 'inner.test.js'),
+      "import { test } from '../dist/index.js'; test('inner', () => { throw Error('x') });",
+    );
     const from = (cwd: string, ...flags: string[]) => {
-      const result = spawnSync(process.execPath, [cli, 'test', 'inner.test.js', '--reporter', 'json', '--circuit-config', config, ...flags], { cwd, encoding: 'utf8' });
+      const result = spawnSync(
+        process.execPath,
+        [cli, 'test', 'inner.test.js', '--reporter', 'json', '--circuit-config', config, ...flags],
+        { cwd, encoding: 'utf8' },
+      );
       return JSON.parse(result.stdout);
     };
     const first = from(dir);
@@ -181,7 +211,6 @@ test('treats a live report as data under current mock-only configuration', () =>
   expect(recorded()).toEqual(['a', 'setup']);
   save(original);
 }, 30000);
-
 
 test('rechecks identity before setup when a fixture changes after collection', () => {
   clear();

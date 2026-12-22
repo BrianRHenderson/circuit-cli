@@ -2,7 +2,16 @@
 import type { ExecutionContext } from '../core.js';
 import { chatCall, type OpenAIChatCompletion, type OpenAIChatParams } from './openai-chat.js';
 import { responsesCall, type OpenAIResponse, type OpenAIResponsesParams } from './openai-responses.js';
-import { callOriginal, isConfigurable, routeModelCall, throughHelper, withSignal, wrapClient, type Pricing, type ProviderCall } from './route.js';
+import {
+  callOriginal,
+  isConfigurable,
+  routeModelCall,
+  throughHelper,
+  withSignal,
+  wrapClient,
+  type Pricing,
+  type ProviderCall,
+} from './route.js';
 
 /** Any client with `chat.completions.create`, such as `new OpenAI()` from the `openai` package. */
 export interface OpenAILike {

@@ -36,13 +36,25 @@ test('configured secrets stay redacted through reporting and baseline comparison
   const dir = await mkdtemp(join(tmpdir(), 'redacted-baseline-'));
   try {
     const name = 'public-marker private-value';
-    const report = collectReport({
-      errors: [],
-      cases: [{
-        id: 'case', project: '', file: 'example.test.ts', suites: [], name, fullName: name,
-        mode: 'run', state: 'failed', errors: [{ name: 'AssertionError', message: name }],
-      }],
-    }, { secrets: ['private-value'] });
+    const report = collectReport(
+      {
+        errors: [],
+        cases: [
+          {
+            id: 'case',
+            project: '',
+            file: 'example.test.ts',
+            suites: [],
+            name,
+            fullName: name,
+            mode: 'run',
+            state: 'failed',
+            errors: [{ name: 'AssertionError', message: name }],
+          },
+        ],
+      },
+      { secrets: ['private-value'] },
+    );
     const path = await saveBaseline(dir, 'reference', report);
     const comparison = await compareBaseline(dir, 'reference', report);
     expect(comparison[0]?.state).toBe('matched');
@@ -158,7 +170,11 @@ test('a report holds each record and finding once', async () => {
     },
     { trials: 2 },
   );
-  expect(report.trials[0]).toMatchObject({ trial: 1, verdict: 'pass', attempts: [{ records: [{ output: 'only-once' }] }] });
+  expect(report.trials[0]).toMatchObject({
+    trial: 1,
+    verdict: 'pass',
+    attempts: [{ records: [{ output: 'only-once' }] }],
+  });
   expect(report.trials[0]).not.toHaveProperty('records');
   expect(report.trials[0]).not.toHaveProperty('findings');
 });
@@ -179,35 +195,52 @@ test('JUnit has the time and the terminal text of each test, without its records
     durationMs: 900,
     cases: [
       {
-        id: 'a', name: 'answers', location: 'a.test.ts:3', durationMs: 1234.5, verdict: trials.verdict, message: '1/2 passed.',
+        id: 'a',
+        name: 'answers',
+        location: 'a.test.ts:3',
+        durationMs: 1234.5,
+        verdict: trials.verdict,
+        message: '1/2 passed.',
         report: { ...trials, testId: 'a', fixtureHash: null, configHash: 'c' },
       },
       errored,
     ],
   });
   expect(output).toContain('<testsuite name="Circuit" tests="3" errors="1" failures="1" skipped="1" time="0.900">');
-  expect(output).toContain('<testcase name="answers" classname="a.test.ts:3" time="1.234" status="fail"><failure type="fail">1/2 passed.</failure>');
+  expect(output).toContain(
+    '<testcase name="answers" classname="a.test.ts:3" time="1.234" status="fail"><failure type="fail">1/2 passed.</failure>',
+  );
   expect(output).toContain('1/2 passed (50.0%), 1 failed');
   expect(output).toContain('Trial 2 fail');
   expect(output).toContain('&lt;b&gt;');
   expect(output).not.toContain('the whole output');
-  expect(output).toContain('<testcase name="never ran" classname="b.test.ts" status="skip"><skipped type="skip"></skipped></testcase>');
+  expect(output).toContain(
+    '<testcase name="never ran" classname="b.test.ts" status="skip"><skipped type="skip"></skipped></testcase>',
+  );
   expect(output).toContain('<testcase name="infrastructure"><error>lost worker</error></testcase>');
 });
 
 test('includes baseline decisions and their counts in JUnit reports', () => {
   const decision = { rule: 'maxCostIncrease', baseline: 1, observed: 2, threshold: 0, units: 'cost' };
   const report: RunReport = {
-    version: 2, errors: [], exitCode: 1,
+    version: 2,
+    errors: [],
+    exitCode: 1,
     cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
-    comparison: [{
-      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
-      rules: [
-        { ...decision, status: 'fail' },
-        { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
-        { ...decision, rule: 'maxMedianIncreaseMs', status: 'pass' },
-      ],
-    }],
+    comparison: [
+      {
+        id: 'a<&',
+        state: 'matched',
+        configChanged: false,
+        agentChanged: false,
+        evaluatorChanged: false,
+        rules: [
+          { ...decision, status: 'fail' },
+          { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
+          { ...decision, rule: 'maxMedianIncreaseMs', status: 'pass' },
+        ],
+      },
+    ],
   };
   const output = junit(report);
   expect(output).toContain('tests="4" errors="0" failures="1" skipped="1"');
@@ -328,14 +361,24 @@ test('baselines round-trip, leave state out, and refuse other formats', async ()
   const dir = await mkdtemp(join(tmpdir(), 'baseline-format-'));
   const runOf = async (state: string): Promise<RunReport> => {
     const trial = await runTrials(
-      async (env) => void env.records.push(await runAgent(() => 'ok', { input: 'go', state: () => ({ order: state }) })),
+      async (env) =>
+        void env.records.push(await runAgent(() => 'ok', { input: 'go', state: () => ({ order: state }) })),
       { trials: 2 },
     );
     return {
       version: 2,
       errors: [],
       exitCode: 0,
-      cases: [{ id: 'a', name: 'a', location: 'x', verdict: 'pass', message: '', report: { ...trial, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
+      cases: [
+        {
+          id: 'a',
+          name: 'a',
+          location: 'x',
+          verdict: 'pass',
+          message: '',
+          report: { ...trial, fixtureHash: 'f', configHash: 'c', testId: 'a' },
+        },
+      ],
     };
   };
   try {
@@ -344,7 +387,12 @@ test('baselines round-trip, leave state out, and refuse other formats', async ()
     expect(saved.version).toBe(5);
     expect(JSON.stringify(saved)).not.toContain('state');
     const [compared] = await compareBaseline(dir, 'main', await runOf('refunded'));
-    expect(compared).toMatchObject({ state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false });
+    expect(compared).toMatchObject({
+      state: 'matched',
+      configChanged: false,
+      agentChanged: false,
+      evaluatorChanged: false,
+    });
     for (const version of [1, 2, 3, 4, 6]) {
       await writeFile(path, JSON.stringify({ ...saved, version }));
       await expect(compareBaseline(dir, 'main', await runOf('paid'))).rejects.toThrow(
@@ -391,19 +439,13 @@ test('marks unknown, missing and incomplete evidence incomparable', async () => 
     });
     const exposure = structuredClone(run);
     exposure.cases[0]!.report!.planned = 3;
-    expect((await compareBaseline(dir, 'main', exposure, checks))[0]!.rules![1]!.reason).toBe(
-      'incomplete_samples',
-    );
+    expect((await compareBaseline(dir, 'main', exposure, checks))[0]!.rules![1]!.reason).toBe('incomplete_samples');
     const noFixture = structuredClone(run);
     noFixture.cases[0]!.report!.fixtureHash = null;
-    expect((await compareBaseline(dir, 'main', noFixture, checks))[0]!.rules![0]!.reason).toBe(
-      'fixture_unavailable',
-    );
+    expect((await compareBaseline(dir, 'main', noFixture, checks))[0]!.rules![0]!.reason).toBe('fixture_unavailable');
     const incomplete = structuredClone(run);
     incomplete.cases[0]!.report!.trials.pop();
-    expect((await compareBaseline(dir, 'main', incomplete, checks))[0]!.rules![0]!.reason).toBe(
-      'insufficient_samples',
-    );
+    expect((await compareBaseline(dir, 'main', incomplete, checks))[0]!.rules![0]!.reason).toBe('insufficient_samples');
     const missing = { ...run, cases: [{ ...row, id: 'new' }] };
     expect((await compareBaseline(dir, 'main', missing, checks)).map((c) => c.rules![0]!.reason)).toEqual([
       'missing',

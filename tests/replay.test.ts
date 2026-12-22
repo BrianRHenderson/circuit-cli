@@ -19,11 +19,10 @@ async function fixture() {
   return { dir, record, json };
 }
 function cli(dir: string, check: string, ...flags: string[]) {
-  return spawnSync(
-    process.execPath,
-    sourceCliArgs('replay', dir, '--check', check, ...flags),
-    { cwd: root, encoding: 'utf8' },
-  );
+  return spawnSync(process.execPath, sourceCliArgs('replay', dir, '--check', check, ...flags), {
+    cwd: root,
+    encoding: 'utf8',
+  });
 }
 describe('single-file replay and inspect', { timeout: 30000 }, () => {
   test('replay validates the whole file before calling the check', async () => {
@@ -43,15 +42,18 @@ describe('single-file replay and inspect', { timeout: 30000 }, () => {
     const { dir } = await fixture();
     const file = join(dir, 'records.jsonl');
     const config = join(dir, 'redaction.config.ts');
-    const records = await Promise.all(['first', 'second'].map(input => runAgent(() => 'private-value', { input })));
-    await writeFile(file, records.map(record => JSON.stringify(record)).join('\n'));
+    const records = await Promise.all(['first', 'second'].map((input) => runAgent(() => 'private-value', { input })));
+    await writeFile(file, records.map((record) => JSON.stringify(record)).join('\n'));
     await writeFile(config, "export default { redaction: { secrets: ['private-value'] } }");
     const result = spawnSync(process.execPath, sourceCliArgs('inspect', file, '--circuit-config', config), {
-      cwd: root, encoding: 'utf8',
+      cwd: root,
+      encoding: 'utf8',
     });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).not.toContain('private-value');
-    const expected = records.map(record => JSON.stringify(safeEvidence(record, { secrets: ['private-value'] }), null, 2));
+    const expected = records.map((record) =>
+      JSON.stringify(safeEvidence(record, { secrets: ['private-value'] }), null, 2),
+    );
     expect(result.stdout).toBe(expected.join('\n') + '\n');
   });
 });
@@ -102,7 +104,8 @@ describe('directory replay', { timeout: 30000 }, () => {
   test("reads an evidence folder, without Circuit's baselines and attachments", async () => {
     const { json } = await fixture();
     const dir = await mkdtemp(join(tmpdir(), 'circuit-evidence-'));
-    for (const folder of ['runs', 'baselines', 'attachments/a', 'other/baselines']) await mkdir(join(dir, folder), { recursive: true });
+    for (const folder of ['runs', 'baselines', 'attachments/a', 'other/baselines'])
+      await mkdir(join(dir, folder), { recursive: true });
     await writeFile(join(dir, 'runs', 'one.json'), json);
     await writeFile(join(dir, 'baselines', 'main.json'), '{"version":5,"cases":[]}');
     await writeFile(join(dir, 'attachments', 'a', 'log.json'), '{}');
@@ -112,7 +115,10 @@ describe('directory replay', { timeout: 30000 }, () => {
     await writeFile(check, 'export default () => true');
     const result = cli(dir, check, '--reporter', 'json');
     expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).results.map((r: any) => r.source)).toEqual(['other/baselines/old.json', 'runs/one.json']);
+    expect(JSON.parse(result.stdout).results.map((r: any) => r.source)).toEqual([
+      'other/baselines/old.json',
+      'runs/one.json',
+    ]);
   });
   test('rejects empty discovery and invalid check exports', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-empty-'));
@@ -200,10 +206,13 @@ describe('directory replay', { timeout: 30000 }, () => {
     const records = [];
     for (const input of verdicts) records.push(JSON.stringify(await runAgent(() => 'ok', { input })));
     await writeFile(file, records.join('\n\n'));
-    await writeFile(check, [
-      "const values = [false, null, undefined, { verdict: 'inconclusive' }, { verdict: 'bad' }, 1n, true];",
-      'export default () => values.shift();',
-    ].join('\n'));
+    await writeFile(
+      check,
+      [
+        "const values = [false, null, undefined, { verdict: 'inconclusive' }, { verdict: 'bad' }, 1n, true];",
+        'export default () => values.shift();',
+      ].join('\n'),
+    );
 
     for (const path of [file, dir]) {
       const result = cli(path, check, '--reporter', 'json');
@@ -212,9 +221,13 @@ describe('directory replay', { timeout: 30000 }, () => {
       const report = JSON.parse(result.stdout);
       expect(report.counts).toEqual({ pass: 3, fail: 1, inconclusive: 1, error: 2 });
       expect(report.exitCode).toBe(2);
-      expect(report.results).toMatchObject(verdicts.map((verdict, index) => ({
-        verdict, line: 2 * index + 1, source: path === file ? file : 'cases.jsonl',
-      })));
+      expect(report.results).toMatchObject(
+        verdicts.map((verdict, index) => ({
+          verdict,
+          line: 2 * index + 1,
+          source: path === file ? file : 'cases.jsonl',
+        })),
+      );
       expect(report.results[4].error).toBe('Invalid replay verdict.');
       expect(report.results[5].error).toMatch(/BigInt/i);
     }

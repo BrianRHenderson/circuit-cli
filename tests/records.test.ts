@@ -1,7 +1,7 @@
 import { test as unit } from 'vitest';
 import { z } from 'zod';
 import { redactionPolicy, redactRecord } from '../src/redaction.js';
-import { executionSchema } from '../src/records.js';
+import { executionSchema, validateExecution } from '../src/records.js';
 import {
   test,
   expect,
@@ -20,7 +20,6 @@ import {
   storeExecution,
   evaluate,
 } from '../src/index.js';
-import { validateExecution } from '../src/records.js';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

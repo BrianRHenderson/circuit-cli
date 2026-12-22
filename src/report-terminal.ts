@@ -82,7 +82,9 @@ function countsLine(report: Report, verbose: boolean) {
 /** The interval over the trials that passed or failed. Without any, the counts say it all. */
 function intervalLine({ conclusiveSuccessInterval: interval }: Report): string[] {
   if (!interval) return [];
-  return [`95% CI ${percent(interval.lower)} to ${percent(interval.upper)} (${interval.successes} of ${interval.total} conclusive trials)`];
+  return [
+    `95% CI ${percent(interval.lower)} to ${percent(interval.upper)} (${interval.successes} of ${interval.total} conclusive trials)`,
+  ];
 }
 /** The metrics line. One trial has no spread, so `single` leaves out the median and P95. */
 function metricsLine(report: Report, single = false): string | undefined {
@@ -144,7 +146,11 @@ function unusedScriptLines(report: Report): string[] {
     }
   return Array.from(
     trials,
-    ([text, count]) => 'NOTE unused scripted replies' + (report.planned === 1 ? '' : ' in ' + count + ' of ' + plural(report.planned, 'trial')) + ': ' + text,
+    ([text, count]) =>
+      'NOTE unused scripted replies' +
+      (report.planned === 1 ? '' : ' in ' + count + ' of ' + plural(report.planned, 'trial')) +
+      ': ' +
+      text,
   );
 }
 /** What went wrong in each failed attempt: the cause once, the trace and the evidence files. */
@@ -162,16 +168,24 @@ function trialLines(report: Report, verbose: boolean): string[] {
         const findings = a.findings.filter((f) => f.verdict !== 'pass');
         // A failed matcher's error repeats its finding, so compact mode prints only the finding.
         const repeated = findings.some((f) => a.error?.includes(f.explanation));
-        const cause = partial ? '' : verbose || a.evidenceError || !repeated ? a.error ?? '' : '';
+        const cause = partial ? '' : verbose || a.evidenceError || !repeated ? (a.error ?? '') : '';
         const label = partial
-          ? 'Trial ' + t.trial + ' blocked' + (a.records.length ? ' after ' + a.records.length + (a.records.length === 1 ? ' execution' : ' executions') : '')
-          : single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
+          ? 'Trial ' +
+            t.trial +
+            ' blocked' +
+            (a.records.length
+              ? ' after ' + a.records.length + (a.records.length === 1 ? ' execution' : ' executions')
+              : '')
+          : single && !verbose
+            ? ''
+            : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
         if (label || cause) lines.push((label + cause).trimEnd());
         const indent = label ? '  ' : '';
         for (const f of findings) lines.push(...findingLines(f).map((line) => indent + line));
         for (const r of a.records) {
           lines.push(
-            indent + '  ' +
+            indent +
+              '  ' +
               r.events.map((e) => e.sequence + ' ' + e.type + ('name' in e ? ' ' + e.name : '')).join(' → '),
           );
           for (const entry of r.state ?? []) lines.push(indent + '  ' + stateLine(entry, verbose));
@@ -208,7 +222,14 @@ export function caseLines(c: CaseReport, options: TerminalOptions = {}): string[
   const metrics = single && c.verdict === 'pass' ? undefined : metricsLine(report, single);
   if (metrics) body.push(metrics);
   for (const diagnostic of report.configurationErrors ?? [])
-    body.push(diagnostic.message + ' (' + diagnostic.blockedTrials + ' blocked ' + (diagnostic.blockedTrials === 1 ? 'trial' : 'trials') + ')');
+    body.push(
+      diagnostic.message +
+        ' (' +
+        diagnostic.blockedTrials +
+        ' blocked ' +
+        (diagnostic.blockedTrials === 1 ? 'trial' : 'trials') +
+        ')',
+    );
   body.push(...unusedScriptLines(report), ...trialLines(report, verbose));
   return [...lines, ...body.map((line) => '  ' + line)];
 }
@@ -241,8 +262,18 @@ function baselineLines(run: RunReport): string[] {
     if (c.evaluatorChanged) lines.push('    WARNING judge or criterion changed');
     for (const rule of c.rules ?? [])
       lines.push(
-        '    ' + rule.status.toUpperCase() + ' ' + rule.rule + ': baseline ' + (rule.baseline === null ? '?' : readable(rule.baseline)) +
-          ', observed ' + (rule.observed === null ? '?' : readable(rule.observed)) + ', threshold ' + rule.threshold + ' ' + rule.units +
+        '    ' +
+          rule.status.toUpperCase() +
+          ' ' +
+          rule.rule +
+          ': baseline ' +
+          (rule.baseline === null ? '?' : readable(rule.baseline)) +
+          ', observed ' +
+          (rule.observed === null ? '?' : readable(rule.observed)) +
+          ', threshold ' +
+          rule.threshold +
+          ' ' +
+          rule.units +
           (rule.reason ? ' (' + rule.reason + ')' : ''),
       );
   }
@@ -252,7 +283,9 @@ function baselineLines(run: RunReport): string[] {
 function runBudgetLines({ modelCalls, cost, limit, blocked, reason }: NonNullable<RunReport['runBudget']>): string[] {
   const spent = cost === null ? 'unknown' : readable(cost);
   const used = [
-    limit.modelCalls === undefined ? plural(modelCalls, 'model call') : modelCalls + ' of ' + plural(limit.modelCalls, 'model call'),
+    limit.modelCalls === undefined
+      ? plural(modelCalls, 'model call')
+      : modelCalls + ' of ' + plural(limit.modelCalls, 'model call'),
     'cost ' + spent + (limit.cost === undefined ? '' : (cost === null ? ', limit ' : ' of ') + readable(limit.cost)),
   ];
   return [

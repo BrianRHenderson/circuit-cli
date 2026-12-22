@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.39.3](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.3) - 2026-12-22
+
+### Changed
+
+- `pnpm check` also checks the formatting (Prettier) and lints the code (oxlint). CI runs it on Node 20.19 too, the oldest version that Circuit supports. Nothing changes for users.
+
 ## [0.39.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.2) - 2026-12-22
 
 ### Changed

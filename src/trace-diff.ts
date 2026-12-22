@@ -61,9 +61,7 @@ function operations(record: Execution): Operation[] {
   // A sibling that finished before this request is a predecessor. Overlapping
   // siblings are concurrent; their completion order does not establish causality.
   for (const op of all) {
-    const predecessors = all.filter(
-      (p) => p !== op && p.parent === op.parent && p.end.sequence < op.request.sequence,
-    );
+    const predecessors = all.filter((p) => p !== op && p.parent === op.parent && p.end.sequence < op.request.sequence);
     op.layer = Math.max(op.parent ? op.parent.layer + 1 : 0, ...predecessors.map((p) => p.layer + 1));
   }
   return all;
@@ -75,11 +73,13 @@ function eventShapes(record: Execution) {
     positions.set(e.id, i);
     if ('operationId' in e && !positions.has(e.operationId)) positions.set(e.operationId, i);
   });
-  return record.events.map(({ id: _id, runId: _runId, turnId: _turnId, timestamp: _timestamp, sequence: _sequence, ...e }) => ({
-    ...e,
-    parentId: e.parentId && positions.get(e.parentId),
-    ...('operationId' in e ? { operationId: positions.get(e.operationId) } : {}),
-  }));
+  return record.events.map(
+    ({ id: _id, runId: _runId, turnId: _turnId, timestamp: _timestamp, sequence: _sequence, ...e }) => ({
+      ...e,
+      parentId: e.parentId && positions.get(e.parentId),
+      ...('operationId' in e ? { operationId: positions.get(e.operationId) } : {}),
+    }),
+  );
 }
 
 type Observation = { sequence: number; value: unknown };
@@ -115,9 +115,7 @@ function movedPastCall(a: Observation, callsA: Operation[], b: Observation, call
 function hasMask(value: unknown): boolean {
   return typeof value === 'string'
     ? value.includes('[REDACTED]')
-    : !!value &&
-        typeof value === 'object' &&
-        Object.entries(value).some(([k, v]) => hasMask(k) || hasMask(v));
+    : !!value && typeof value === 'object' && Object.entries(value).some(([k, v]) => hasMask(k) || hasMask(v));
 }
 function observable(op: Operation) {
   const end = op.end;
@@ -170,7 +168,11 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
           const y = b[key][i]!;
           compare(x.value, y.value, `${path}.${i}`);
           if (movedPastCall(x, callsA, y, callsB))
-            findings.push({ path: `${path}.${i}.position`, kind: 'difference', reason: 'before a call in one record, after it in the other' });
+            findings.push({
+              path: `${path}.${i}.position`,
+              kind: 'difference',
+              reason: 'before a call in one record, after it in the other',
+            });
         });
       else if (bothComplete(key))
         findings.push({ path: `${path}.count`, kind: 'difference', left: a[key].length, right: b[key].length });
@@ -207,9 +209,7 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
         const parents = [
           ...new Set([
             ...groupA.map((op) => op.parent),
-            ...groupB.map((op) =>
-              op.parent ? [...paired].find(([, p]) => p === op.parent)?.[0] : undefined,
-            ),
+            ...groupB.map((op) => (op.parent ? [...paired].find(([, p]) => p === op.parent)?.[0] : undefined)),
           ]),
         ];
         for (const parent of parents) {

@@ -13,7 +13,11 @@ afterAll(() => sandbox?.remove());
 
 interface Case {
   name: string;
-  report: { planned: number; fixtureHash: string; trials: { attempts: { records: { provenance: Record<string, unknown> }[] }[] }[] };
+  report: {
+    planned: number;
+    fixtureHash: string;
+    trials: { attempts: { records: { provenance: Record<string, unknown> }[] }[] }[];
+  };
 }
 unit('test.each and test.for run trials with the suite settings and their own options', { timeout: 60_000 }, () => {
   writeFileSync(
@@ -29,16 +33,25 @@ unit('test.each and test.for run trials with the suite settings and their own op
        await body(row, ctx);
      });`,
   );
-  const result = spawnSync(process.execPath, [sandbox.cli, 'test', 'forms.test.js', '--reporter', 'json'], { cwd: sandbox.dir, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [sandbox.cli, 'test', 'forms.test.js', '--reporter', 'json'], {
+    cwd: sandbox.dir,
+    encoding: 'utf8',
+  });
   expect(result.status, result.stderr + result.stdout).toBe(0);
   const cases: Case[] = JSON.parse(result.stdout).cases;
-  expect(cases.map((c) => [c.name, c.report.planned])).toEqual([['for 1', 2], ['for 2', 2], ["each 'a'", 3]]);
+  expect(cases.map((c) => [c.name, c.report.planned])).toEqual([
+    ['for 1', 2],
+    ['for 2', 2],
+    ["each 'a'", 3],
+  ]);
   expect(new Set(cases.map((c) => c.report.fixtureHash)).size).toBe(3);
   expect(cases[2]!.report.trials[0]!.attempts[0]!.records[0]!.provenance.requestedModel).toBe('m-1');
 });
 
 unit('test.extend says what to use instead', () => {
-  expect(() => (test as unknown as { extend(fixtures: object): void }).extend({})).toThrow('Use the setup option and onCleanup');
+  expect(() => (test as unknown as { extend(fixtures: object): void }).extend({})).toThrow(
+    'Use the setup option and onCleanup',
+  );
 });
 
 unit('options in the wrong place are refused', () => {
@@ -52,6 +65,9 @@ unit('options in the wrong place are refused', () => {
 suiteTest().for([{ id: 'typed', n: 1 }], { task: 'Add one.' })('$id row', async ({ n }, { run }) => {
   expect((await run((value: number) => value + 1, { input: n })).output).toBe(2);
 });
-test.each(selectDataset(dataset([{ id: 'chosen', value: 2 }]), {}), { minPassRate: 1 })('$id row', async ({ value }) => {
-  expect(value.value).toBe(2);
-});
+test.each(selectDataset(dataset([{ id: 'chosen', value: 2 }]), {}), { minPassRate: 1 })(
+  '$id row',
+  async ({ value }) => {
+    expect(value.value).toBe(2);
+  },
+);

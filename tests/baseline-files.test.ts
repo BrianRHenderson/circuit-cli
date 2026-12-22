@@ -21,10 +21,17 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const testCase = (id: string, verdict: CaseReport['verdict'] = 'pass'): CaseReport => ({
-  id, name: id, location: id + '.test.ts:1', verdict, message: '',
+  id,
+  name: id,
+  location: id + '.test.ts:1',
+  verdict,
+  message: '',
 });
 const runOf = (...cases: CaseReport[]): RunReport => ({
-  version: 2, cases, errors: [], exitCode: cases.some((c) => c.verdict === 'error') ? 2 : 0,
+  version: 2,
+  cases,
+  errors: [],
+  exitCode: cases.some((c) => c.verdict === 'error') ? 2 : 0,
 });
 const file = (name: string) => join(dir, 'baselines', name + '.json');
 
@@ -103,7 +110,10 @@ test('a run can be compared with the baseline it replaces', async () => {
   const run = runOf(testCase('new'));
   baselines.compare(run);
   await baselines.write(baselines.prepare(run, false)!);
-  expect(run.comparison!.map((c) => [c.id, c.state])).toEqual([['old', 'missing'], ['new', 'added']]);
+  expect(run.comparison!.map((c) => [c.id, c.state])).toEqual([
+    ['old', 'missing'],
+    ['new', 'added'],
+  ]);
   expect((await loadBaseline(dir, 'main')).cases.map((c) => c.id)).toEqual(['new']);
 });
 
@@ -114,8 +124,12 @@ test('says why a run was not saved', async () => {
     return (await baselines.write(baselines.prepare(run, interrupted)!)).message;
   };
   expect(await reasonFor(runOf(testCase('a', 'error'), testCase('b')))).toBe('Baseline not saved: 1 test errored.');
-  expect(await reasonFor({ ...runOf(testCase('a')), errors: ['x', 'y'], exitCode: 2 })).toBe('Baseline not saved: the run had 2 errors.');
-  expect(await reasonFor({ ...runOf(testCase('a', 'error')), exitCode: 2 }, true)).toBe('Baseline not saved: the run was interrupted.');
+  expect(await reasonFor({ ...runOf(testCase('a')), errors: ['x', 'y'], exitCode: 2 })).toBe(
+    'Baseline not saved: the run had 2 errors.',
+  );
+  expect(await reasonFor({ ...runOf(testCase('a', 'error')), exitCode: 2 }, true)).toBe(
+    'Baseline not saved: the run was interrupted.',
+  );
   // A failing or inconclusive run is still a valid reference, as before.
   expect(await reasonFor({ ...runOf(testCase('a', 'fail')), exitCode: 1 })).toContain('Saved baseline main');
 });
@@ -132,12 +146,18 @@ test('duplicate case IDs become a report error instead of a crash', async () => 
   const saving = runOf(testCase('a'), testCase('a'));
   const save = await openBaselines({ directory: dir, save: 'main' });
   expect(save.prepare(saving, false)).toEqual({ reason: expect.stringContaining('Duplicate case ID') });
-  expect(saving).toMatchObject({ exitCode: 2, errors: [expect.stringContaining('Baseline not saved: Duplicate case ID')] });
+  expect(saving).toMatchObject({
+    exitCode: 2,
+    errors: [expect.stringContaining('Baseline not saved: Duplicate case ID')],
+  });
 
   await saveBaseline(dir, 'reference', baselineData(runOf(testCase('a'))));
   const comparing = runOf(testCase('a'), testCase('a'));
   (await openBaselines({ directory: dir, compare: 'reference' })).compare(comparing);
-  expect(comparing).toMatchObject({ exitCode: 2, errors: [expect.stringContaining('Baseline comparison failed: Duplicate case ID')] });
+  expect(comparing).toMatchObject({
+    exitCode: 2,
+    errors: [expect.stringContaining('Baseline comparison failed: Duplicate case ID')],
+  });
 });
 
 test('blames a failed comparison, not the tests, for an unsaved run', async () => {
@@ -155,7 +175,8 @@ test('a write that fails after the run is reported, not thrown', async () => {
   await saveBaseline(dir, 'main', baselineData(runOf(testCase('other'))));
   const before = await readFile(file('main'), 'utf8');
   expect(await baselines.write(pending)).toEqual({
-    message: expect.stringContaining('Baseline not saved: Baseline main already exists'), failed: true,
+    message: expect.stringContaining('Baseline not saved: Baseline main already exists'),
+    failed: true,
   });
   expect(await readFile(file('main'), 'utf8')).toBe(before);
 });

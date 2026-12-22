@@ -42,7 +42,9 @@ describe('a reply that cannot be used', () => {
     expect(finding.usage).toEqual({ tokens: 20, inputTokens: 16 });
     expect(messages).toHaveLength(2);
     expect(messages[1]!.startsWith(messages[0]!)).toBe(true);
-    expect(messages[1]!.slice(messages[0]!.length)).toBe(`\n\nYour previous reply could not be used. ${problem} Answer the same requirement again.`);
+    expect(messages[1]!.slice(messages[0]!.length)).toBe(
+      `\n\nYour previous reply could not be used. ${problem} Answer the same requirement again.`,
+    );
   });
 
   test('is inconclusive after the second try, and names the judge', async () => {
@@ -51,7 +53,8 @@ describe('a reply that cannot be used', () => {
     expect(messages).toHaveLength(2);
     expect(finding).toMatchObject({
       verdict: 'inconclusive',
-      explanation: 'The judge gave no usable reply in two tries. The judge cited "e99", which is not in the evidence it was given.',
+      explanation:
+        'The judge gave no usable reply in two tries. The judge cited "e99", which is not in the evidence it was given.',
       evidence: [],
       evaluator: { provider: 'openai', model: 'm', version: 'm-1' },
       usage: { tokens: 20 },
@@ -65,7 +68,10 @@ describe('a reply that cannot be used', () => {
       'Says when',
       defineJudge({ name: 'plans', evaluator: scriptedJudge('no', 'no').judge, appeal: scriptedJudge(reply()).judge }),
     );
-    expect(finding).toMatchObject({ verdict: 'pass', appeal: { status: 'overturned', original: { verdict: 'inconclusive' } } });
+    expect(finding).toMatchObject({
+      verdict: 'pass',
+      appeal: { status: 'overturned', original: { verdict: 'inconclusive' } },
+    });
   });
 
   test('counts each try in the run budget, which can refuse the second', async () => {
@@ -74,7 +80,9 @@ describe('a reply that cannot be used', () => {
     const finding = await evaluate(record, 'Says when', judge, undefined, { budget });
     expect(finding).toMatchObject({
       verdict: 'inconclusive',
-      explanation: expect.stringMatching(/the run budget refused a second try \(.*modelCalls.*\)\. The reply is not valid JSON/),
+      explanation: expect.stringMatching(
+        /the run budget refused a second try \(.*modelCalls.*\)\. The reply is not valid JSON/,
+      ),
       evaluator: { provider: 'openai', model: 'm' },
       usage: { tokens: 10, outputTokens: 2 },
     });
@@ -83,7 +91,10 @@ describe('a reply that cannot be used', () => {
 
   test.each([
     ['alone', () => scriptedJudge().judge],
-    ['with an appeals judge that fails too', () => defineJudge({ name: 'x', evaluator: scriptedJudge().judge, appeal: scriptedJudge().judge })],
+    [
+      'with an appeals judge that fails too',
+      () => defineJudge({ name: 'x', evaluator: scriptedJudge().judge, appeal: scriptedJudge().judge }),
+    ],
   ])('is not a verdict in a judge test, %s', async (_, make) => {
     const run = await judgeCase(record, { criterion: 'Says when' }, make(), 1);
     expect(run.findings).toEqual([]);
@@ -107,10 +118,18 @@ describe('a custom evaluator', () => {
   });
 
   test.each([
-    ['a quote that is not there', [{ eventId: answerId, excerpt: 'silver' }], `Evaluator excerpt does not match evidence "${answerId}": "silver".`],
+    [
+      'a quote that is not there',
+      [{ eventId: answerId, excerpt: 'silver' }],
+      `Evaluator excerpt does not match evidence "${answerId}": "silver".`,
+    ],
     ['an ID that is not there', [{ eventId: 'made-up' }], 'Evaluator cited nonexistent evidence: "made-up".'],
     ['no citation', [], 'Evaluator must cite evidence for a pass or fail.'],
   ])('is inconclusive with %s', async (_, evidence, explanation) => {
-    expect(await evaluate(record, 'x', citing(evidence))).toMatchObject({ verdict: 'inconclusive', explanation, evidence: [] });
+    expect(await evaluate(record, 'x', citing(evidence))).toMatchObject({
+      verdict: 'inconclusive',
+      explanation,
+      evidence: [],
+    });
   });
 });

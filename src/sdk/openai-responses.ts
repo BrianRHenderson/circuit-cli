@@ -36,7 +36,8 @@ export interface OpenAIResponsesParams {
   [key: string]: unknown;
 }
 const isMessage = (item: OutputItem): item is Extract<OutputItem, { type: 'message' }> => item.type === 'message';
-const isFunctionCall = (item: OutputItem): item is Extract<OutputItem, { type: 'function_call' }> => item.type === 'function_call';
+const isFunctionCall = (item: OutputItem): item is Extract<OutputItem, { type: 'function_call' }> =>
+  item.type === 'function_call';
 
 function normalize(reply: OpenAIResponse, unrecordedTool: () => void, pricing?: Pricing) {
   // Web search, code interpreter and the like. Circuit's tools don't run them, so the record misses them.
@@ -51,7 +52,9 @@ function normalize(reply: OpenAIResponse, unrecordedTool: () => void, pricing?: 
   const parts = reply.output.filter(isMessage).flatMap((message) => message.content);
   const text = parts.map((part) => (part.type === 'output_text' ? part.text : '')).join('');
   if (!calls.length && !text.trim() && others.length)
-    throw Error('wrapOpenAI can record only text and function calls, and the model replied with ' + others[0]!.type + '.');
+    throw Error(
+      'wrapOpenAI can record only text and function calls, and the model replied with ' + others[0]!.type + '.',
+    );
   const result: ModelResponse = calls.length
     ? toolCallReply(calls, text)
     : { type: 'text', text: requireText(text, parts.find((part) => part.refusal)?.refusal) };
@@ -81,7 +84,15 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
     output: [
       ...(text === undefined
         ? []
-        : [{ type: 'message', id: 'msg_' + id(), role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] }]),
+        : [
+            {
+              type: 'message',
+              id: 'msg_' + id(),
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text, annotations: [] }],
+            },
+          ]),
       ...toolCalls(response).map((call) => ({
         type: 'function_call',
         id: 'fc_' + id(),
@@ -119,7 +130,9 @@ export function responsesCall(
 ): Omit<ProviderCall<OpenAIResponse>, 'send'> {
   const { model, input, tools } = params;
   // What else can shape the prompt: a stored one, or earlier turns that OpenAI keeps.
-  const stored = ['instructions', 'prompt', 'conversation', 'previous_response_id'].filter((key) => params[key] != null);
+  const stored = ['instructions', 'prompt', 'conversation', 'previous_response_id'].filter(
+    (key) => params[key] != null,
+  );
   return {
     input: {
       ...(model !== undefined && { model }),

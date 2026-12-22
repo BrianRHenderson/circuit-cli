@@ -1,5 +1,5 @@
 import { mutableCopy } from './plain-json.js';
-import { snapshot, type Usage } from './records.js';
+import { responseSchema, snapshot, type ModelResponse, type Usage } from './records.js';
 import { MAX_TIMER_MS } from './internal.js';
 import type { BudgetLedger } from './budget-ledger.js';
 import type { RunBudget } from './run-budget.js';
@@ -64,9 +64,7 @@ export class ToolController {
     const entry: Entry = { queue: [], delayMs: 0 };
     if (arguments.length > 1)
       entry.fallback =
-        typeof value === 'function'
-          ? { kind: 'dynamic', value: value as ToolHandler }
-          : { kind: 'resolve', value };
+        typeof value === 'function' ? { kind: 'dynamic', value: value as ToolHandler } : { kind: 'resolve', value };
     this.entries.set(name, entry);
     return new ToolMock(entry);
   }
@@ -86,16 +84,22 @@ export class ToolController {
   }
   /** One-time results that no call has used, for each tool that has any. */
   unused() {
-    return Array.from(this.entries, ([name, entry]) => ({ name, count: entry.queue.length })).filter(({ count }) => count > 0);
+    return Array.from(this.entries, ([name, entry]) => ({ name, count: entry.queue.length })).filter(
+      ({ count }) => count > 0,
+    );
   }
   blockedReason(name: string, mode: 'mock' | 'live' = 'mock') {
     if (this.forbidden.has(name)) return new ForbiddenToolError(name);
     if (mode === 'mock' && !this.entries.has(name)) return Error('Unmocked tool "' + name + '" was blocked.');
     if (mode === 'live' && !this.real.has(name))
       return Error(
-        'Unconfigured live tool "' + name + '" was blocked. ' +
+        'Unconfigured live tool "' +
+          name +
+          '" was blocked. ' +
           (this.entries.has(name) ? 'tools.mock applies only in mock mode. ' : '') +
-          'Add tools.intercept(' + JSON.stringify(name) + ', handler).',
+          'Add tools.intercept(' +
+          JSON.stringify(name) +
+          ', handler).',
       );
   }
   /** `blockedReason` for a call from the agent, which remembers a forbidden attempt. */
@@ -129,7 +133,6 @@ export class ToolController {
   }
 }
 export { responseSchema, type ModelResponse } from './records.js';
-import { responseSchema, type ModelResponse } from './records.js';
 export interface ModelReply {
   result: ModelResponse;
   usage?: Usage;
