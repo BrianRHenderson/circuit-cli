@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `circuit review` is removed (0.25.0)
+
+- **People review judge cases in an editor.** `test.judge` needs only `expected` and `reviewed`, and a case file is plain JSONL. Blind labels, ambiguous cases and a history of decisions belong in a labelling tool. **Rejected:** keeping only the simple accept and flip loop, which saves little over an editor.
+- **The `judges` setting and the code that finds judges by name go with it.** Tests import their judges.
+- **The fields that it wrote are still accepted.** `proposal`, `reviewDecision`, `firstReviewDecision` and `reviewNote` do nothing, but case files are read strictly, so without them older files would stop loading.
+
 ## 2026-12-22: `circuit generate` is removed (0.24.0)
 
 - **Circuit doesn't write judge cases.** Any model can draft them, and a case file is plain JSONL. The command had its own prompt, reply format, call limit and model setting beside those of the judges, and none of it ran in `circuit test`. **Rejected:** keeping it as a hidden command, which costs the same to maintain.

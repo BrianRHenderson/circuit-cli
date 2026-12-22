@@ -95,12 +95,6 @@ Each case's `passRateChangePoints` is the raw difference whenever both rates are
 
 Judge identity uses the first evaluator when an appeal was sampled, as baselines do, so an appeal in only one report doesn't show as a judge change. Cases whose inputs or fixture changed or are unknown print a `changed test conditions` block that lists the agent input and the fixture separately. The exit code stays 0 whatever changed.
 
-### `circuit review --judge <name>`
-
-Use `--blind` for an independent decision before revealing the proposal. Use `--ambiguous` to select unresolved ambiguous cases. The flags can be combined. The first blind decision is kept in `firstReviewDecision` when a case is later resolved.
-
-By default, Circuit shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. Answers can be piped on stdin. `circuit review --help` lists the keys. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
-
 ### `circuit init [--yes]`
 
 Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, it leaves it as it is and says if it sets no `include` (a commented-out `include` doesn't count). If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
@@ -117,7 +111,7 @@ Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. 
 
 ### `circuit help`
 
-Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test`, `compare` or `review`, lists that command's options.
+Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test` or `compare`, lists that command's options.
 
 ## Options
 
@@ -172,7 +166,7 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 | --- | --- |
 | `0` | Everything passed |
 | `1` | An assertion failed, or the agent threw, timed out or exhausted its budget |
-| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection, or a failed `compare` or `review` |
+| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection, or a failed `compare` |
 | `3` | At least one result was inconclusive |
 
 With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`. `circuit replay` and `circuit diff` use the same codes.

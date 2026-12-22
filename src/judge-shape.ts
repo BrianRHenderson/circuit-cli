@@ -6,8 +6,8 @@ import type { AppealingJudge, Judge } from './judges.js';
 export type AnyJudge = Judge<any> | AppealingJudge<any>;
 
 /**
- * Whether a value has a judge's shape. Checked by shape rather than identity, because a judge file
- * the CLI imports may load a different copy of Circuit than the CLI does.
+ * Whether a value has a judge's shape. Checked by shape rather than identity, because the judge
+ * may come from a different copy of Circuit than `test.judge` does.
  */
 export function looksLikeJudge(value: unknown): value is AnyJudge {
   if (!value || typeof value !== 'object') return false;

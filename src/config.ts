@@ -50,8 +50,6 @@ const schema = z.strictObject({
   testBudget: budget,
   runBudget,
   evaluation: z.boolean(),
-  /** Where the CLI looks for judges. Default `judges/**\/*.judge.ts`. */
-  judges: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
   /** How state is compared in `circuit diff` and baselines. */
   state: z.strictObject({
     /** State paths to leave out, such as `order.updatedAt` or `order.items.*.id`. */

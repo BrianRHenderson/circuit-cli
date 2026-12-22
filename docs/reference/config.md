@@ -70,12 +70,6 @@ See [Budgets and timeouts](/guide/budgets).
 | `evaluation` | `boolean` | `true` | `false` forbids evaluator calls at every layer |
 | `state` | `{ ignore?: string[] }` | `{}` | State paths that [trace diffs and baselines](/guide/fixtures#checking-the-record-not-just-the-trace) leave out, such as `order.updatedAt` or `order.items.*.id`. Paths split on `.`, so entry names and keys that contain a dot can't be targeted. Set at project scope only |
 
-### Judges
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `judges` | `string \| string[]` | `'judges/**/*.judge.ts'` | Where the CLI [finds judges](/guide/judges#how-the-cli-finds-judges) by name |
-
 ### Reporting
 
 | Option | Type | Default | Description |

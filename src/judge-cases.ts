@@ -1,7 +1,7 @@
 // The judge case file: one JSON case per line, each a saved output with the verdict a judge should give.
-// This module only reads, checks and writes the file; judge-tests.ts and the CLI decide what to do with it.
+// This module only reads, checks and writes the file; judge-tests.ts decides what to do with it.
 import { existsSync, readFileSync } from 'node:fs';
-import { appendFile, mkdir, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { Criterion } from './evaluation.js';
@@ -35,13 +35,9 @@ const caseSchema = z
     expected: verdictSchema,
     /** Only reviewed cases run in `test.judge`. */
     reviewed: z.boolean().optional(),
+    // Written by `circuit review` before 0.25.0, and accepted so that older files still load.
     proposal: verdictSchema.optional(),
     reviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
-    /**
-     * The first independent (blind) decision, kept when a later review resolves or changes
-     * `reviewDecision`. Absent for cases never reviewed blind, and for older cases whose first
-     * decision can't be told from the file.
-     */
     firstReviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
     reviewNote: z.string().optional(),
     origin: z.enum(['hand', 'recording', 'generated']).optional(),
@@ -63,7 +59,6 @@ const caseSchema = z
   });
 
 export type JudgeCase = z.infer<typeof caseSchema>;
-export type JudgeCaseToolCall = z.infer<typeof toolCallSchema>;
 
 /** Where a judge's cases live when nothing else is said: `judges/<name>/cases.jsonl` under `root`. */
 export function defaultCaseFile(judgeName: string, root = process.cwd()) {
@@ -75,13 +70,6 @@ export function parseJudgeCase(value: unknown): JudgeCase {
   return caseSchema.parse(value);
 }
 
-/** A case and the line it was read from, so rewriting a file leaves untouched lines as they were. */
-export interface JudgeCaseLine {
-  case: JudgeCase;
-  /** The original line. Unset for a new or changed case, which is written as JSON. */
-  raw?: string;
-}
-
 function describe(error: unknown) {
   if (error instanceof z.ZodError)
     return error.issues
@@ -90,57 +78,29 @@ function describe(error: unknown) {
   return errorMessage(error);
 }
 
-/** Parses case file text. Errors name the file and line. IDs must be unique. */
-export function parseJudgeCaseLines(content: string, source = 'cases'): JudgeCaseLine[] {
-  const lines: JudgeCaseLine[] = [];
+/** Parses case file text into cases. Errors name the file and line. IDs must be unique. */
+export function parseJudgeCases(content: string, source = 'cases'): JudgeCase[] {
+  const cases: JudgeCase[] = [];
   const ids = new Set<string>();
   for (const [index, raw] of content.split(/\r?\n/).entries()) {
     if (!raw.trim()) continue;
     const where = `${source} line ${index + 1}`;
     let parsed: JudgeCase;
     try {
-      parsed = caseSchema.parse(JSON.parse(raw));
+      parsed = parseJudgeCase(JSON.parse(raw));
     } catch (error) {
       throw Error(`${where}: ${describe(error)}`, { cause: error });
     }
     if (ids.has(parsed.id)) throw Error(`${where}: duplicate case id ${parsed.id}`);
     ids.add(parsed.id);
-    lines.push({ case: parsed, raw: raw.trim() });
+    cases.push(parsed);
   }
-  return lines;
-}
-
-/** Parses case file text into cases. */
-export function parseJudgeCases(content: string, source = 'cases'): JudgeCase[] {
-  return parseJudgeCaseLines(content, source).map((line) => line.case);
-}
-
-/** Reads a case file with its lines. A missing file has none. */
-export function readJudgeCaseLines(path: string): JudgeCaseLine[] {
-  if (!existsSync(path)) return [];
-  return parseJudgeCaseLines(readFileSync(path, 'utf8'), path);
+  return cases;
 }
 
 /** Reads a case file. A missing file has no cases. */
 export function readJudgeCases(path: string): JudgeCase[] {
-  return readJudgeCaseLines(path).map((line) => line.case);
-}
-
-function serialize(lines: readonly JudgeCaseLine[]) {
-  return lines.map((line) => (line.raw ?? JSON.stringify(parseJudgeCase(line.case))) + '\n').join('');
-}
-
-/**
- * Replaces the file's cases. Lines that keep their `raw` text are written unchanged. The file is
- * written to a temporary file first, so a crash never leaves half a file.
- */
-export async function writeJudgeCaseLines(path: string, lines: readonly JudgeCaseLine[]) {
-  const content = serialize(lines);
-  parseJudgeCaseLines(content, path);
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, content, 'utf8');
-  await rename(temporary, path);
+  return existsSync(path) ? parseJudgeCases(readFileSync(path, 'utf8'), path) : [];
 }
 
 /** Identifies a case by what the judge sees, ignoring its ID, verdict and review state. */
@@ -188,7 +148,7 @@ export async function appendJudgeCases(path: string, additions: readonly JudgeCa
   if (!added.length) return added;
   await mkdir(dirname(path), { recursive: true });
   const separator = before && !before.endsWith('\n') ? '\n' : '';
-  await appendFile(path, separator + serialize(added.map((item) => ({ case: item }))), 'utf8');
+  await appendFile(path, separator + added.map((item) => JSON.stringify(item) + '\n').join(''), 'utf8');
   return added;
 }
 
