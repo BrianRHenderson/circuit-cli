@@ -57,17 +57,10 @@ Commands:
   diff <left> <right>        Compare two saved executions
 
 Run circuit help <command> for a command's options.`;
-const initUsage = `Usage: circuit init [--yes]
+const initUsage = `Usage: circuit init
 
-Creates circuit.config.ts, adds the evidence folder to .gitignore, and keeps *.circuit.test.*
-files out of the project's own Vitest run. Run at a workspace root, it checks every package.
-
-When a package.json script runs plain vitest, init shows the change and asks before adding
---exclude "**/*.circuit.test.*" to it. Without an interactive terminal, or when CI is set,
-it only prints the change.
-
-Options:
-  --yes   Add the exclude without asking`;
+Creates circuit.config.ts, adds the evidence folder to .gitignore, and prints the --exclude to
+add to a script that runs plain vitest. It doesn't change package.json.`;
 const testUsage = `Usage: circuit test [files] [options]
 
 Circuit options:
@@ -131,11 +124,9 @@ async function provenance() {
 async function main() {
   if (command === 'init') {
     if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
-    const yes = flag('--yes');
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
-    const { askOnTerminal, canAsk, init } = await import('./commands/init/init.js');
-    const interactive = canAsk({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY }, process.env.CI);
-    await init(process.cwd(), { yes, ...(interactive ? { ask: askOnTerminal } : {}) });
+    const { init } = await import('./commands/init.js');
+    await init();
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {

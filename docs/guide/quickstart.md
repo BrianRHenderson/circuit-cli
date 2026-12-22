@@ -136,15 +136,17 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 ```json [package.json]
 {
   "scripts": {
-    "test": "vitest run --exclude \"**/*.circuit.test.ts\"",
+    "test": "vitest run --exclude \"**/*.circuit.test.*\"",
     "test:agents": "circuit test"
   }
 }
 ```
 
-`circuit init` does this for you. When a script is a single plain vitest command, it shows the change and asks before adding the exclude. `circuit init --yes` skips the question. Without `--yes`, noninteractive sessions and CI only print suggested script changes. Narrower exclusions stay in place. If a script combines commands, uses shell comments or has ambiguous quoting, `init` leaves it for manual editing. At a workspace root, it checks every package's scripts and asks once.
+`circuit init` prints this flag for you to paste. Put it before any `--` in the script.
 
 ### In a workspace
+
+Install `circuit-cli` at the workspace root as well, or `circuit` can't run from there. With pnpm, that's `pnpm add -D -w circuit-cli`.
 
 Run from a workspace root, Circuit finds `*.circuit.test.*` files in every package. For each package's own `vitest.config` (aliases, setup files, environment) to apply to its Circuit tests, list the packages in the root config's [`projects`](https://vitest.dev/guide/projects):
 

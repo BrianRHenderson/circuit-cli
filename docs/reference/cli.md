@@ -74,17 +74,11 @@ npx circuit diff .circuit/before.json .circuit/after.json
 
 Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.
 
-### `circuit init [--yes]`
+### `circuit init`
 
-Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, it leaves it as it is and says if it sets no `include` (a commented-out `include` doesn't count). If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
+Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, `init` leaves it as it is. If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
 
-For a simple Vitest script, `init` previews the change and asks before adding `--exclude "**/*.circuit.test.*"`. It keeps narrower exclusions and recognizes the full pattern before the argument separator. Use `--yes` to apply eligible changes without prompting. Otherwise, noninteractive sessions and CI only print suggestions. Set `CI=false` or `CI=0` to allow an interactive prompt.
-
-Edit compound commands, shell comments, ambiguous quoting and scripts with `--` manually. Put the exclusion on the Vitest command before `--`.
-
-Circuit preserves the surrounding manifest text and skips a script that changed during the prompt. Before each replacement attempt it checks the destination and file contents again. If they changed, review the file and rerun `init`. Avoid editing the manifest concurrently because another write can still land between the last check and the rename.
-
-At a workspace root (npm, Yarn or Bun `workspaces`, or `pnpm-workspace.yaml`), `init` checks every package and asks once for all of them. Inside a workspace package, it covers that package only. It also points out package-level `vitest.config` files, which a run from the root uses only when the root Vitest config lists the packages in `projects` (see [In a workspace](/guide/quickstart#in-a-workspace)), and a root that doesn't have `circuit-cli` installed. See [Next to an existing Vitest suite](/guide/quickstart#next-to-an-existing-vitest-suite).
+It also prints the `--exclude "**/*.circuit.test.*"` that a script with plain `vitest` needs, so that Vitest doesn't load Circuit's files. It doesn't change `package.json`. See [Next to an existing Vitest suite](/guide/quickstart#next-to-an-existing-vitest-suite), also for workspaces.
 
 Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. The config loads in both ES module and CommonJS packages.
 
