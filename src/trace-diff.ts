@@ -11,7 +11,8 @@ export interface TraceDiffOptions extends Redaction {
 
 export type TraceFinding = {
   path: string;
-  kind: 'difference' | 'unknown';
+  /** A `note` says what neither record could observe. Only the other two decide the verdict. */
+  kind: 'difference' | 'unknown' | 'note';
   left?: unknown;
   right?: unknown;
   reason?: string;
@@ -67,6 +68,50 @@ function operations(record: Execution): Operation[] {
   }
   return all;
 }
+/** The events without their IDs and times. A reference to another event becomes its position. */
+function eventShapes(record: Execution) {
+  const positions = new Map<string, number>();
+  record.events.forEach((e, i) => {
+    positions.set(e.id, i);
+    if ('operationId' in e && !positions.has(e.operationId)) positions.set(e.operationId, i);
+  });
+  return record.events.map(({ id: _id, runId: _runId, turnId: _turnId, timestamp: _timestamp, sequence: _sequence, ...e }) => ({
+    ...e,
+    parentId: e.parentId && positions.get(e.parentId),
+    ...('operationId' in e ? { operationId: positions.get(e.operationId) } : {}),
+  }));
+}
+
+type Observation = { sequence: number; value: unknown };
+
+/** What the adapter reported besides tool and model calls, in order, by the coverage it falls under. */
+function observations(record: Execution) {
+  const found = { messages: [] as Observation[], memory: [] as Observation[], output: [] as Observation[] };
+  for (const e of record.events) {
+    const { sequence } = e;
+    if (e.type === 'message') found.messages.push({ sequence, value: e.message });
+    else if (e.type === 'output') found.output.push({ sequence, value: e.result });
+    else if (e.type === 'memory.read' || e.type === 'memory.write')
+      found.memory.push({ sequence, value: { type: e.type, name: e.name, result: e.result } });
+  }
+  return found;
+}
+
+/**
+ * True when some call surely ended before one observation and started after the other. Calls that
+ * overlap an observation don't count, because their timing can vary between runs.
+ */
+function movedPastCall(a: Observation, callsA: Operation[], b: Observation, callsB: Operation[]) {
+  const before = (o: Observation, calls: Operation[]) => calls.filter((op) => op.end.sequence < o.sequence).length;
+  const after = (o: Observation, calls: Operation[]) => calls.filter((op) => op.request.sequence > o.sequence).length;
+  return [...new Set(callsA.map((op) => op.key))].some((key) => {
+    const x = callsA.filter((op) => op.key === key),
+      y = callsB.filter((op) => op.key === key);
+    // With equal numbers of calls, a sum above that number means that the two groups share one.
+    return x.length === y.length && Math.max(before(a, x) + after(b, y), after(a, x) + before(b, y)) > x.length;
+  });
+}
+
 function hasMask(value: unknown): boolean {
   return typeof value === 'string'
     ? value.includes('[REDACTED]')
@@ -104,20 +149,40 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
     else if (!isDeepStrictEqual(a, b)) findings.push({ path, kind: 'difference', left: a, right: b });
   };
   const first = () => findings.some((f) => f.kind === 'difference');
+  const bothComplete = (key: keyof Execution['coverage']) =>
+    left.coverage[key] === 'complete' && right.coverage[key] === 'complete';
+  /** The same gap in both records can't be the reason that they look alike, so it doesn't block a pass. */
+  const checkCoverage = (key: keyof Execution['coverage']) => {
+    if (bothComplete(key)) return;
+    if (left.coverage[key] === right.coverage[key])
+      findings.push({ path: `coverage.${key}`, kind: 'note', reason: `${left.coverage[key]} in both records` });
+    else unknown(`coverage.${key}`, 'coverage differs');
+  };
+  const compareObservations = () => {
+    const a = observations(left),
+      b = observations(right);
+    const callsA = operations(left),
+      callsB = operations(right);
+    for (const key of ['messages', 'memory', 'output'] as const) {
+      const path = `events.${key}`;
+      if (a[key].length === b[key].length)
+        a[key].forEach((x, i) => {
+          const y = b[key][i]!;
+          compare(x.value, y.value, `${path}.${i}`);
+          if (movedPastCall(x, callsA, y, callsB))
+            findings.push({ path: `${path}.${i}.position`, kind: 'difference', reason: 'before a call in one record, after it in the other' });
+        });
+      else if (bothComplete(key))
+        findings.push({ path: `${path}.count`, kind: 'difference', left: a[key].length, right: b[key].length });
+      else unknown(`${path}.count`, 'coverage is incomplete');
+    }
+  };
   if (left.provenance.redacted || right.provenance.redacted) unknown('trace', 'evidence was redacted');
   if (!left.inputAvailable || !right.inputAvailable) unknown('input', 'input unavailable');
   else compare(left.input, right.input, 'input');
-  if (!first()) {
+  const compareOperations = () => {
     const a = operations(left),
       b = operations(right);
-    for (const key of ['tools', 'models'] as const)
-      if (left.coverage[key] !== 'complete' || right.coverage[key] !== 'complete')
-        unknown(`coverage.${key}`, 'operation coverage is incomplete');
-    if (
-      left.events.some((e) => ['message', 'memory.read', 'memory.write', 'output'].includes(e.type)) ||
-      right.events.some((e) => ['message', 'memory.read', 'memory.write', 'output'].includes(e.type))
-    )
-      unknown('events', 'non-operation observations are not compared');
     const paired = new Map<Operation, Operation>();
     const layers = Math.max(0, ...a.map((op) => op.layer), ...b.map((op) => op.layer));
     for (let layer = 0; layer <= layers && !first(); layer++) {
@@ -157,7 +222,7 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
           }
           const field = key === 'model' ? 'models' : 'tools';
           if (x.length !== y.length) {
-            if (left.coverage[field] === 'complete' && right.coverage[field] === 'complete')
+            if (bothComplete(field))
               findings.push({
                 path: `${path}.count`,
                 kind: 'difference',
@@ -199,8 +264,6 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
             if ('result' in l || 'result' in r) compare(l.result, r.result, `${path}.result`);
             if ('error' in l || 'error' in r) compare(l.error, r.error, `${path}.error`);
             if ('usage' in l || 'usage' in r) {
-              if (left.coverage.usage !== 'complete' || right.coverage.usage !== 'complete')
-                unknown(`${path}.usage`, 'usage coverage is incomplete');
               if (l.usage && r.usage) {
                 const fields = [...new Set([...Object.keys(l.usage), ...Object.keys(r.usage)])].sort();
                 for (const field of fields) {
@@ -215,6 +278,19 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
           }
         }
       }
+    }
+  };
+  if (!first()) {
+    checkCoverage('tools');
+    checkCoverage('models');
+    if ([...left.events, ...right.events].some((e) => e.type === 'model.responded')) checkCoverage('usage');
+    for (const key of ['messages', 'memory'] as const)
+      if (left.coverage[key] !== right.coverage[key] || observations(left)[key].length) checkCoverage(key);
+    const shapes = [eventShapes(left), eventShapes(right)] as const;
+    // Equal events need no pairing, which can be ambiguous for repeated calls.
+    if (hasMask(shapes) || !isDeepStrictEqual(...shapes)) {
+      compareOperations();
+      if (!first()) compareObservations();
     }
   }
   if (!first()) {
@@ -236,7 +312,7 @@ export function compareTraces(leftRaw: Execution, rightRaw: Execution, options?:
     else if (a || b) unknown('state', 'state unavailable');
   }
   return {
-    verdict: first() ? 'fail' : findings.length ? 'inconclusive' : 'pass',
+    verdict: first() ? 'fail' : findings.some((f) => f.kind === 'unknown') ? 'inconclusive' : 'pass',
     findings,
   };
 }

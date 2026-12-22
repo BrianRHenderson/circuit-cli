@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `diff` passes on equal evidence (0.38.2)
+
+- **The same gap on both sides is a note.** `diff` compares what was recorded, and a plain function never records its tools, so a rule that needs full coverage could never pass it. The note keeps the limit visible. **Rejected:** a pass without a note, because it would read as proof that the tool calls were the same.
+- **Messages are compared by position.** They are recorded in order, and a changed order is a change in the conversation. **Rejected:** pairing them by content, because it hides that.
+
 ## 2026-12-22: One table of commands (0.38.1)
 
 - **A command is one object: name, usage, flags and handler.** Help, values and checks for unknown flags come from it, so a new flag can't miss one of them. **Rejected:** a CLI library, because Circuit has to pass unknown flags on to Vitest and still catch typos of its own, which the libraries' parsers don't offer together.

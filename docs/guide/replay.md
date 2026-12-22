@@ -128,7 +128,7 @@ Each file must hold exactly one execution. The command prints JSON:
 
 | Verdict | Meaning | Exit code |
 | --- | --- | --- |
-| `pass` | The traces are equivalent | `0` |
+| `pass` | No difference in anything that the records hold. A `note` finding names what neither could observe | `0` |
 | `fail` | At least one confirmed `difference` | `1` |
 | `inconclusive` | No confirmed difference, but some evidence couldn't be compared | `3` |
 | | An artifact is missing, invalid or holds more than one record | `2` |
@@ -137,7 +137,7 @@ A confirmed change takes precedence over uncertainty.
 
 ### What's compared
 
-Circuit compares the execution's input, then pairs tool and model operations between the two traces, layer by layer with nested calls kept under their parent. For each pair it compares the input, status, result, error and usage. Then it compares the execution's status, output and error, and last its [state](/guide/fixtures#checking-the-record-not-just-the-trace), entry by entry (`state.customer.address`), leaving out the paths in `state.ignore`. Finding paths name the layer and operation, such as `operations.layer0.getOrder.input` for a tool or `operations.layer1.model.usage.tokens` for a model call.
+Circuit compares the execution's input, then pairs tool and model operations between the two traces, layer by layer with nested calls kept under their parent. For each pair it compares the input, status, result, error and usage. Messages, memory reads and writes, and intermediate outputs are compared in order (`events.messages.0.content`), and one that moved from before a call to after it is a difference (`events.memory.0.position`). Then it compares the execution's status, output and error, and last its [state](/guide/fixtures#checking-the-record-not-just-the-trace), entry by entry (`state.customer.address`), leaving out the paths in `state.ignore`. Finding paths name the layer and operation, such as `operations.layer0.getOrder.input` for a tool or `operations.layer1.model.usage.tokens` for a model call.
 
 It ignores what's expected to differ between runs:
 
@@ -146,9 +146,10 @@ It ignores what's expected to differ between runs:
 
 It reports an `unknown` finding, with a `reason`, when it can't be sure:
 
-- either record has incomplete tool, model or usage [coverage](/guide/concepts#coverage)
+- the two records have different tool, model, usage, message or memory [coverage](/guide/concepts#coverage), or a different number of calls or messages while coverage is incomplete
 - evidence is unavailable or [redacted](/guide/redaction)
 - repeated calls can't be paired unambiguously
-- observations that aren't tool or model operations, such as messages or memory reads
+
+The same incomplete coverage in both records is a `note` and doesn't change the verdict. Two records of a plain function can therefore pass, although neither shows which tools it called.
 
 Project `redaction` rules apply to the output, as for other artifact commands.

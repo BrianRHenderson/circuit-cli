@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.38.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.2) - 2026-12-22
+
+### Fixed
+
+- `circuit diff` passes for two records that hold the same evidence. Before, runs of a plain function and of `aiAgent` were always inconclusive, even against themselves.
+- `circuit diff` compares messages, memory reads and writes, and intermediate outputs, in order. A change there is now a difference (exit 1) instead of unknown (exit 3).
+- Coverage that is incomplete in the same way in both records is a `note` finding, which doesn't change the verdict.
+
 ## [0.38.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.1) - 2026-12-22
 
 ### Added
