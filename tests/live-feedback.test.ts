@@ -221,7 +221,7 @@ test('the terminal report leaves out metrics the adapter cannot observe', async 
     { trials: 1 },
   );
   const run: RunReport = {
-    version: 1,
+    version: 2,
     errors: [],
     exitCode: 0,
     cases: [

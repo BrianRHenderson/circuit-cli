@@ -6,7 +6,7 @@ import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 let sandbox: CliSandbox | undefined;
 let dir: string, cli: string, fixture: string, calls: string, reportFile: string;
-let original: { cases: any[]; version: number; errors: string[]; exitCode: number };
+let original: { cases: any[]; version: number; errors: string[]; exitCode: number; durationMs: number };
 function run(...flags: string[]) {
   // Rerun preflight collects every test under the project root, which is the sandbox.
   const result = spawnSync(process.execPath, [cli, 'test', 'scenario.test.js', '--reporter', 'json', ...flags],
@@ -43,6 +43,9 @@ beforeAll(() => {
   const initial = run();
   original = initial.json;
   expect(original.cases.map((c) => c.verdict)).toEqual(['fail', 'pass', 'error', 'inconclusive', 'fail', 'skip']);
+  expect(original.durationMs).toBeGreaterThan(0);
+  // Vitest gives no time for a skipped test.
+  expect(original.cases.map((c) => typeof c.durationMs)).toEqual([...Array(5).fill('number'), 'undefined']);
   save(original);
 }, 60000);
 afterAll(() => sandbox?.remove());
@@ -69,6 +72,15 @@ test('runs exact matches with fallback override and additive verdicts', () => {
   ]);
   expect(result.json.rerun.warnings.join(' ')).toContain('less reliable');
   expect(result.json.rerun.warnings.join(' ')).toContain('unverifiable');
+}, 30000);
+
+test('reads a report from before version 2', () => {
+  clear();
+  save({ ...original, version: 1, cases: [original.cases[0]] });
+  expect(original.version).toBe(2);
+  expect(run('--rerun', reportFile).json.rerun.selectedIds).toEqual([original.cases[0].id]);
+  expect(recorded()).toEqual(['a', 'setup']);
+  save(original);
 }, 30000);
 
 test('intersects current name filter and reports excluded IDs', () => {

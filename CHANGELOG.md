@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.37.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.37.0) - 2026-12-22
+
+### Breaking changes
+
+- The JSON report has `version: 2` and holds each record and finding once. Read `trials[].attempts[]` where you read `trials[].records` or `trials[].findings`; the last attempt has what the trial had. The result of `runTrials` changes in the same way. `--rerun` still reads older reports.
+- JUnit's `<system-out>` has the text that the terminal shows for a test, instead of its whole JSON report. Use the JSON reporter for the data.
+
+### Added
+
+- JUnit reports have a `time` for each test and for the run. JSON reports have the same times as `durationMs`.
+
+### Changed
+
+- `--reporter json` writes one line without indentation. Together with storing evidence once, this cut two real reports of 1.6 and 4.9 MB to about a third.
+
 ## [0.36.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.36.0) - 2026-12-22
 
 ### Breaking changes

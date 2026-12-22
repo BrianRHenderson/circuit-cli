@@ -28,7 +28,7 @@ describe('critical criteria', () => {
   test('one failed verdict fails the test above its pass rate', async () => {
     const report = await trials(async () => circuitExpect(await record()).toMeetCriterion(critical, judge('fail')));
     expect(report).toMatchObject({ verdict: 'fail', passed: 2, criticalViolations: 1 });
-    expect(report.trials[0]!.findings[0]).toMatchObject({ verdict: 'fail', critical: true });
+    expect(report.trials[0]!.attempts[0]!.findings[0]).toMatchObject({ verdict: 'fail', critical: true });
   });
 
   test('a caught failure still counts', async () => {
@@ -51,7 +51,7 @@ describe('critical criteria', () => {
       circuitExpect(await record()).toMeetCriterion({ criterion: critical.criterion }, judge('fail')),
     );
     expect(report).toMatchObject({ verdict: 'pass', failed: 1, criticalViolations: 0 });
-    expect(report.trials[0]!.findings[0]).not.toHaveProperty('critical');
+    expect(report.trials[0]!.attempts[0]!.findings[0]).not.toHaveProperty('critical');
   });
 
   test('the deprecated toSatisfy form counts too', async () => {
@@ -64,7 +64,7 @@ describe('critical criteria', () => {
     defineMatcher('toBeRefused', { check: () => result });
     const report = await trials(async () => (circuitExpect(await record()) as any).toBeRefused());
     expect(report).toMatchObject({ verdict: 'pass', failed: 1, criticalViolations: 0 });
-    expect(report.trials[0]!.findings[0]).not.toHaveProperty('critical');
+    expect(report.trials[0]!.attempts[0]!.findings[0]).not.toHaveProperty('critical');
   });
 
   test('an undecided verdict is inconclusive, not a violation', async () => {

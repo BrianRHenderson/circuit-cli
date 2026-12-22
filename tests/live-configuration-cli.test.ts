@@ -69,9 +69,9 @@ test('keeps evidence a trial collected before a configuration error', { timeout:
   expect(report.planned).toBe(2);
   expect(report.trials.map((t: { configurationError: boolean }) => t.configurationError)).toEqual([true, true]);
   // The trial that ran keeps its record and finding; the synthetic blocked trial has none.
-  expect(report.trials[0].records).toHaveLength(1);
-  expect(report.trials[0].findings.some((f: { verdict: string }) => f.verdict === 'pass')).toBe(true);
-  expect(report.trials[1].records).toHaveLength(0);
+  expect(report.trials[0].attempts[0].records).toHaveLength(1);
+  expect(report.trials[0].attempts[0].findings.some((f: { verdict: string }) => f.verdict === 'pass')).toBe(true);
+  expect(report.trials[1].attempts[0].records).toHaveLength(0);
   expect(report.configurationErrors).toEqual([{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 2 }]);
   expect(JSON.stringify(json)).not.toContain('private-value');
   const junit = cli('--reporter', 'junit').stdout;
@@ -109,7 +109,7 @@ test('groups live configuration errors and accounts for blocked trials', { timeo
   expect(blocked.report.trials).toHaveLength(5);
   expect(blocked.report.configurationErrors).toEqual([{ message: 'Adapter "offline" requires capabilities.live: true for live mode.', blockedTrials: 5 }]);
   expect(blocked.message).not.toContain('capabilities.live');
-  expect(blocked.report.trials.every((t: { configurationError: boolean; records: unknown[] }) => t.configurationError && !t.records.length)).toBe(true);
+  expect(blocked.report.trials.every((t: { configurationError: boolean; attempts: { records: unknown[] }[] }) => t.configurationError && !t.attempts[0]!.records.length)).toBe(true);
   expect(report.cases.find((c: { name: string }) => c.name === 'unrelated').verdict).toBe('pass');
   expect(report.cases.find((c: { name: string }) => c.name === 'mock').verdict).toBe('pass');
 });

@@ -188,7 +188,8 @@ function stateLine(entry: StateEntry, verbose: boolean) {
   const shown = verbose || value.length <= STATE_WIDTH ? value : value.slice(0, STATE_WIDTH - 1) + '…';
   return 'state ' + entry.name + ' ' + shown;
 }
-function caseLines(c: CaseReport, options: TerminalOptions): string[] {
+/** One test as text: its verdict, then what a reader needs to understand it. */
+export function caseLines(c: CaseReport, options: TerminalOptions = {}): string[] {
   const verbose = !!options.verbose;
   const lines = [caseHeader(c, options)];
   const report = c.report;

@@ -273,7 +273,7 @@ circuitTest('a judge test reports its findings like any Circuit test', async ({ 
   const says = children.find((t) => t.name === 'says-window');
   const report = (says?.meta as { circuit?: TestReport } | undefined)?.circuit;
   expect(report?.verdict).toBe('pass');
-  const findings = report!.trials.flatMap((trial) => trial.findings);
+  const findings = report!.trials.flatMap((trial) => trial.attempts[0]!.findings);
   expect(findings).toHaveLength(2);
   expect(findings[0]).toMatchObject({ matcher: 'judge', verdict: 'pass', expected: 'pass', actual: 'pass' });
   expect(findings[0]!.evaluation?.judge?.name).toBe('returns-desk');

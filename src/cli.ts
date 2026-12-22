@@ -17,7 +17,9 @@ import {
   collectReport,
   exitCode,
   junit,
+  REPORT_VERSION,
   terminal,
+  type RunReport,
 } from './report.js';
 import { openBaselines } from './baseline-files.js';
 import { replayCommand } from './commands/replay.js';
@@ -249,7 +251,7 @@ async function main() {
       runBudget?.reset();
     },
     async onRunEnd(result, interrupted) {
-      const report = collectReport(result, redaction);
+      const report: RunReport = { ...collectReport(result, redaction), durationMs: performance.now() - startedAt };
       if (runBudget) report.runBudget = runBudget.snapshot();
       if (rerunInfo) Object.assign(report, { rerun: rerunInfo });
       const pattern = runner.namePattern;
@@ -266,8 +268,8 @@ async function main() {
       const pending = baselines?.prepare(report, interrupted);
       for (const format of config.reporters) {
         if (format === 'terminal')
-          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
-        else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
+          console.log(terminal(report, { verbose, durationMs: report.durationMs }));
+        else await writeOutput(format === 'json' ? JSON.stringify(report) : junit(report));
       }
       code = report.exitCode;
       if (baselines && pending) {
@@ -303,8 +305,8 @@ async function main() {
       const message = redact(readableError(error), redaction);
       console.error(message);
       if (config.reporters.includes('json'))
-        await writeOutput(JSON.stringify(redactRecord({ version: 1, cases: [], errors: [message], exitCode: 2,
-          rerun: { selectedIds: [], warnings } }, redaction), null, 2));
+        await writeOutput(JSON.stringify(redactRecord({ version: REPORT_VERSION, cases: [], errors: [message], exitCode: 2,
+          rerun: { selectedIds: [], warnings } }, redaction)));
       code = 2;
     } finally {
       await runner.close();

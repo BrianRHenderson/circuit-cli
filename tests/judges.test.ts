@@ -544,7 +544,7 @@ it('counts a judge’s hash, not its name, in baseline evaluator fingerprints', 
     const report = structuredClone(trial);
     report.trials[0]!.attempts[0]!.findings = [f];
     const run: RunReport = {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 0,
       cases: [
@@ -631,7 +631,7 @@ suiteTest({ artifacts: 'never', retries: 1 })(
 );
 afterAll(() => {
   const withTask = reports.get('task')!();
-  const findings = withTask.trials.flatMap((t) => t.findings);
+  const findings = withTask.trials.flatMap((t) => t.attempts[0]!.findings);
   expect(findings.find((f) => f.matcher === 'toMeetCriterion')?.evaluation?.judge?.name).toBe('returns-desk');
   const outage = reports.get('outage')!();
   expect(outage.trials[0]!.attempts.map((a) => a.verdict)).toEqual(['error', 'pass']);

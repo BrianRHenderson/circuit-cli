@@ -69,7 +69,7 @@ test('matches immutable cases by ID and distinguishes missing and changed fixtur
       report: { ...report, fixtureHash: 'a', configHash: 'v1', testId: 'a' },
     };
     const before: RunReport = {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 0,
       cases: [row, { ...row, id: 'b' }],
@@ -151,10 +151,54 @@ test('validates baseline rules and positive sample requirements', () => {
   expect(() => defineConfig({ baselineChecks: { minSamples: 1 } })).toThrow();
 });
 
+test('a report holds each record and finding once', async () => {
+  const report = await runTrials(
+    async (env) => {
+      env.records.push(await runAgent(() => 'only-once', { input: null }));
+    },
+    { trials: 2 },
+  );
+  expect(report.trials[0]).toMatchObject({ trial: 1, verdict: 'pass', attempts: [{ records: [{ output: 'only-once' }] }] });
+  expect(report.trials[0]).not.toHaveProperty('records');
+  expect(report.trials[0]).not.toHaveProperty('findings');
+});
+
+test('JUnit has the time and the terminal text of each test, without its records', async () => {
+  const trials = await runTrials(
+    async (env, trial) => {
+      env.records.push(await runAgent(() => 'the whole output', { input: null }));
+      if (trial === 2) expect('<b>').toBe('"a" & c');
+    },
+    { trials: 2 },
+  );
+  const errored = { id: 'b', name: 'never ran', location: 'b.test.ts', verdict: 'skip' as const, message: '' };
+  const output = junit({
+    version: 2,
+    errors: ['lost worker'],
+    exitCode: 2,
+    durationMs: 900,
+    cases: [
+      {
+        id: 'a', name: 'answers', location: 'a.test.ts:3', durationMs: 1234.5, verdict: trials.verdict, message: '1/2 passed.',
+        report: { ...trials, testId: 'a', fixtureHash: null, configHash: 'c' },
+      },
+      errored,
+    ],
+  });
+  expect(output).toContain('<testsuite name="Circuit" tests="3" errors="1" failures="1" skipped="1" time="0.900">');
+  expect(output).toContain('<testcase name="answers" classname="a.test.ts:3" time="1.234" status="fail"><failure type="fail">1/2 passed.</failure>');
+  expect(output).toContain('1/2 passed (50.0%), 1 failed');
+  expect(output).toContain('Trial 2 fail');
+  expect(output).toContain('&lt;b&gt;');
+  expect(output).not.toContain('the whole output');
+  expect(output).toContain('<testcase name="never ran" classname="b.test.ts" status="skip"><skipped type="skip"></skipped></testcase>');
+  expect(output).toContain('<testcase name="infrastructure"><error>lost worker</error></testcase>');
+});
+
 test('includes baseline decisions and their counts in JUnit reports', () => {
   const decision = { rule: 'maxCostIncrease', baseline: 1, observed: 2, threshold: 0, units: 'cost' };
   const report: RunReport = {
-    version: 1, errors: [], exitCode: 1,
+    version: 2, errors: [], exitCode: 1,
     cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
     comparison: [{
       id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
@@ -209,7 +253,7 @@ test('enforces per-case thresholds and preserves exit precedence and format agre
       },
     };
     const before: RunReport = {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 0,
       cases: [row, { ...row, id: 'b', report: structuredClone(row.report) }],
@@ -288,7 +332,7 @@ test('baselines round-trip, leave state out, and refuse other formats', async ()
       { trials: 2 },
     );
     return {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 0,
       cases: [{ id: 'a', name: 'a', location: 'x', verdict: 'pass', message: '', report: { ...trial, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
@@ -333,7 +377,7 @@ test('marks unknown, missing and incomplete evidence incomparable', async () => 
       },
     };
     const run: RunReport = {
-      version: 1,
+      version: 2,
       errors: [],
       exitCode: 0,
       cases: [row],

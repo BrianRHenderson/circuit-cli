@@ -24,7 +24,7 @@ const testCase = (id: string, verdict: CaseReport['verdict'] = 'pass'): CaseRepo
   id, name: id, location: id + '.test.ts:1', verdict, message: '',
 });
 const runOf = (...cases: CaseReport[]): RunReport => ({
-  version: 1, cases, errors: [], exitCode: cases.some((c) => c.verdict === 'error') ? 2 : 0,
+  version: 2, cases, errors: [], exitCode: cases.some((c) => c.verdict === 'error') ? 2 : 0,
 });
 const file = (name: string) => join(dir, 'baselines', name + '.json');
 

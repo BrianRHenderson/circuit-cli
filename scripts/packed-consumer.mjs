@@ -179,7 +179,7 @@ test('trial override', async ({run}) => {
   assert.match(invoke(['replay', artifact, '--check', 'check.mjs']), /"verdict":"pass"/);
   const failure = invokeJson(['test', '-t', 'soft checks|insufficient coverage', '--reporter', 'json'], 1);
   const failedTrial = failure.cases.find((c) => c.name === 'soft checks').report.trials[0];
-  assert.equal(failedTrial.findings.length, 2);
+  assert.equal(failedTrial.attempts[0].findings.length, 2);
   assert.equal(failedTrial.verdict, 'fail');
   const mixed = invoke(['test', '--reporter', 'junit'], 2);
   assert.match(mixed, /type="inconclusive"/);
