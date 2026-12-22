@@ -56,7 +56,7 @@ const record = syntheticRecord({
 const finding = await evaluate(record, refundTone.rubric.policy, refundTone);
 ```
 
-The record is the same every time for the same content, so its hash only changes when the case does. The judge sees the tool calls as tool events, so a pass that claims an action still needs a cited successful tool call.
+The record is the same every time for the same content, so its hash only changes when the case does. The judge sees the tool calls as tool events, so a pass still needs a cited successful tool call for each tool named in the requirement's `actions`.
 
 ## Running judge tests
 
