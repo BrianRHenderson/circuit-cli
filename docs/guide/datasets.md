@@ -68,6 +68,21 @@ IDs must be unique and non-empty. Datasets must be non-empty arrays.
 
 `test.each(cases)(name, fn)` registers one Circuit test per row. `$id` in the name is replaced by the case ID. The callback receives the row first and the test context second.
 
+Pass options for all rows after the rows. They are the [options of `test`](/reference/api#test), such as `trials`, `task`, `evaluator` and `setup`:
+
+```ts
+test.each(cases, { trials: 5, minPassRate: 0.8, task: 'Answer refund questions.' })(
+  'refund policy for $id',
+  async ({ value }, { run }) => {
+    // ...
+  },
+);
+```
+
+`test.for` does the same as `test.each`.
+
+Rows must be plain JSON, because each one is hashed. A function, a `Date` or an `undefined` property is an error when the file loads. Put a key in the row instead, and look the value up in the callback.
+
 Each test's baseline identity comes from the test name and the case ID, and the row is hashed as its fixture, so a changed row shows up as a changed fixture in comparisons.
 
 ## Selecting cases

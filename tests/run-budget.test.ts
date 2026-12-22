@@ -621,26 +621,6 @@ it('includes the run budget in JUnit reports', async () => {
   );
 });
 
-it('rejects unsupported extended fixtures when run budgets are enabled', async () => {
-  const { execFile } = await import('node:child_process');
-  const { resolve } = await import('node:path');
-  const result = await new Promise<{ code: number; stdout: string }>((done, reject) => {
-    execFile(
-      process.execPath,
-      [resolve(repo, 'dist/cli.js'), 'test', '--circuit-config', 'tests/run-budget-fixtures/extended-config.ts'],
-      { cwd: repo, timeout: 15000, maxBuffer: 2_000_000 },
-      (error, stdout) => {
-        if (error && typeof error.code !== 'number') return reject(error);
-        done({ code: typeof error?.code === 'number' ? error.code : 0, stdout });
-      },
-    );
-  });
-  const report = JSON.parse(result.stdout);
-  expect(result.code).toBe(2);
-  expect(report.errors.join(' ')).toMatch(/test.extend is unsupported with runBudget/);
-  expect(report.runBudget.evaluator.calls).toBe(0);
-}, 20000);
-
 it.each(['hard', 'soft'] as const)(
   'accounts for estimated usage conservatively in %s mode',
   async (enforcement) => {

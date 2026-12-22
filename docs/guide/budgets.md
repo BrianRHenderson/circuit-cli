@@ -131,7 +131,7 @@ When there are any, it adds reserved cost, calls without a confirmed cost, how f
 
 - `runBudget` must be set in the project config, not in `suiteTest` or test options.
 - Tests must run through `circuit test`. Running Vitest directly with a run budget configured, `maxAppeals` included, is an error.
-- Vitest's `test.extend` and `test.for` are unavailable when a model-call or cost limit is set. Use Circuit tests instead. `maxAppeals` on its own only counts appeals, so it doesn't restrict them, and evaluators don't need `budgetAware` for it.
+- `maxAppeals` on its own only counts appeals, so evaluators don't need `budgetAware` for it.
 - If a worker loses its connection to the coordinator, later calls from that worker are blocked once the loss is detected. A call reserved just before the loss may still start.
 
 ::: warning The adapter boundary

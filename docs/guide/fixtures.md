@@ -132,7 +132,7 @@ A judge still can't establish an action from state alone: a pass needs a cited s
 
 ## Vitest fixtures
 
-Vitest's `test.extend` and `test.for` are still available for single-run fixtures. For anything that runs across [trials](/guide/trials), prefer Circuit's `setup` and `onCleanup`, which are scoped to each trial.
+Vitest's `test.extend` isn't available on Circuit's `test`, because Vitest sets those fixtures up once, outside the [trials](/guide/trials). Use `setup` and `onCleanup`, which run for each trial, or a helper function that takes the context. For a plain test without trials, import `test` from `vitest`.
 
 ## The trial environment
 
