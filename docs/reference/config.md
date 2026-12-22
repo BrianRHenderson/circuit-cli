@@ -28,7 +28,6 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `include` | `string[]` | `[]` (Vitest's defaults) | Test file globs |
 | `exclude` | `string[]` | `[]` (Vitest's defaults) | Globs to skip |
-| `isolation` | `'worker' \| 'process'` | `'worker'` | `'process'` runs test files in isolated Vitest forks |
 
 ### Execution
 
@@ -95,7 +94,7 @@ Three kinds of setting merge instead of overriding:
 
 CLI flags win even over a value a test sets itself, so `--trials 10` also runs a test that pins `trials: 1` ten times. The terminal report flags each such test (`CLI trials 10 replaced the test's 1`), and the JSON report lists them under `cliOverrides`.
 
-Discovery and reporting settings (`include`, `exclude`, `isolation`, `fileConcurrency`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` and `fileConcurrency` can only be set there (or, for `fileConcurrency`, with its flag): setting them in `suiteTest` or test options is an error.
+Discovery and reporting settings (`include`, `exclude`, `fileConcurrency`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` and `fileConcurrency` can only be set there (or, for `fileConcurrency`, with its flag): setting them in `suiteTest` or test options is an error.
 
 ## Per-suite and per-test options
 

@@ -1,4 +1,3 @@
-import type { Config } from '../config.js';
 import type { CasePath, Registration } from '../identity.js';
 import type { TestReport } from '../index.js';
 
@@ -75,5 +74,4 @@ export interface RunnerOptions {
   include: string[];
   exclude: string[];
   fileConcurrency?: number;
-  isolation: Config['isolation'];
 }

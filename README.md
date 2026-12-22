@@ -114,7 +114,7 @@ The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examp
 
 ## Limits
 
-Circuit sees only what goes through the adapter context. Direct SDK calls, network access and database writes outside that path are not mocked, budgeted or recorded. Neither worker threads nor `processAgent` child processes sandbox network traffic or undo external changes.
+Circuit sees only what goes through the adapter context. Direct SDK calls, network access and database writes outside that path are not mocked, budgeted or recorded. Circuit does not sandbox network traffic or undo external changes.
 
 ## Development
 

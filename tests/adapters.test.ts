@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { describe, test, expect } from 'vitest';
 import { z } from 'zod';
 import { openai } from '@ai-sdk/openai';
@@ -13,7 +15,6 @@ import {
   type Adapter,
 } from '../src/core.js';
 import { validateExecution } from '../src/records.js';
-import { processAgent } from '../src/isolation.js';
 import { fileURLToPath } from 'node:url';
 
 function contract(
@@ -136,7 +137,16 @@ test('requires explicit live mode and never falls through to connected services'
   await expect(runAgent(() => true, { input: 1, mode: 'live' })).rejects.toThrow('explicit live');
 });
 test('terminates an uncooperative child module', async () => {
-  const agent = processAgent(fileURLToPath(new URL('./worker.mjs', import.meta.url)));
+  // The adapter that docs/guide/budgets.md shows for hard termination.
+  const file = fileURLToPath(new URL('./worker.mjs', import.meta.url));
+  const agent = defineAdapter<string, string>({
+    name: 'child-process',
+    capabilities: { tools: 'unavailable', models: 'unavailable', cancellation: true },
+    async execute(input, { signal }) {
+      const { stdout } = await promisify(execFile)(process.execPath, [file, input], { signal, killSignal: 'SIGKILL' });
+      return stdout;
+    },
+  });
   expect((await runAgent(agent, { input: 'ok', timeout: 4000 })).output).toBe('ok');
   await expect(runAgent(agent, { input: 'hang', timeout: 150 })).rejects.toMatchObject({
     execution: { status: 'timed_out' },

@@ -1,4 +1,3 @@
-export default function run(input) {
-  if (input === 'hang') while (true) {}
-  return input;
-}
+const input = process.argv[2];
+if (input === 'hang') while (true) {}
+process.stdout.write(input);

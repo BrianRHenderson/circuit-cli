@@ -42,7 +42,6 @@ const schema = z.strictObject({
   retries: z.int().nonnegative(),
   /** Fail a trial that passes with scripted replies left over. Otherwise they are only reported. */
   strictScripts: z.boolean().optional(),
-  isolation: z.enum(['worker', 'process']),
   artifacts: z.enum(['on-failure', 'always', 'never']),
   directory: z.string().min(1),
   reporters: z.array(z.enum(['terminal', 'json', 'junit'])),
@@ -76,7 +75,6 @@ const defaults: Config = {
   trials: 1,
   minPassRate: 1,
   retries: 0,
-  isolation: 'worker',
   artifacts: 'on-failure',
   directory: '.circuit',
   reporters: ['terminal'],

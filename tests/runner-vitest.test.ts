@@ -4,28 +4,26 @@ import type { RunnerResult } from '../src/runner/types.js';
 
 // The Vitest adapter's mapping of Circuit settings onto Vitest options.
 test('maps Circuit settings onto Vitest options', () => {
-  const batch = vitestOptions({ args: [], include: ['a.test.ts'], exclude: ['b/**'], fileConcurrency: 1, isolation: 'process' });
+  const batch = vitestOptions({ args: [], include: ['a.test.ts'], exclude: ['b/**'], fileConcurrency: 1 });
   expect(batch.options.run).toBe(true);
   expect(batch.options.watch).toBe(false);
   expect(batch.options.include).toEqual(['a.test.ts']);
   expect(batch.options.exclude).toEqual(['b/**']);
   expect(batch.options.maxWorkers).toBe(1);
   expect(batch.options.fileParallelism).toBe(false);
-  expect(batch.options.pool).toBe('forks');
-  expect(batch.options.isolate).toBe(true);
   expect(batch.options.includeTaskLocation).toBe(true);
 
-  const watched = vitestOptions({ args: ['--watch'], include: [], exclude: [], isolation: 'worker' });
+  const watched = vitestOptions({ args: ['--watch', '--pool', 'threads'], include: [], exclude: [] });
   expect(watched.options.watch).toBe(true);
   expect(watched.options.run).toBe(false);
   expect(watched.options.maxWorkers).toBeUndefined();
-  expect(watched.options.pool).toBeUndefined();
+  expect(watched.options.pool).toBe('threads');
 });
 
 // runCases groups the chosen cases by file, so each file runs only its own chosen tests.
 test('runCases runs only the chosen cases, from several files', async () => {
   const include = ['tests/fixtures/runner-grouping/*.case.ts'];
-  const runner = createVitestRunner({ args: [], include, exclude: [], isolation: 'worker' });
+  const runner = createVitestRunner({ args: [], include, exclude: [] });
   try {
     const selection = await runner.collect('selected');
     expect(selection.cases.map((c) => c.name).sort()).toEqual(['a1', 'a2', 'b1', 'b2']);
@@ -49,7 +47,7 @@ test('runCases runs only the chosen cases, from several files', async () => {
 // Vitest doesn't pass CLI include and exclude on to projects, so the runner applies them to each one.
 test('runs Circuit tests in each Vitest project under that project’s own config', async () => {
   const root = 'tests/fixtures/runner-projects';
-  const runner = createVitestRunner({ args: ['--root', root], include: ['**/*.circuit.case.ts'], exclude: [], isolation: 'worker' });
+  const runner = createVitestRunner({ args: ['--root', root], include: ['**/*.circuit.case.ts'], exclude: [] });
   try {
     const selection = await runner.collect('selected');
     expect(selection.cases.map((c) => [c.project, c.name]).sort()).toEqual([

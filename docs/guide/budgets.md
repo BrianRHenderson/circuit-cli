@@ -167,25 +167,35 @@ Set the limit of a single judge call on the evaluator, with its [`timeout`](/gui
 
 ## Hard termination
 
-For agents you can't make cooperative, `processAgent` runs a module in a child process and kills the process on cancellation or timeout:
+An agent that ignores the signal, or blocks the thread, can only be stopped from outside. Run it in a child process with an adapter of your own:
 
 ```ts
-import { processAgent } from 'circuit-cli';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { defineAdapter } from 'circuit-cli';
 
-const agent = processAgent<string, string>('./dist/agent.js', 'answer');
+const agent = defineAdapter<string, string>({
+  name: 'child-process',
+  capabilities: { tools: 'unavailable', models: 'unavailable', cancellation: true },
+  async execute(input, { signal }) {
+    const { stdout } = await promisify(execFile)(process.execPath, ['./dist/agent.js', input], {
+      signal,
+      killSignal: 'SIGKILL',
+    });
+    return stdout;
+  },
+});
 
 test('terminates a hung agent', { timeout: 2_000 }, async ({ run }) => {
   await expect(run(agent, { input: 'loop forever' })).rejects.toThrow();
 });
 ```
 
-- The module must be importable as plain JavaScript. Build TypeScript first.
-- The second argument names the export to call. It defaults to `default`.
-- The child can't report tool or model calls, so tool and model coverage are `unavailable`.
+Circuit aborts the signal on a timeout, and Node then kills the process. The child can't report tool or model calls, so tool and model coverage are `unavailable`.
 
 ### Execution and credentials
 
-Run trusted projects only. Circuit loads project configuration, test files and any replay check you select with your account's permissions. `processAgent` starts a fixed Node worker that imports the selected module. The child inherits the environment, including keys loaded with `--env-file`. Keep secrets out of CI jobs that run untrusted contributions.
+Run trusted projects only. Circuit loads project configuration, test files and any replay check you select with your account's permissions. A child process inherits the environment by default, including keys loaded with `--env-file`. Keep secrets out of CI jobs that run untrusted contributions.
 
 Live calls can send prompts and inputs to the configured endpoint. Judges can also send evidence. Inspect saved artifacts and reports before sharing them. Configure redaction for sensitive content. Redaction of saved evidence does not filter outgoing requests.
 
@@ -193,6 +203,6 @@ Live calls can send prompts and inputs to the configured endpoint. Judges can al
 Cancellation can stop a worker. It cannot undo external changes or restrict network access. Use mocks for anything with side effects.
 :::
 
-## Process isolation for test files
+## Isolation between test files
 
-Separately, `isolation: 'process'` in config runs **test files** in isolated Vitest forks. Use it when tests share global state. For a single hanging operation, use `processAgent`.
+Vitest runs each test file in its own process by default. To change that, pass Vitest's `--pool` option, such as `circuit test --pool threads`, or set `pool` in your Vitest config.
