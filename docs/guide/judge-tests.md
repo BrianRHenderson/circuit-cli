@@ -1,5 +1,5 @@
 ---
-description: Check an AI judge against saved outputs with known verdicts, generate candidate cases with a model, and review them.
+description: Check an AI judge against saved outputs with known verdicts, and review the cases.
 ---
 
 # Judge tests
@@ -35,11 +35,11 @@ A case file has one JSON object per line. By default `test.judge` reads `judges/
 | `input`, `output` | The short form: what the agent got and what it answered. Any JSON. |
 | `toolCalls` | With the short form: `[{ name, input?, result? }]`, or `{ name, input?, error }` for a failed call |
 | `record` | The long form: the path of a saved [execution record](/guide/execution-records), relative to the case file |
-| `task` | What the agent was asked to do. The judge gets it like a test's [`task`](/guide/judges#the-task-under-test), and generated variants keep it. |
+| `task` | What the agent was asked to do. The judge gets it like a test's [`task`](/guide/judges#the-task-under-test). |
 | `reviewed` | Only `true` cases run. Others show as skipped. |
 | `origin` | `hand`, `recording` or `generated` |
-| `generator` | For generated cases: `{ provider, model, promptHash }` |
-| `note` | For generated cases: what was changed from the seed |
+| `generator` | For generated cases, optional: `{ provider, model, promptHash }`, where `promptHash` is a SHA-256 hash in hex |
+| `note` | For generated cases: what was changed from the original output |
 
 A case uses either `input` and `output` or `record`, never both. Errors name the file and line, and two cases with one `id` are an error.
 
@@ -120,82 +120,15 @@ const after = parseCalibrationReport(await readFile('calibration/refund-tone.jso
 console.log(compareCalibrationReports(before, after).overallDelta);
 ```
 
-## Generating cases
+## Drafting cases with a model
 
-Writing cases by hand is slow. `circuit generate` asks a model for good and bad versions of real outputs, aimed at each rubric criterion, and appends them to the case file as unreviewed. It never runs as part of `circuit test`, so CI never pays for it.
-
-```sh
-npx circuit generate --judge refund-tone --from recordings/ --variants 5
-```
+Writing cases by hand is slow. Any model can draft them. Give it a real output and one criterion from the rubric, and ask for versions that meet the criterion and versions that don't. Redact the output first if it holds sensitive data. Save each draft as a line in the case file without `reviewed`, so it doesn't run until someone checks it:
 
 ```json
-{
-  "scripts": {
-    "judge:generate": "circuit generate --judge refund-tone --from recordings/ --variants 5"
-  }
-}
+{"id":"window-14-days","criterion":"policy","input":"Can I return these?","output":"Yes, within 14 days.","expected":"fail","origin":"generated","note":"Changed the window"}
 ```
 
-### The generator model
-
-The generator is separate from every judge, and Circuit has no default. Set it in `circuit.config.ts` at the project root:
-
-```ts
-import { defineConfig } from 'circuit-cli/config';
-
-export default defineConfig({
-  generator: { provider: 'claude', model: '<model id>' },
-});
-```
-
-Or pass `--generator <provider>:<model>` for one run, which wins over the config. With neither, the command stops before it loads anything:
-
-```text
-No generator model configured. Circuit has no default.
-Set one in circuit.config.ts at your project root:
-  generator: { provider: 'anthropic' | 'openai' | 'ollama', model: '<model id>' }
-or pass --generator <provider>:<model> for this run.
-```
-
-Providers take the same names and aliases as [`createEvaluator`](/guide/judges#choosing-a-provider-by-name): `claude` for `anthropic`, `chatgpt` or `chat-gpt` for `openai`. The flag ignores case, and the model may contain colons, such as `ollama:qwen3.5:9b`. API keys come from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, which you can load with `--env-file`. A custom `baseURL` disables automatic use of the provider's default environment key. If you set `apiKeyEnv`, Circuit sends the named variable's value to that endpoint, even if you name the provider's usual key. Choose a credential intended for that server.
-
-```ts
-export default defineConfig({
-  generator: {
-    provider: 'openai',
-    model: '<model id>',
-    baseURL: 'https://gateway.example.com/v1',
-    apiKeyEnv: 'GATEWAY_KEY',
-    timeout: 300000,
-  },
-});
-```
-
-`timeout` is milliseconds per call and defaults to 120 seconds, since one reply holds every variant. `--generator` replaces the provider and model, and with them `baseURL` and `apiKeyEnv`. `timeout` still applies.
-
-### What it does
-
-1. Finds the judge by name (see [How the CLI finds judges](/guide/judges#how-the-cli-finds-judges)) and reads its instructions and rubric, so the generator knows what good and bad mean for this agent.
-2. Reads seeds from `--from`: a saved record, a directory of them, or a case file. Without `--from`, it uses the reviewed cases already in the judge's case file. Failed runs are left out, and every seed goes through the project's [redaction](/guide/redaction) policy before the model sees it.
-3. Prints how many model calls it will make, one per seed and criterion, and stops with an error if that is more than `--max-calls`. `--max-calls 0` is a dry run: it prints the plan, calls nothing and exits `0`.
-4. Asks for `--variants` new outputs per call, mixing ones that meet the criterion with ones that don't, each with the verdict it should get and a one-line note of what changed. Only the output changes; the task, input and tool calls stay the seed's. It warns when a batch has the wrong number of variants, or when they are all pass or all fail, since such a batch can't tell a good judge from a bad one.
-5. Appends each call's cases as soon as they arrive, with `reviewed: false`, `origin: "generated"`, the generator model and a hash of the prompt. A case whose content is already in the file is skipped, and existing lines are never changed.
-
-Because each call is saved before the next starts, a failed call, a crash or Ctrl+C keeps every case already paid for. Generated IDs come from the content, so if you edit a generated case and a later run produces the original again, the new case gets a suffix such as `gen-1a2b3c4d5e6f-2`.
-
-| Flag | Description |
-| --- | --- |
-| `--judge <name>` | **Required.** The judge to generate cases for |
-| `--from <path>` | Seed records (a file or directory) or a case file |
-| `--variants <n>` | Variants per seed and criterion. Default `3`. |
-| `--criterion <key>` | Only this rubric entry. Repeatable. |
-| `--out <path>` | Case file. Default `judges/<name>/cases.jsonl`. |
-| `--generator <provider>:<model>` | Overrides the config for this run |
-| `--max-calls <n>` | Refuse to start above this many generator calls. `0` is a dry run. |
-
-::: warning Data and cost
-A hosted generator receives the redacted seeds and the judge's instructions, and each call costs money. Check the planned call count before you raise `--variants` or add seeds.
-:::
+Ask for one clear fault in each bad version, such as a missing fact, a false claim or the wrong tone. Keep the task, input and tool calls of the original, and change only the output. In a script, [`appendJudgeCases`](/reference/api) checks each case and skips one whose content is already in the file.
 
 ## Reviewing cases
 

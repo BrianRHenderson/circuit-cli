@@ -35,7 +35,7 @@ async function reach<T>(request: JSONRequest, step: () => Promise<T>): Promise<T
     if (request.signal?.aborted) throw error;
     if (error instanceof Error && error.name === 'TimeoutError')
       throw new InfrastructureError(
-        // Judges and the case generator both send requests here, so no setting is named.
+        // Judges and `createStructuredModel` both send requests here, so no setting is named.
         `Model request timed out after ${request.timeout} ms. Raise its timeout option.`,
         { cause: error },
       );

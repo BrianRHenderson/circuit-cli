@@ -193,7 +193,7 @@ describe('test.judge registration', () => {
   it('needs a judge and cases', () => {
     expect(() => circuitTest.judge({} as never)).toThrow(/needs a judge/);
     expect(() => circuitTest.judge(returnsDesk, { cases: join(dir, 'missing.jsonl') })).toThrow(
-      /has no cases in .*missing.jsonl.*circuit generate --judge returns-desk/,
+      /has no cases in .*missing.jsonl.*guide\/judge-tests#case-files/,
     );
     const file = join(dir, 'one.jsonl');
     writeFileSync(file, JSON.stringify({ id: 'a', criterion: 'window', input: 'q', output: 'a', expected: 'pass' }));

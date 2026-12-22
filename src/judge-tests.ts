@@ -76,7 +76,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
   const cases = readJudgeCases(caseFile);
   if (!cases.length)
     throw Error(
-      `Judge ${judge.name} has no cases in ${caseFile}. Add some, or run circuit generate --judge ${judge.name}.`,
+      `Judge ${judge.name} has no cases in ${caseFile}. Add one JSON object per line: https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#case-files`,
     );
   const calibration = options.calibrationReport
     ? new CalibrationCollector(judge, mode, options.calibrationReport, options.evaluatorVersion)

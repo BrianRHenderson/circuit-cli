@@ -57,7 +57,6 @@ Commands:
                              Re-check saved executions without calling the agent
   compare <left> <right> [--reporter terminal|json]  Compare saved JSON test reports offline
   diff <left> <right>        Compare two saved executions
-  generate --judge <name>    Write unreviewed judge cases with a generator model
   review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
 
 Run circuit help <command> for a command's options.`;
@@ -72,24 +71,6 @@ it only prints the change.
 
 Options:
   --yes   Add the exclude without asking`;
-const generateUsage = `Usage: circuit generate --judge <name> [options]
-
-Writes good and bad variants of real outputs as unreviewed cases in the judge's case file.
-Never runs during circuit test.
-
-Options:
-  --judge <name>                 The judge to generate cases for (required)
-  --from <path>                  Seed recordings (file or directory) or a case file
-                                 (default: the reviewed cases in the judge's case file)
-  --variants <n>                 Variants per seed and criterion (default 3)
-  --criterion <key>              Only this rubric entry (repeatable)
-  --out <path>                   Case file (default judges/<name>/cases.jsonl)
-  --generator <provider>:<model> Overrides generator in circuit.config.ts for this run
-  --max-calls <n>                Refuse to start above this many generator calls
-  --env-file <path>              Load environment variables (API keys) first
-  --circuit-config <path>        Config file (default circuit.config.ts)
-
-Review the new cases with circuit review --judge <name>.`;
 const compareUsage = 'Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]';
 const reviewUsage = `Usage: circuit review --judge <name> [--cases <path>]
 
@@ -179,7 +160,7 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage, compare: compareUsage };
+    const topics: Record<string, string> = { init: initUsage, test: testUsage, review: reviewUsage, compare: compareUsage };
     console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
@@ -188,8 +169,8 @@ async function main() {
     else console.log(testUsage);
     return;
   }
-  if ((command === 'generate' || command === 'review') && (args.includes('--help') || args.includes('-h'))) {
-    console.log(command === 'generate' ? generateUsage : reviewUsage);
+  if (command === 'review' && (args.includes('--help') || args.includes('-h'))) {
+    console.log(reviewUsage);
     return;
   }
   if (command === 'compare') {
@@ -208,28 +189,6 @@ async function main() {
   loadEnvFile();
   const project = await loadProjectConfig(take('--circuit-config'));
   redaction = project.redaction ?? {};
-  if (command === 'generate') {
-    const judge = take('--judge');
-    if (!judge) throw Error('Specify --judge <name>. Run circuit generate --help.');
-    const criteria: string[] = [];
-    for (let key = take('--criterion'); key !== undefined; key = take('--criterion')) criteria.push(key);
-    const number = (value?: string) => (value === undefined ? undefined : Number(value));
-    const options = {
-      judge,
-      from: take('--from'),
-      variants: number(take('--variants')),
-      criteria,
-      out: take('--out'),
-      generator: take('--generator'),
-      maxCalls: number(take('--max-calls')),
-      project,
-    };
-    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit generate --help.');
-    // Loaded on demand, so test runs don't pay for the generator and its providers.
-    const { generateCommand } = await import('./commands/generate.js');
-    await generateCommand(options);
-    return;
-  }
   if (command === 'review') {
     const options = { judge: take('--judge'), cases: take('--cases'), blind: flag('--blind'), ambiguous: flag('--ambiguous'), project };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit review --help.');

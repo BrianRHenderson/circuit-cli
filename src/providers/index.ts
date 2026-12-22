@@ -58,8 +58,7 @@ export function createEvaluator(options: CreateEvaluatorOptions): Evaluator {
 }
 
 /**
- * Creates a client that sends one prompt and gets JSON back in a given shape. `circuit generate`
- * uses it for the generator model. Keys are found the same way as for `createEvaluator`.
+ * Creates a client that sends one prompt and gets JSON back in a given shape. Keys are found the same way as for `createEvaluator`.
  */
 export function createStructuredModel(options: CreateEvaluatorOptions): StructuredModel {
   const { entry, settings } = resolve(options);

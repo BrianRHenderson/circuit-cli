@@ -45,7 +45,7 @@ const caseSchema = z
     firstReviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
     reviewNote: z.string().optional(),
     origin: z.enum(['hand', 'recording', 'generated']).optional(),
-    /** For generated cases: the model that wrote it and a hash of the prompt it got. */
+    /** For generated cases: the model that wrote it and a hash of the prompt it got. `circuit generate` wrote it before 0.24.0. */
     generator: z
       .strictObject({ provider: providerSchema, model: text, promptHash: z.string().regex(/^[a-f0-9]{64}$/) })
       .optional(),

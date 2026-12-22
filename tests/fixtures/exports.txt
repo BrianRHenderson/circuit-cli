@@ -120,7 +120,6 @@ circuit-cli
   type FailureOrigin
   type Finding
   type Gap
-  type GeneratorConfig
   type Judge
   type JudgeBrief
   type JudgeCase
@@ -259,7 +258,6 @@ circuit-cli/config
   type BaselineChecks
   type CircuitConfig
   type Config
-  type GeneratorConfig
 
 circuit-cli/evidence
   AppealError
