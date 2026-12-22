@@ -2,15 +2,19 @@
 // evidence that isn't there. Such a requirement stays undecided, which is what an appeal is for.
 import type { EvaluationFinding } from './evaluation.js';
 
-/** Why one reply can't be used, in words that also tell the judge what to fix. */
+/** Why one reply can't be used. */
 export class UnusableReplyError extends Error {
-  constructor(message: string) {
+  /** `problem` is what a second try is told: fixed words, because the message may quote the reply. */
+  constructor(
+    message: string,
+    readonly problem = message,
+  ) {
     super(message);
     this.name = 'UnusableReplyError';
   }
 }
 
-/** The judge gave no usable reply, also after its second try. `finding` is the inconclusive verdict that says so. */
+/** The judge gave no usable reply, and gets no other try. `finding` is the inconclusive verdict that says so. */
 export class NoVerdictError extends Error {
   constructor(readonly finding: EvaluationFinding) {
     super(finding.explanation);

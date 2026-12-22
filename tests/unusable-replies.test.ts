@@ -29,10 +29,10 @@ function scriptedJudge(...replies: (string | null)[]) {
 
 describe('a reply that cannot be used', () => {
   test.each([
-    ['is not JSON', 'Verdict: pass', 'The reply is not valid JSON'],
-    ['has the wrong shape', reply({ verdict: 'maybe' }), 'The reply does not have the required shape'],
-    ['cites an unknown ID', reply({ ids: ['e99'] }), 'The judge cited "e99"'],
-    ['cites nothing', reply({ ids: [] }), 'A pass must cite at least one ID'],
+    ['is not JSON', 'Verdict: pass', 'It was not valid JSON.'],
+    ['has the wrong shape', reply({ verdict: 'maybe' }), 'It did not have the required shape.'],
+    ['cites an unknown ID', reply({ ids: ['e99'] }), 'It cited an ID that is not in the evidence.'],
+    ['cites nothing', reply({ ids: [] }), 'A pass must cite at least one ID from the evidence.'],
     ['is empty', null, 'The judge returned no reply text.'],
   ])('gets one more try when it %s', async (_, bad, problem) => {
     const { judge, messages } = scriptedJudge(bad, reply());
@@ -42,7 +42,7 @@ describe('a reply that cannot be used', () => {
     expect(finding.usage).toEqual({ tokens: 20, inputTokens: 16 });
     expect(messages).toHaveLength(2);
     expect(messages[1]!.startsWith(messages[0]!)).toBe(true);
-    expect(messages[1]!.slice(messages[0]!.length)).toContain(problem);
+    expect(messages[1]!.slice(messages[0]!.length)).toBe(`\n\nYour previous reply could not be used. ${problem} Answer the same requirement again.`);
   });
 
   test('is inconclusive after the second try, and names the judge', async () => {
@@ -72,7 +72,12 @@ describe('a reply that cannot be used', () => {
     const { judge, messages } = scriptedJudge('no', reply());
     const budget = new RunBudgetCounter({ modelCalls: 1 });
     const finding = await evaluate(record, 'Says when', judge, undefined, { budget });
-    expect(finding).toMatchObject({ verdict: 'inconclusive', evaluator: { provider: 'circuit', model: 'budget' } });
+    expect(finding).toMatchObject({
+      verdict: 'inconclusive',
+      explanation: expect.stringMatching(/the run budget refused a second try \(.*modelCalls.*\)\. The reply is not valid JSON/),
+      evaluator: { provider: 'openai', model: 'm' },
+      usage: { tokens: 10, outputTokens: 2 },
+    });
     expect(messages).toHaveLength(1);
   });
 

@@ -423,3 +423,32 @@ describe('a judge the run budget blocks', () => {
     expect(isBudgetBlockedFinding(await evaluate(record, 'Answers', impostor))).toBe(false);
   });
 });
+
+const unusableCallbacks = new Map<string, (env: TrialEnvironment) => Promise<void>>();
+registerJudgeTests(
+  {
+    ...hostBase,
+    evaluationEnabled: true,
+    test(name, _options, callback) {
+      unusableCallbacks.set(name, callback);
+      it.skip(`${name} (unusable reply)`, () => {});
+    },
+  },
+  // Cites nothing, so its verdict can't be used.
+  defineJudge({
+    ...deskOptions,
+    name: 'careless-desk',
+    evaluator: { evaluate: async (...args) => ({ ...(await windowChecker().evaluate(...args)), evidence: [] }) },
+  }),
+  { cases: blockedFile, repeats: 2 },
+);
+it('a judge without a usable reply is an error, not a match for an expected inconclusive', async () => {
+  const target = { findings: [] } as unknown as TrialEnvironment;
+  const error = await unusableCallbacks.get('unsure-case')!(target).catch((e: Error) => e);
+  expect(error).toMatchObject({
+    name: 'Error',
+    message:
+      'Judge careless-desk gave no verdict for 2 of 2 repeats of case unsure-case: Evaluator must cite evidence for a pass or fail.',
+  });
+  expect(target.findings.map((finding) => finding.verdict)).toEqual(['inconclusive', 'inconclusive']);
+});

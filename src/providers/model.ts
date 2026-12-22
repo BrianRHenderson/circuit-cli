@@ -3,6 +3,7 @@
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
 import { partOf, unbudgetedModelCall, type TokenCounts } from '../internal.js';
 import { judgePrompt, type VerdictReply } from '../judge-protocol.js';
+import { BudgetBlockedError } from '../run-budget.js';
 import { NoVerdictError, UnusableReplyError } from '../unusable-reply.js';
 
 /** A provider's answer to one judge prompt. */
@@ -97,11 +98,16 @@ export function modelEvaluator(
       let reply = await ask(user);
       let usage = tokenUsage(reply);
       let answer = readVerdict(reply, parse);
-      if (answer instanceof UnusableReplyError) {
-        reply = await ask(repair(answer));
-        usage = addUsage(usage, tokenUsage(reply));
-        answer = readVerdict(reply, parse);
-      }
+      let tries = 'The judge gave no usable reply in two tries.';
+      if (answer instanceof UnusableReplyError)
+        try {
+          reply = await ask(repair(answer));
+          usage = addUsage(usage, tokenUsage(reply));
+          answer = readVerdict(reply, parse);
+        } catch (error) {
+          if (!(error instanceof BudgetBlockedError)) throw error;
+          tries = `The judge gave no usable reply, and the run budget refused a second try (${error.message}).`;
+        }
       const shared = {
         criterion: requirement.criterion,
         evaluator: { ...identity, version: reply.model },
@@ -111,7 +117,7 @@ export function modelEvaluator(
         throw new NoVerdictError({
           ...shared,
           verdict: 'inconclusive',
-          explanation: `The judge gave no usable reply in two tries. ${answer.message}`,
+          explanation: `${tries} ${answer.message}`,
           evidence: [],
         });
       return {

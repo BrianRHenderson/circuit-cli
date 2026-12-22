@@ -56,7 +56,7 @@ export function judgePrompt(
     user,
     schema: verdictReplyJSONSchema(packet.ids),
     parse: (reply) => parseVerdictReply(reply, packet.resolve),
-    repair: ({ message }) => `${user}\n\nYour previous reply could not be used. ${message} Answer the same requirement again.`,
+    repair: ({ problem }) => `${user}\n\nYour previous reply could not be used. ${problem} Answer the same requirement again.`,
   };
 }
 
@@ -97,11 +97,14 @@ export function parseVerdictReply(json: string | undefined, resolve: JudgePacket
   try {
     value = JSON.parse(json);
   } catch (error) {
-    throw new UnusableReplyError(`The reply is not valid JSON: ${errorMessage(error)}.`);
+    throw new UnusableReplyError(`The reply is not valid JSON: ${errorMessage(error)}.`, 'It was not valid JSON.');
   }
   const parsed = replySchema.safeParse(value);
   if (!parsed.success)
-    throw new UnusableReplyError(`The reply does not have the required shape: ${z.prettifyError(parsed.error)}.`);
+    throw new UnusableReplyError(
+      `The reply does not have the required shape: ${z.prettifyError(parsed.error)}.`,
+      'It did not have the required shape.',
+    );
   const reply = parsed.data;
   if (reply.verdict !== 'inconclusive' && !reply.ids.length)
     throw new UnusableReplyError(`A ${reply.verdict} must cite at least one ID from the evidence.`);
@@ -109,7 +112,11 @@ export function parseVerdictReply(json: string | undefined, resolve: JudgePacket
     ...reply,
     ids: reply.ids.map((id) => {
       const recordId = resolve(id);
-      if (!recordId) throw new UnusableReplyError(`The judge cited "${id}", which is not in the evidence it was given.`);
+      if (!recordId)
+        throw new UnusableReplyError(
+          `The judge cited "${id}", which is not in the evidence it was given.`,
+          'It cited an ID that is not in the evidence.',
+        );
       return recordId;
     }),
   };
