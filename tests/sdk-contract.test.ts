@@ -9,25 +9,29 @@ import { wrapAnthropic } from '../src/anthropic.js';
 
 /** A fetch that answers every request with `body` and remembers the requests. */
 function fakeFetch(body: unknown) {
-  const requests: { url: string; body: unknown; signal?: AbortSignal | null }[] = [];
+  const requests: { method: string; url: string; body: unknown; signal?: AbortSignal | null }[] = [];
   const fetch = async (url: string | URL | Request, init?: RequestInit) => {
     const sent = init?.body ?? null;
-    requests.push({ url: String(url), body: typeof sent === 'string' ? JSON.parse(sent) : sent, signal: init?.signal });
+    requests.push({ method: init?.method ?? 'GET', url: String(url), body: typeof sent === 'string' ? JSON.parse(sent) : sent, signal: init?.signal });
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   return { fetch, requests };
 }
 /** The client's own methods that send a request. Its other top-level methods don't. */
-const requestMethods = ['get', 'post', 'patch', 'put', 'delete', 'request'];
+const requestMethods = ['get', 'post', 'patch', 'put', 'delete', 'request', 'getAPIList', 'requestAPIList'];
 /** Resource methods take different arguments; an ID or a body first gets most of them to send. */
 const resourceArguments = {
   idFirst: ['id', { model: 'm', messages: [], stream: false }, {}],
   bodyFirst: [{ model: 'm', messages: [], input: 'x' }, {}],
 };
-/** `post` and its siblings take a path; `request` takes it inside its options. */
+/** Stands in for the page class the list methods build their reply with. */
+class Page {}
+/** `post` and its siblings take a path; `request` takes it inside its options; the lists take a page class. */
 const requestArguments = {
   pathFirst: ['/things', {}],
   optionsOnly: [{ method: 'get', path: '/things' }],
+  pathAndPage: ['/list', Page, {}],
+  pageAndOptions: [Page, { method: 'get', path: '/request-list' }],
 };
 /** Every method of the client and its resources, such as `chat.completions.parse`, with its owner. */
 function publicMethods(root: object) {
@@ -146,9 +150,9 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     client instanceof OpenAI ? wrapOpenAI(client, ctx) : wrapAnthropic(client, ctx);
 
   test.each([
-    ['openai', ['post', 'request', 'chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create'], '/v1/embeddings'],
-    ['anthropic', ['post', 'request', 'messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list'], '/v1/messages/count_tokens'],
-  ] as const)('%s', async (name, expected, path) => {
+    ['openai', ['post', 'request', 'chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create']],
+    ['anthropic', ['post', 'request', 'messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list']],
+  ] as const)('%s', async (name, expected) => {
     // The unwrapped client shows that the walk really does send requests.
     const control = fakeFetch({});
     const names = await ignoringOrphans(() => callAll(clients[name](control.fetch)));
@@ -168,9 +172,11 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     await ignoringOrphans(() => expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow());
     expect(requests).toHaveLength(0);
     // A method that crashes before sending would also send nothing, so count the refusals.
-    expect(refused).toEqual(expect.arrayContaining([expect.stringContaining(path + ' in mock mode')]));
-    const sent = control.requests.filter((r) => !r.url.startsWith('data:'));
-    expect(Math.abs(refused.length - sent.length)).toBeLessThanOrEqual(sent.length * 0.05);
+    const blocked = new Set(refused.map((message) => message.match(/blocked (\S+ \S+) in mock mode/)?.[1]));
+    const sent = control.requests
+      .filter((r) => !r.url.startsWith('data:'))
+      .map((r) => r.method.toUpperCase() + ' ' + r.url.split('?')[0]);
+    expect(sent.filter((request) => !blocked.has(request))).toEqual([]);
   });
 
   test('names the blocked request, even when the agent catches the SDK error', async () => {

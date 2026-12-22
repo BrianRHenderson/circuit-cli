@@ -62,10 +62,19 @@ function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrappe
 
 /**
  * The SDK client's own request methods. They read private fields, which a proxy as `this` doesn't
- * have, so they run on the client. Methods a subclass adds keep the proxy, so their calls to the
- * replaced method still go through Circuit.
+ * have, so they run on the client, and so does a subclass's override of one. Any other method a
+ * subclass adds keeps the proxy, so its calls to the replaced method still go through Circuit.
  */
-const requestMethods: ReadonlySet<string | symbol> = new Set(['get', 'post', 'patch', 'put', 'delete', 'request']);
+const requestMethods: ReadonlySet<string | symbol> = new Set([
+  'get',
+  'post',
+  'patch',
+  'put',
+  'delete',
+  'request',
+  'getAPIList',
+  'requestAPIList',
+]);
 
 /**
  * `client` with the method at `path` replaced for one execution. In mock mode every other method is
