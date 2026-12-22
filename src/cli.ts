@@ -216,7 +216,7 @@ async function main() {
   const baselines =
     command === 'test'
       ? await openBaselines({
-          directory: config.directory, save, update, compare, checks: config.baselineChecks, ignoreState: config.state.ignore,
+          directory: config.directory, save, update, compare, checks: config.baselineChecks,
         })
       : undefined;
   const runBudget =

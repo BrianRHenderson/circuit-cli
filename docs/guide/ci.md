@@ -185,7 +185,7 @@ A rule is comparable for a case only when:
 - the metric is fully known in both runs
 - for totals, both runs planned the same number of trials
 
-A missing fixture fingerprint, or a baseline saved by an older version (v1), is inconclusive. Save a fresh baseline with explicit `fixture` options or `test.each` rows.
+A missing fixture fingerprint is inconclusive. Save a fresh baseline with explicit `fixture` options or `test.each` rows.
 
 ### Changes between runs
 
@@ -196,23 +196,15 @@ A missing fixture fingerprint, or a baseline saved by an older version (v1), is 
 Different fixtures, settings and sample sizes can move results. Use enough trials for the differences you care about.
 :::
 
-### Comparing the state an agent leaves
+### Baselines from another version
 
-Circuit compares [recorded state](/guide/fixtures#checking-the-record-not-just-the-trace) and reports a warning as `stateChanged` in JSON. With a version 4 baseline, each execution with recorded state counts once, including retries. Executions without state don't count. If `state.ignore` removes all recorded entries, the execution still counts toward a shared empty state. If either run has no recorded state for a case, Circuit cannot compare it, so neither the first appearance nor the disappearance of state triggers a warning.
+A baseline has a format number. When Circuit needs a new format, `--compare` stops before the run and says so. Save the baseline again:
 
-- When **both runs** have at least `minSamples` executions with state, and at least 3, Circuit warns at a total variation distance of 0.5 or more. For example, a state left by every execution in the baseline and exactly half of them now reaches the threshold.
-- If either run falls short, or `baselineChecks` is absent, Circuit warns only when the runs share no state. Retries can bring a case to `minSamples` with fewer completed trials. Stateless executions can leave it below the threshold.
-- Versions 1 and 2 have no state to compare. Version 3 warns when the distinct sets differ, provided both are nonempty. Save a new baseline to use the frequency check.
+```sh
+npx circuit test --save-baseline main --update-baseline
+```
 
-Small samples can cross the threshold by chance. Use an explicit state assertion for outcomes that must hold on every execution.
-
-A version 4 baseline stores `state.ignore`. Order and duplicate paths don't matter. If the list changes, Circuit sets `stateIgnoreChanged` for cases present in both runs and compares their state using the baseline's list, counting the current run again with it, so a regression in the same run still warns. A path you just added to the list still counts in that one comparison. Review it, then save a new baseline with the new list.
-
-### Reading baseline rows in JSON reports
-
-Circuit has written version 4 baselines since 0.8.0. In each `comparison` entry, the current row (`after`) uses `stateCounts`, an object mapping fingerprints to execution counts. Only a version 4 saved row (`before`) has `stateCounts`. Version 3 has a `states` array, and versions 1 and 2 have neither field. A missing or newly added case can have only one row.
-
-If your CI script reads `after.states`, switch to `after.stateCounts`. Use `Object.keys(after?.stateCounts ?? {})` if you only need the distinct fingerprints. Check `stateIgnoreChanged` before interpreting `stateChanged`. Circuit 0.7.0 and earlier cannot read version 4 baselines.
+A baseline doesn't cover the [state](/guide/fixtures#checking-the-record-not-just-the-trace) an agent leaves. Assert it with `toHaveState`, which decides every execution.
 
 ## Where to keep baselines
 

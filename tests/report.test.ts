@@ -5,7 +5,6 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import {
   collectReport,
   applyBaselineChecks,
-  baselineData,
   junit,
   terminal,
   classifyTestOutcome,
@@ -158,7 +157,7 @@ test('includes baseline decisions and their counts in JUnit reports', () => {
     version: 1, errors: [], exitCode: 1,
     cases: [{ id: 'a', name: 'case', location: 'test.ts', verdict: 'pass', message: '' }],
     comparison: [{
-      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false, stateChanged: false, stateIgnoreChanged: false,
+      id: 'a<&', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
       rules: [
         { ...decision, status: 'fail' },
         { ...decision, rule: 'maxP95IncreaseMs', status: 'inconclusive', reason: 'metric_unavailable' },
@@ -281,49 +280,42 @@ test('enforces per-case thresholds and preserves exit precedence and format agre
   }
 });
 
-test('baselines round-trip as version 4, load as v2 and v1, and reject bad state keys', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'v4-baseline-'));
-  const A = 'a'.repeat(64);
-  try {
-    const trial = await runTrials(async (env) => void env.records.push(await runAgent(() => 'ok', { input: 'go' })), { trials: 2 });
-    const run: RunReport = {
+test('baselines round-trip, leave state out, and refuse other formats', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'baseline-format-'));
+  const runOf = async (state: string): Promise<RunReport> => {
+    const trial = await runTrials(
+      async (env) => void env.records.push(await runAgent(() => 'ok', { input: 'go', state: () => ({ order: state }) })),
+      { trials: 2 },
+    );
+    return {
       version: 1,
       errors: [],
       exitCode: 0,
       cases: [{ id: 'a', name: 'a', location: 'x', verdict: 'pass', message: '', report: { ...trial, fixtureHash: 'f', configHash: 'c', testId: 'a' } }],
     };
-    const path = await saveBaseline(dir, 'v4', run);
+  };
+  try {
+    const path = await saveBaseline(dir, 'main', await runOf('paid'));
     const saved = JSON.parse(await readFile(path, 'utf8'));
-    expect(saved).toMatchObject({ version: 4, stateIgnore: [] });
-    for (const c of saved.cases) expect(typeof c.stateCounts).toBe('object');
-    for (const c of await compareBaseline(dir, 'v4', run)) expect(c).toMatchObject({ stateChanged: false, stateIgnoreChanged: false });
-    const v2 = { version: 2, cases: saved.cases.map(({ stateCounts, ...rest }: Record<string, unknown>) => rest) };
-    const v1 = { version: 1, cases: saved.cases.map(({ stateCounts, completed, coverage, agents, ...rest }: Record<string, unknown>) => rest) };
-    for (const [name, data] of [['v2', v2], ['v1', v1]] as const) {
-      await writeFile(join(dir, 'baselines', name + '.json'), JSON.stringify(data));
-      for (const c of await compareBaseline(dir, name, run)) expect(c).toMatchObject({ stateChanged: false, stateIgnoreChanged: false });
+    expect(saved.version).toBe(5);
+    expect(JSON.stringify(saved)).not.toContain('state');
+    const [compared] = await compareBaseline(dir, 'main', await runOf('refunded'));
+    expect(compared).toMatchObject({ state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false });
+    for (const version of [1, 2, 3, 4, 6]) {
+      await writeFile(path, JSON.stringify({ ...saved, version }));
+      await expect(compareBaseline(dir, 'main', await runOf('paid'))).rejects.toThrow(
+        `Baseline main can't be used (${path}): it has format ${version}, and this version of Circuit reads format 5. ` +
+          'Save it again with --save-baseline and --update-baseline.',
+      );
     }
-    const caseJson = (counts: string) => JSON.stringify({ ...saved.cases[0], stateCounts: 0 }).replace('"stateCounts":0', '"stateCounts":' + counts);
-    const file = (counts: string, stateIgnore = '"stateIgnore":[],') => '{"version":4,' + stateIgnore + '"cases":[' + caseJson(counts) + ']}';
-    await writeFile(join(dir, 'baselines', 'valid.json'), file('{"' + A + '":2}'));
-    expect((await compareBaseline(dir, 'valid', run))[0]?.before?.stateCounts).toEqual({ [A]: 2 });
-    const bad: Record<string, [string, RegExp]> = {
-      proto: [file('{"__proto__":1}'), /state fingerprints/],
-      short: [file('{"abc":1}'), /state fingerprints/],
-      zero: [file('{"' + A + '":0}'), /Too small/],
-      fraction: [file('{"' + A + '":1.5}'), /expected int/],
-      noIgnore: [file('{}', ''), /stateIgnore/],
-    };
-    for (const [name, [text, reason]] of Object.entries(bad)) {
-      await writeFile(join(dir, 'baselines', name + '.json'), text);
-      await expect(compareBaseline(dir, name, run), name).rejects.toThrow(reason);
-    }
+    await writeFile(path, JSON.stringify({ ...saved, extra: true }));
+    await expect(compareBaseline(dir, 'main', await runOf('paid'))).rejects.toThrow(/extra/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test('marks unknown, missing and incomplete evidence incomparable, including v1 baselines', async () => {
+test('marks unknown, missing and incomplete evidence incomparable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'coverage-'));
   try {
     const trial = await runTrials(() => {}, { trials: 2 });
@@ -347,39 +339,29 @@ test('marks unknown, missing and incomplete evidence incomparable, including v1 
       cases: [row],
     };
     const checks = { minSamples: 2, maxPassRateDrop: 0, maxCostIncrease: 0 };
-    await saveBaseline(dir, 'v2', run);
-    const saved = baselineData(run);
-    expect(saved.version).toBe(4);
-    const v1 = {
-      version: 1,
-      cases: saved.cases.map(({ completed, coverage, agents, stateCounts, ...rest }) => rest),
-    };
-    await writeFile(join(dir, 'baselines', 'v1.json'), JSON.stringify(v1));
-    const old = await compareBaseline(dir, 'v1', run, checks);
-    expect(old[0]!.rules!.map((r) => r.reason)).toEqual(['coverage_unavailable', 'coverage_unavailable']);
-    expect((await compareBaseline(dir, 'v1', run))[0]!.before?.passRate).toBe(1);
-    const unavailable = await compareBaseline(dir, 'v2', run, checks);
+    await saveBaseline(dir, 'main', run);
+    const unavailable = await compareBaseline(dir, 'main', run, checks);
     expect(unavailable[0]!.rules![1]).toMatchObject({
       reason: 'metric_unavailable',
       status: 'inconclusive',
     });
     const exposure = structuredClone(run);
     exposure.cases[0]!.report!.planned = 3;
-    expect((await compareBaseline(dir, 'v2', exposure, checks))[0]!.rules![1]!.reason).toBe(
+    expect((await compareBaseline(dir, 'main', exposure, checks))[0]!.rules![1]!.reason).toBe(
       'incomplete_samples',
     );
     const noFixture = structuredClone(run);
     noFixture.cases[0]!.report!.fixtureHash = null;
-    expect((await compareBaseline(dir, 'v2', noFixture, checks))[0]!.rules![0]!.reason).toBe(
+    expect((await compareBaseline(dir, 'main', noFixture, checks))[0]!.rules![0]!.reason).toBe(
       'fixture_unavailable',
     );
     const incomplete = structuredClone(run);
     incomplete.cases[0]!.report!.trials.pop();
-    expect((await compareBaseline(dir, 'v2', incomplete, checks))[0]!.rules![0]!.reason).toBe(
+    expect((await compareBaseline(dir, 'main', incomplete, checks))[0]!.rules![0]!.reason).toBe(
       'insufficient_samples',
     );
     const missing = { ...run, cases: [{ ...row, id: 'new' }] };
-    expect((await compareBaseline(dir, 'v2', missing, checks)).map((c) => c.rules![0]!.reason)).toEqual([
+    expect((await compareBaseline(dir, 'main', missing, checks)).map((c) => c.rules![0]!.reason)).toEqual([
       'missing',
       'added',
     ]);

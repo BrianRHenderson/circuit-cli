@@ -14,10 +14,8 @@ import {
   compareBaseline,
   parseBaseline,
   type Baseline,
-  type BaselineData,
   type RunReport,
 } from './report.js';
-import type { StateIgnore } from './state-compare.js';
 
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name))
@@ -78,7 +76,7 @@ async function publishNew(temporary: string, path: string, content: string) {
 export async function saveBaseline(
   directory: string,
   name: string,
-  data: BaselineData,
+  data: Baseline,
   { update = false }: { update?: boolean } = {},
 ) {
   const path = baselinePath(directory, name);
@@ -115,10 +113,9 @@ export interface BaselineOptions {
   /** Name of the baseline to compare the run with. */
   compare?: string;
   checks?: BaselineChecks;
-  ignoreState?: StateIgnore;
 }
 /** What will be saved once the reports are out, or why nothing will be. */
-export type PendingBaseline = { data: BaselineData } | { reason: string };
+export type PendingBaseline = { data: Baseline } | { reason: string };
 
 /** Why a finished run can't become a baseline, or undefined when it can. */
 function unusableReason(report: RunReport, interrupted: boolean, comparisonFailed: boolean) {
@@ -134,7 +131,7 @@ function unusableReason(report: RunReport, interrupted: boolean, comparisonFaile
  * The baselines one command uses. Opening them checks both names, so a bad one stops the command
  * before any test runs and can't cost a finished, possibly paid, run.
  */
-export async function openBaselines({ directory, save, update, compare, checks, ignoreState }: BaselineOptions) {
+export async function openBaselines({ directory, save, update, compare, checks }: BaselineOptions) {
   if (save) checkBaselineTarget(directory, save, update);
   const reference = compare ? await loadBaseline(directory, compare) : undefined;
   let finishedRun = false;
@@ -148,7 +145,7 @@ export async function openBaselines({ directory, save, update, compare, checks, 
     compare(report: RunReport) {
       if (!reference) return;
       try {
-        applyBaselineChecks(report, compareBaseline(reference, report, checks, ignoreState));
+        applyBaselineChecks(report, compareBaseline(reference, report, checks));
       } catch (error) {
         uncompared.add(report);
         fail(report, 'Baseline comparison failed: ' + errorMessage(error));
@@ -165,7 +162,7 @@ export async function openBaselines({ directory, save, update, compare, checks, 
       const reason = unusableReason(report, interrupted, uncompared.has(report));
       if (reason) return { reason };
       try {
-        return { data: baselineData(report, ignoreState) };
+        return { data: baselineData(report) };
       } catch (error) {
         fail(report, 'Baseline not saved: ' + errorMessage(error));
         return { reason: errorMessage(error) };

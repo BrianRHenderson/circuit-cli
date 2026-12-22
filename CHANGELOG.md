@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.32.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.32.0) - 2026-12-22
+
+### Breaking changes
+
+- Save your baselines again: `circuit test --save-baseline <name> --update-baseline`. This version reads only the new format 5, and stops before the run with a message for any other.
+- Baselines no longer compare the state that an agent leaves. `stateChanged`, `stateIgnoreChanged`, `stateCounts` and their warnings are removed from comparisons. Assert the state that must hold with [`toHaveState`](https://brianrhenderson.github.io/circuit-cli/guide/fixtures#checking-the-record-not-just-the-trace).
+- `state.ignore` now applies to `circuit diff` only.
+- The rule reason `coverage_unavailable` is removed. Only baselines from before format 2 had it.
+
 ## [0.31.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.31.0) - 2026-12-22
 
 ### Breaking changes

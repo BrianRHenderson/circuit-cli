@@ -1,6 +1,6 @@
-// What of a record's state takes part in comparisons: trace diffs and baselines. Volatile fields,
+// What of a record's state takes part in trace diffs. Volatile fields,
 // such as timestamps and generated IDs, change on every run, so `ignore` paths leave them out.
-import { fingerprint, type Execution } from './records.js';
+import type { Execution } from './records.js';
 
 /**
  * Dot paths into state, starting with the entry's name: `order.updatedAt`, `order.items.*.id`.
@@ -20,12 +20,6 @@ export function comparableState(record: Execution, ignore: StateIgnore = []): Re
     if (value !== OMITTED) values[entry.name] = value;
   }
   return values;
-}
-
-/** A fingerprint of the comparable state, or null when the record has none. */
-export function stateFingerprint(record: Execution, ignore?: StateIgnore): string | null {
-  const state = comparableState(record, ignore);
-  return state ? fingerprint(state) : null;
 }
 
 const OMITTED = Symbol('omitted');
