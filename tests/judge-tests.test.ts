@@ -189,9 +189,18 @@ describe('review decisions', () => {
     expect(() => parseJudgeCases('\n' + line(item), 'cases.jsonl')).toThrow(
       'cases.jsonl line 2: reviewDecision "ambiguous" conflicts with reviewed true in case example.',
     );
-    // An expected inconclusive verdict is a decision, and ambiguous means that there is none yet.
-    expect(() => parseJudgeCase({ ...item, expected: 'inconclusive' })).toThrow(/ambiguous/);
   });
+
+  it.each(['pass', 'fail', 'ambiguous'])(
+    'says to remove the decision %s from a reviewed case that expects inconclusive',
+    (reviewDecision) => {
+      const item = decided({ expected: 'inconclusive', reviewed: true });
+      expect(() => parseJudgeCase({ ...item, reviewDecision })).toThrow(
+        /conflicts with .* case example\. Remove reviewDecision/,
+      );
+      expect(parseJudgeCase(item)).toEqual(item);
+    },
+  );
 
   it.each([
     ['pass', 'fail'],

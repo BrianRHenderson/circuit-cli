@@ -4,7 +4,7 @@
 
 ### Breaking changes
 
-- A judge case with `"reviewed": true` is refused when its `reviewDecision` is `ambiguous` or differs from `expected`. Before, the case ran, so an unresolved or mislabelled example could count. The error names the case, the fields, and the file and line. Resolve the case, or set `reviewed` to `false`. Cases without `reviewDecision` load as before, and `firstReviewDecision` is history that is never checked. ([#82](https://github.com/BrianRHenderson/circuit-cli/issues/82))
+- A judge case with `"reviewed": true` is refused when its `reviewDecision` is `ambiguous` or differs from `expected`. Before, the case ran, so an unresolved or mislabelled example could count. The error names the case, the fields, and the file and line. Resolve the case, or set `reviewed` to `false`. A reviewed case that expects `inconclusive` can't have a `reviewDecision`, so remove it. Cases without `reviewDecision` load as before, and `firstReviewDecision` is history that is never checked. ([#82](https://github.com/BrianRHenderson/circuit-cli/issues/82))
 
 ## 0.39.4 (unreleased)
 

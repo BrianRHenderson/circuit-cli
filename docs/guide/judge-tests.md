@@ -37,7 +37,7 @@ A case file has one JSON object per line. By default `test.judge` reads `judges/
 | `record` | The long form: the path of a saved [execution record](/guide/execution-records), relative to the case file |
 | `task` | What the agent was asked to do. The judge gets it like a test's [`task`](/guide/judges#the-task-under-test). |
 | `reviewed` | Only `true` cases run. Others show as skipped. |
-| `reviewDecision` | Optional: the reviewer's current decision, `pass`, `fail` or `ambiguous`. On a reviewed case it must match `expected`. |
+| `reviewDecision` | Optional: the reviewer's current decision, `pass`, `fail` or `ambiguous`. On a reviewed case it must match `expected`, so leave it out when `expected` is `inconclusive`. |
 | `firstReviewDecision` | Optional: the reviewer's first decision, kept as history. Never checked against the other fields. |
 | `origin` | `hand`, `recording` or `generated` |
 | `generator` | For generated cases, optional: `{ provider, model, promptHash }`, where `promptHash` is a SHA-256 hash in hex |

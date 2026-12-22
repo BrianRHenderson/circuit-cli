@@ -30,9 +30,16 @@ function reviewConflict(item: {
 }) {
   const { id, expected, reviewed, reviewDecision } = item;
   if (!reviewed || reviewDecision === undefined || reviewDecision === expected) return undefined;
-  return reviewDecision === 'ambiguous'
-    ? `"ambiguous" conflicts with reviewed true in case ${id}. Set reviewed to false, or resolve the case and update reviewDecision`
-    : `"${reviewDecision}" conflicts with expected "${expected}" in reviewed case ${id}. Make them agree, or set reviewed to false`;
+  const ambiguous = reviewDecision === 'ambiguous';
+  const conflict = ambiguous
+    ? `"ambiguous" conflicts with reviewed true in case ${id}`
+    : `"${reviewDecision}" conflicts with expected "${expected}" in reviewed case ${id}`;
+  // No decision matches an inconclusive verdict, so a case that is settled as inconclusive has none.
+  if (expected === 'inconclusive')
+    return `${conflict}. Remove reviewDecision if inconclusive is the final verdict, or set reviewed to false`;
+  return ambiguous
+    ? `${conflict}. Set reviewed to false, or resolve the case and update reviewDecision`
+    : `${conflict}. Make them agree, or set reviewed to false`;
 }
 
 const caseSchema = z
