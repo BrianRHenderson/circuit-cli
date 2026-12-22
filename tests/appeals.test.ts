@@ -320,6 +320,29 @@ describe('appeals', () => {
     }
   });
 
+  it('report why the trial ended even if the slot cannot be given back', async () => {
+    const trial = new AbortController();
+    const coordinator = await startBudgetCoordinator({ maxAppeals: 1 });
+    const { generation } = await budgetRequest(coordinator.endpoint, { action: 'generation' });
+    const judge = defineJudge({
+      name: 'support',
+      evaluator: scripted('first', 'inconclusive').evaluator,
+      appeal: {
+        judge: {
+          async evaluate(_evidence, _criterion, context) {
+            await coordinator.close();
+            trial.abort(Error('trial over'));
+            return context!.modelCall(async () => ({ value: null as never }));
+          },
+        },
+      },
+    });
+    const scope = { signal: trial.signal, appeals: { endpoint: coordinator.endpoint, generation: generation! } };
+    await expect(evaluate(record, 'Answers', judge, undefined, scope)).rejects.toMatchObject({
+      cause: { message: 'trial over' },
+    });
+  });
+
   it('count appeals without putting evaluators under budget control', async () => {
     const capped = await startBudgetCoordinator({ maxAppeals: 5 });
     try {

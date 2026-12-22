@@ -267,7 +267,8 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
     if (!(error instanceof BudgetBlockedError)) throw error;
     return { blocked: error };
   } finally {
-    if (gate.neverStarted()) await request.onNeverStarted?.();
+    // The abort is what the caller needs to see, so a failure to tidy up after it stays quiet.
+    if (gate.neverStarted()) await request.onNeverStarted?.().catch(() => {});
   }
   return { finding: checked(evaluated, requirement, packet, options) };
 }
