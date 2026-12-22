@@ -99,7 +99,7 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 | Checking the real record after a run (`state`, `toHaveState`), so a tool that reports success without writing is caught | [Checking the record, not just the trace](https://brianrhenderson.github.io/circuit-cli/guide/fixtures#checking-the-record-not-just-the-trace) |
 | Multi-turn conversations, branching and simulated users | [Conversations](https://brianrhenderson.github.io/circuit-cli/guide/conversations) |
 | Datasets and seeded selection | [Datasets](https://brianrhenderson.github.io/circuit-cli/guide/datasets) |
-| Step, model-call and cost budgets, including run-wide limits | [Budgets and timeouts](https://brianrhenderson.github.io/circuit-cli/guide/budgets) |
+| Model-call and cost budgets, including run-wide limits | [Budgets and timeouts](https://brianrhenderson.github.io/circuit-cli/guide/budgets) |
 | Frozen execution records, artifacts and redaction | [Execution records](https://brianrhenderson.github.io/circuit-cli/guide/execution-records), [Redaction](https://brianrhenderson.github.io/circuit-cli/guide/redaction) |
 | Offline replay checks and trace diffs | [Replay](https://brianrhenderson.github.io/circuit-cli/guide/replay) |
 | Baselines, regression checks and reruns in CI | [CI and baselines](https://brianrhenderson.github.io/circuit-cli/guide/ci) |
