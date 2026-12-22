@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.12.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.12.0) - 2026-12-22
+
+### Breaking changes
+
+- `circuit test` and `circuit list` stop with exit `2` when an option looks like a mistyped Circuit option, such as `--trails` for `--trials`. It used to be ignored, so the run went ahead with the wrong settings. Options after `--` are checked too. Correct the spelling.
+- They also stop when a Circuit option is given twice, such as `--reporter json --reporter junit`. Only the first one counted. Use a comma-separated list where the option takes one: `--reporter json,junit`.
+
+### Added
+
+- `Passed to Vitest: --project, …` on stderr names the options that Circuit passes on. Vitest ignores options it doesn't know, so check this line when an option seems to have no effect.
+
+### Fixed
+
+- An invalid option value is one readable line that names the option, for example `Invalid --trials "abc". …`, instead of validation JSON. An invalid config file is named, with each bad setting on its own line.
+- The run budget prints as a short summary per scope instead of a line of JSON. The JSON and JUnit reports are unchanged.
+- Costs and baseline rule values in the terminal no longer show floating-point noise such as `0.30000000000000004`.
+
 ## [0.11.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.11.0) - 2026-12-22
 
 ### Added

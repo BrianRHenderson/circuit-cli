@@ -57,6 +57,16 @@ describe('loadProjectConfig', { timeout: 20000 }, () => {
     await writeFile(join(dir, 'circuit.config.ts'), "throw new Error('broken on purpose');\n");
     await expect(loadProjectConfig(undefined, dir)).rejects.toThrow(/Could not load .*circuit\.config\.ts: .*broken on purpose/);
   });
+
+  test('names the file and the setting when a value is invalid', async () => {
+    const dir = await project();
+    await writeFile(join(dir, 'circuit.config.ts'), 'export default { trials: 0, trails: 2 };\n');
+    const error = await loadProjectConfig(undefined, dir).catch((e: Error) => e);
+    const message = (error as Error).message;
+    expect(message).toMatch(/^Invalid config in .*circuit\.config\.ts:\n/);
+    expect(message).toContain('Unrecognized key: "trails"');
+    expect(message).toContain('at trials');
+  });
 });
 
 /** Runs init and returns the lines it printed. */

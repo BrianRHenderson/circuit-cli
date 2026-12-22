@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { link, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { z } from 'zod';
 import type { BaselineChecks } from './config.js';
+import { readableError } from './readable-error.js';
 import { errorMessage } from './records.js';
 import { renameOver } from './rename-over.js';
 import { plural } from './report-terminal.js';
@@ -102,8 +102,7 @@ export async function loadBaseline(directory: string, name: string): Promise<Bas
   try {
     return parseBaseline(JSON.parse(await readFile(path, 'utf8')));
   } catch (error) {
-    const reason = error instanceof z.ZodError ? z.prettifyError(error) : errorMessage(error);
-    throw Error(`Baseline ${name} can't be used (${path}): ${reason}`, { cause: error });
+    throw Error(`Baseline ${name} can't be used (${path}): ${readableError(error)}`, { cause: error });
   }
 }
 

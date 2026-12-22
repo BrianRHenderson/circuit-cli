@@ -109,7 +109,15 @@ A blocked evaluation is **inconclusive**. A blocked [appeal](/guide/appeals#cost
 
 ### Reports
 
-Terminal and JSON reports include spending in exact billionth units, pending reservations and every blocked operation. The JSON report's `runBudget.appeals` shows appeals admitted and refused under `maxAppeals`.
+The terminal report starts with a summary of each scope that has a limit or was used:
+
+```text
+Run budget (hard)
+  overall: 12 of 40 model calls, cost 0.18 of 0.5
+  agent: 12 model calls, cost 0.18
+```
+
+When there are any, it adds reserved cost, calls without a confirmed cost, how far a scope went over its cost limit (`over by`), appeals, how many calls were blocked and why, and why the budget halted (`halted:`). The JSON report's `runBudget` has the exact figures, in billionths, and every blocked operation. Its `appeals` field shows appeals admitted and refused under `maxAppeals`.
 
 ### Restrictions
 

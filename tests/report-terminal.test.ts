@@ -3,6 +3,7 @@ import { join, win32 } from 'node:path';
 import { defineAdapter, expect as circuitExpect, runAgent, runTrials } from '../src/index.js';
 import { terminal, type CaseReport, type RunReport } from '../src/report.js';
 import { displayLocation, runSummary } from '../src/report-terminal.js';
+import { RunBudgetLedger } from '../src/run-budget.js';
 import { explainGap } from '../src/inconclusive-message.js';
 import type { Finding } from '../src/matchers.js';
 
@@ -190,5 +191,42 @@ describe('partially executed blocked trials', () => {
     const text = terminal(run([c]), { verbose: true });
     expect(text).not.toContain('Trial 1 blocked');
     expect(text).toContain('1 blocked trial)');
+  });
+});
+
+describe('readable numbers', () => {
+  const lines = (report: Partial<RunReport>) => terminal({ ...run([]), ...report }).split('\n');
+
+  test('baseline rules drop floating-point noise and keep small values', () => {
+    const rule = { rule: 'maxCostIncrease', threshold: 0.1, units: 'cost', status: 'pass' as const };
+    const text = lines({
+      comparison: [{
+        id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
+        stateChanged: false, stateIgnoreChanged: false,
+        rules: [
+          { ...rule, baseline: 0.1 + 0.2, observed: 23.674999999999955 },
+          { ...rule, baseline: null, observed: 0.00000012 },
+        ],
+      }],
+    });
+    expect(text[2]).toBe('    PASS maxCostIncrease: baseline 0.3, observed 23.675, threshold 0.1 cost');
+    expect(text[3]).toBe('    PASS maxCostIncrease: baseline ?, observed 1.2e-7, threshold 0.1 cost');
+  });
+
+  test('the run budget is a short summary', () => {
+    const ledger = new RunBudgetLedger({ modelCalls: 2, cost: 0.5, evaluator: { modelCalls: 1 }, maxAppeals: 3 });
+    ledger.reserve('a', 'agent', 0.1);
+    ledger.dispatch('a');
+    ledger.settle('a', 0.1);
+    ledger.reserve('b', 'agent', 0.2);
+    expect(() => ledger.reserve('c', 'agent', 0.1)).toThrow();
+    expect(lines({ runBudget: ledger.snapshot() })).toEqual([
+      'Run budget (hard)',
+      '  overall: 2 of 2 model calls, cost 0.1 of 0.5, 0.2 reserved',
+      '  agent: 2 model calls, cost 0.1, 0.2 reserved',
+      '  evaluator: 0 of 1 model call, cost 0',
+      '  appeals: 0 of 3',
+      '  blocked 1 call: Model call budget exhausted',
+    ]);
   });
 });
