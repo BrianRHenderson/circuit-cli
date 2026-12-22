@@ -368,9 +368,6 @@ describe('model judges', () => {
     await expect(
       evaluate(record, 'Answers', judge(claudeReply({ stop_reason: 'max_tokens' }))),
     ).rejects.toThrow('The judge reply used all 16000 tokens before it finished. Raise maxTokens.');
-    await expect(evaluate(record, 'Answers', judge(claudeReply({ content: [] })))).rejects.toThrow(
-      'The judge returned no reply text.',
-    );
   });
 
   it('report provider outages as infrastructure errors, which Circuit retries', async () => {

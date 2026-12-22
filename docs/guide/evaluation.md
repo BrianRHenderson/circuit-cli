@@ -161,9 +161,10 @@ An evaluator that doesn't declare `budgetAware` is blocked under a run budget, a
 Circuit doesn't take a judge's word for it:
 
 - A pass or fail must cite at least one event or [state entry](/guide/fixtures#checking-the-record-not-just-the-trace), and every cited ID must exist.
-- An `excerpt` must actually appear in the cited event.
-- The returned `criterion` must match the one asked.
+- An `excerpt` must actually appear in the cited event or state entry, as plain text or as JSON.
 - A pass must cite a successful tool event for each tool named in the requirement's `actions`, or it is downgraded to inconclusive. A state entry doesn't count as one. Circuit doesn't guess actions from the wording, so list them when the criterion is about something the agent did.
+
+A verdict with a citation that doesn't hold becomes inconclusive, and its explanation names the problem. A finding with missing or unknown fields, or with another `criterion` than the one asked, is an error, because the evaluator's code has to change.
 
 ## Checking a judge
 

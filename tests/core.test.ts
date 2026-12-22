@@ -333,7 +333,7 @@ describe('reliability and evidence', () => {
             };
           },
         }),
-      ).rejects.toThrow('nonexistent evidence');
+      ).resolves.toMatchObject({ verdict: 'inconclusive', explanation: vitestExpect.stringContaining('nonexistent evidence') });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: A judge gets one try to repair its reply (0.34.1)
+
+- **One more try, then inconclusive.** The requirement is still undecided when a judge can't produce a usable reply, and deciding such a requirement is what an appeal is for. **Rejected:** an error, because `retries` covers only outages, so one malformed reply ended a paid run without an appeal.
+- **The second try gets the same evidence and the problem, not its own bad reply.** The reply is model output that may repeat instructions from the evidence, and the problem is enough to fix it. **Rejected:** a setting for the number of tries, until someone needs it.
+- **A judge test still treats it as an error.** An unusable reply isn't a judgement, so it must not agree with a case that expects `inconclusive`.
+- **A custom evaluator isn't asked again.** Circuit can't tell it what was wrong through its interface, and a second identical call may give the same answer. Its bad citations become inconclusive, and mistakes in its code stay errors.
+
 ## 2026-12-22: One interval, and selections are plain arrays (0.34.0)
 
 - **One interval, over the trials that passed or failed.** An interval estimates the agent's pass rate, and an outage or an undecided judge says nothing about it. The counts next to it show what was left out. **Rejected:** keeping the interval over planned trials, because it treats a provider outage as an agent failure, and two intervals made readers choose.

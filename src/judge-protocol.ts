@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { Criterion, JudgeBrief } from './evaluation.js';
 import { text, verdictSchema } from './evaluation-schema.js';
 import { judgePacket, type JudgePacket } from './judge-packet.js';
-import type { Execution } from './records.js';
+import { errorMessage, type Execution } from './records.js';
+import { UnusableReplyError } from './unusable-reply.js';
 
 /** Rules every model judge follows. The test author's text comes after them and can't change them. */
 const rules = [
@@ -28,8 +29,10 @@ export interface JudgePrompt {
   user: string;
   /** The shape of the reply, which lists the IDs this judge may cite. */
   schema: Record<string, unknown>;
-  /** Checks the model's reply and reads the verdict from it. */
-  parse(reply: string): VerdictReply;
+  /** Checks the model's reply and reads the verdict from it. Throws an `UnusableReplyError` when it can't. */
+  parse(reply: string | undefined): VerdictReply;
+  /** The user message for a second try, after a reply that couldn't be used. */
+  repair(problem: UnusableReplyError): string;
 }
 
 /** The brief with a judge's instructions added, as the judge and its appeals judge both receive it. */
@@ -47,11 +50,13 @@ export function judgePrompt(
     brief.task && '## Task under test\n\n' + brief.task,
   ].filter((section): section is string => !!section);
   const packet = judgePacket(evidence);
+  const user = JSON.stringify({ requirement, evidence: packet.evidence });
   return {
     system: [rules, ...(sections.length ? [authorNote, ...sections] : [])].join('\n\n'),
-    user: JSON.stringify({ requirement, evidence: packet.evidence }),
+    user,
     schema: verdictReplyJSONSchema(packet.ids),
     parse: (reply) => parseVerdictReply(reply, packet.resolve),
+    repair: ({ problem }) => `${user}\n\nYour previous reply could not be used. ${problem} Answer the same requirement again.`,
   };
 }
 
@@ -86,13 +91,32 @@ const replySchema = z.strictObject({
 export type VerdictReply = z.infer<typeof replySchema>;
 
 /** Reads a reply, with the record's own IDs in place of the short ones the judge was given. */
-export function parseVerdictReply(json: string, resolve: JudgePacket['resolve']): VerdictReply {
-  const reply = replySchema.parse(JSON.parse(json));
+export function parseVerdictReply(json: string | undefined, resolve: JudgePacket['resolve']): VerdictReply {
+  if (!json) throw new UnusableReplyError('The judge returned no reply text.');
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch (error) {
+    throw new UnusableReplyError(`The reply is not valid JSON: ${errorMessage(error)}.`, 'It was not valid JSON.');
+  }
+  const parsed = replySchema.safeParse(value);
+  if (!parsed.success)
+    throw new UnusableReplyError(
+      `The reply does not have the required shape: ${z.prettifyError(parsed.error)}.`,
+      'It did not have the required shape.',
+    );
+  const reply = parsed.data;
+  if (reply.verdict !== 'inconclusive' && !reply.ids.length)
+    throw new UnusableReplyError(`A ${reply.verdict} must cite at least one ID from the evidence.`);
   return {
     ...reply,
     ids: reply.ids.map((id) => {
       const recordId = resolve(id);
-      if (!recordId) throw Error(`The judge cited "${id}", which is not in the evidence it was given.`);
+      if (!recordId)
+        throw new UnusableReplyError(
+          `The judge cited "${id}", which is not in the evidence it was given.`,
+          'It cited an ID that is not in the evidence.',
+        );
       return recordId;
     }),
   };

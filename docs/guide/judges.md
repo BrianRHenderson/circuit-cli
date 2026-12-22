@@ -110,7 +110,9 @@ Every built-in provider sends the same prompt:
 
 The evidence uses short IDs: `e3` is the third event and `s1` the first state entry. An explanation may mention them. The finding holds the record's own IDs. Provenance, event timestamps and the record's own ID are left out.
 
-The model answers with structured output, in this order: an explanation, the IDs of the events and state entries it relied on, and then the verdict. The model can only choose from the evidence's IDs, up to 250 of them. In a longer record it could invent one. That is an error that names the ID, not an inconclusive verdict. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
+The model answers with structured output, in this order: an explanation, the IDs of the events and state entries it relied on, and then the verdict. The model can only choose from the evidence's IDs, up to 250 of them. In a longer record it could invent one. Circuit [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
+
+When Circuit can't use a reply, it asks the same model once more and says what was wrong. That covers a reply that isn't valid JSON, has the wrong shape, cites an ID that doesn't exist, or passes or fails without citing anything. If the second reply can't be used either, the verdict is inconclusive, its explanation says why, and an [appeals judge](/guide/appeals) decides if there is one. The second try is a separate model call: it counts in a [run budget](/guide/budgets#run-budgets), which can refuse it, and the finding's `usage` covers both.
 
 ## Providers
 

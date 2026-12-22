@@ -4,7 +4,7 @@
 // judge-case-run.ts; this module registers.
 import { resolve } from 'node:path';
 import type { EvaluationFinding } from './evaluation.js';
-import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase } from './judge-case-run.js';
+import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase, unusableMessage } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
 import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 import { assertionScope, InconclusiveError, type Finding } from './matchers.js';
@@ -82,8 +82,9 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
           redaction: scope?.redaction,
         });
         for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
-        for (const finding of run.blocked) publish(env, scope?.redaction, item, finding, 'inconclusive');
+        for (const finding of [...run.blocked, ...run.unusable]) publish(env, scope?.redaction, item, finding, 'inconclusive');
         if (run.errors.length) throw run.errors[0];
+        if (run.unusable.length) throw Error(unusableMessage(judge.name, item.id, run));
         if (run.blocked.length) throw new InconclusiveError(blockedMessage(judge.name, item.id, run));
         const verdicts = run.findings.map((finding) => finding.verdict);
         const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
