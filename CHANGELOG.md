@@ -4,7 +4,7 @@
 
 ### Breaking changes
 
-- `circuit test` and `circuit list` stop with exit `2` when an option looks like a mistyped Circuit option, such as `--trails` for `--trials`. It used to be ignored, so the run went ahead with the wrong settings. Correct the spelling.
+- `circuit test` and `circuit list` stop with exit `2` when an option looks like a mistyped Circuit option, such as `--trails` for `--trials`. It used to be ignored, so the run went ahead with the wrong settings. Options after `--` are checked too. Correct the spelling.
 - They also stop when a Circuit option is given twice, such as `--reporter json --reporter junit`. Only the first one counted. Use a comma-separated list where the option takes one: `--reporter json,junit`.
 
 ### Added

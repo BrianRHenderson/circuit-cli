@@ -169,7 +169,7 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 
 Other Vitest CLI options are passed through to Vitest. Run `circuit test --help --vitest` to list them. It prints the help of the Vitest that Circuit runs, which may not be on your `PATH`.
 
-Circuit prints the names of the options it passes on, such as `Passed to Vitest: --project`, on stderr. Vitest ignores options it doesn't know. An option that looks like a mistyped Circuit option, such as `--trails`, stops the command with exit `2` and a suggestion. So does a Circuit option given twice.
+Circuit prints the names of the options it passes on, such as `Passed to Vitest: --project`, on stderr. Vitest ignores options it doesn't know. An option that looks like a mistyped Circuit option, such as `--trails`, stops the command with exit `2` and a suggestion. So does a Circuit option given twice. Options after `--` are checked too, because Circuit reads its own options there. They are left out of the `Passed to Vitest` line, since Vitest ignores them.
 
 ## Reporters
 

@@ -60,20 +60,25 @@ export function nearestFlag(flag: string): string | undefined {
   return best?.candidate;
 }
 
+/** The long flags in `args`, without their values, since those can hold anything. */
+const flagNames = (args: readonly string[]) =>
+  args.filter((arg) => /^--[^-]/.test(arg)).map((arg) => arg.split('=')[0]!);
+
+/** Throws on a leftover flag that looks like a Circuit flag. */
+function refuseCircuitLookalike(flag: string) {
+  if ((testFlags as readonly string[]).includes(flag))
+    throw Error('Option ' + flag + ' was given twice, or with a value it does not take.');
+  const nearest = nearestFlag(flag);
+  if (nearest) throw Error('Unknown option ' + flag + '. Did you mean ' + nearest + '?');
+}
+
 /**
  * The names of the flags left for Vitest once Circuit has taken its own. Throws on one that looks
- * like a Circuit flag. Values are left out, since they can hold anything.
+ * like a Circuit flag, on either side of `--`, because Circuit reads its own flags on both. Flags
+ * after `--` are not returned, since Vitest ignores them.
  */
 export function passedToVitest(args: readonly string[]): string[] {
+  flagNames(args).forEach(refuseCircuitLookalike);
   const end = args.indexOf('--');
-  const flags = (end < 0 ? args : args.slice(0, end))
-    .filter((arg) => /^--[^-]/.test(arg))
-    .map((arg) => arg.split('=')[0]!);
-  for (const flag of flags) {
-    if ((testFlags as readonly string[]).includes(flag))
-      throw Error('Option ' + flag + ' was given twice, or with a value it does not take.');
-    const nearest = nearestFlag(flag);
-    if (nearest) throw Error('Unknown option ' + flag + '. Did you mean ' + nearest + '?');
-  }
-  return [...new Set(flags)];
+  return [...new Set(flagNames(end < 0 ? args : args.slice(0, end)))];
 }

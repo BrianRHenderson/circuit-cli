@@ -7,6 +7,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **Only near matches stop.** An option one or two edits away from a Circuit option is an error with a suggestion. Names under six letters allow one edit, and swapping two adjacent letters counts as one. Any other unknown option goes to Vitest and is listed on stderr. **Rejected:** refusing everything Vitest doesn't document, because its parser accepts any option, its list changes between releases, and `--no-` forms and nested names such as `--coverage.provider` would each need rules.
 - **A real Vitest option must never be refused.** A test compares every option in Vitest's own help with the near-match rule, so a new Vitest release that adds a similar name fails that test rather than a user's run.
 - **Option values are not printed.** The "Passed to Vitest" line has names only, since a value can hold a secret.
+- **Options after `--` are checked too.** Circuit reads its own options on both sides of `--`, and Vitest ignores everything after it, so a typo there would be lost. **Rejected:** no longer reading Circuit options after `--`, which would break commands that work today.
 
 ## 2026-12-22: Baseline names are checked before the run (0.11.0)
 

@@ -26,9 +26,16 @@ describe('passedToVitest', () => {
   });
 
   test('lists other flags once, without values, short flags or anything after --', () => {
-    expect(passedToVitest(['a.test.ts', '--project=secret', '-t', 'x', '--bail', '1', '--bail', '2', '--', '--trails'])).toEqual([
+    expect(passedToVitest(['a.test.ts', '--project=secret', '-t', 'x', '--bail', '1', '--bail', '2', '--', '--unrelated'])).toEqual([
       '--project', '--bail',
     ]);
+  });
+
+  test.each([
+    ['--trails', 'Unknown option --trails. Did you mean --trials?'],
+    ['--trials', 'Option --trials was given twice'],
+  ])('also checks %s after --', (flag, message) => {
+    expect(() => passedToVitest(['--', flag, '5'])).toThrow(message);
   });
 
   test('a Circuit flag that is left over was repeated', () => {
