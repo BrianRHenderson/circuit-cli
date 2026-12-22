@@ -34,7 +34,7 @@ PASS answers the return-policy question (tests/policy.circuit.test.ts:3)
 | `concurrency` | `1` | How many trials run at once |
 | `retries` | `0` | Extra attempts per trial, for infrastructure errors only |
 | `timeout` | `5000` | Per-execution timeout in milliseconds |
-| `trialTimeout` | `300000` | Limit for a whole trial, judge calls included. See [Trial limit](/guide/budgets#trial-limit). |
+| `trialTimeout` | `300000` | Limit for a whole trial, judge calls included. Set it in the config, a suite or a test only, not on the command line. See [Trial limit](/guide/budgets#trial-limit). |
 
 Set them per test, per suite with [`suiteTest`](/reference/config#per-suite-and-per-test-options), in [`circuit.config.ts`](/reference/config), or on the command line:
 
