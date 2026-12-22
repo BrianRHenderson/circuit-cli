@@ -10,7 +10,11 @@
 
 - `inspect`, `replay` and `diff` refuse an unknown option by name, with a suggestion for a typo.
 - `circuit help` with a name that isn't a command says so, and exits with 2.
-- A wrong flag is reported before the config loads.
+- An unknown or repeated flag, or one without its value, is reported before the config loads.
+
+### Changed
+
+- `circuit list` ignores options that only matter to a run, such as `--update-baseline`, instead of checking them.
 
 ## [0.38.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.0) - 2026-12-22
 

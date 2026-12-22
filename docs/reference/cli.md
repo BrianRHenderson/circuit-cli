@@ -88,7 +88,7 @@ Prints a usage summary. `circuit help <command>`, or `--help` after any command,
 
 ## Options
 
-These apply to `test` and `list`, and `--env-file` and `--circuit-config` also to `inspect`, `replay` and `diff`. Those three and `init` refuse any other option. CLI flags take precedence over every config layer.
+These apply to `test` and `list`, and `--env-file` and `--circuit-config` also to `inspect`, `replay` and `diff`. Those three and `init` refuse any option that isn't theirs. CLI flags take precedence over every config layer.
 
 | Flag | Config key | Description |
 | --- | --- | --- |

@@ -41,8 +41,12 @@ async function run(command: Command, args: readonly string[]) {
 }
 
 async function main([name = 'test', ...args]: string[]) {
-  if (name === 'help') return help(args[0], args);
   if (name === '--help' || name === '-h') return help(undefined, args);
+  if (name === 'help') {
+    // `circuit help --help` and `circuit help help` ask about help itself.
+    const topic = args.find((arg) => !arg.startsWith('-') && arg !== 'help');
+    return help(topic, args);
+  }
   if (asksForHelp(args)) return help(name, args);
   return run(findCommand(name), args);
 }

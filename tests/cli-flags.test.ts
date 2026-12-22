@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { nearestFlag, passedToVitest, refuseFlags, refuseLookalikes, takeFlags } from '../src/cli-flags.js';
+import { commandFlags, nearestFlag, passedToVitest, refuseFlags, refuseLookalikes, takeFlags } from '../src/cli-flags.js';
 import { commandHelp, overview } from '../src/cli-help.js';
 import { commands, findCommand } from '../src/commands/index.js';
 import { testFlags } from '../src/commands/test-flags.js';
@@ -82,7 +82,7 @@ describe('help', () => {
 
   test('the reference documents every flag', () => {
     const reference = readFileSync(join(import.meta.dirname, '../docs/reference/cli.md'), 'utf8');
-    const missing = commands.flatMap((command) => command.flags).filter((flag) => !reference.includes('`' + flag.name));
+    const missing = commands.flatMap(commandFlags).filter((flag) => !reference.includes('`' + flag.name));
     expect(missing).toEqual([]);
   });
 
@@ -91,6 +91,7 @@ describe('help', () => {
     expect(inspect.stderr).toBe('');
     expect(inspect.stdout.trim()).toBe(commandHelp(findCommand('inspect')));
     expect(cli('help', 'inspect').stdout).toBe(inspect.stdout);
+    for (const topic of ['--help', '-h', 'help']) expect(cli('help', topic).stdout.trim()).toBe(overview(commands));
     const unknown = cli('help', 'inspekt');
     expect(unknown.status).toBe(2);
     expect(unknown.stderr).toContain('Unknown command inspekt. Run circuit --help.');
@@ -100,7 +101,7 @@ describe('help', () => {
 test("doesn't mistake a real Vitest flag for a typo", () => {
   const vitest = join(import.meta.dirname, '../node_modules/vitest/vitest.mjs');
   const help = spawnSync(process.execPath, [vitest, '--help', '--expand-help'], { encoding: 'utf8' }).stdout;
-  const { flags: own } = findCommand('test');
+  const own = commandFlags(findCommand('test'));
   const ownNames: string[] = own.map((flag) => flag.name);
   const flags = flagsIn(help).filter((flag) => !ownNames.includes(flag));
   expect(flags).toEqual(expect.arrayContaining(['--project', '--retry', '--testTimeout', '--maxWorkers']));
