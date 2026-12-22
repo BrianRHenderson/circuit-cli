@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.27.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.27.0) - 2026-12-22
+
+### Breaking changes
+
+- `processAgent` is removed. To run an agent in a child process that can be killed, write a small adapter. The agent must then be a script that writes its answer to stdout. See [Hard termination](https://brianrhenderson.github.io/circuit-cli/guide/budgets#hard-termination).
+- The `isolation` setting is removed. Delete it from `circuit.config.ts`, because Circuit refuses settings that it doesn't know. Vitest already runs each test file in its own process by default. If your Vitest config sets another `pool` or `isolate: false`, use `circuit test --pool forks --isolate` in place of `isolation: 'process'`.
+- The configuration hash of every test changes, because `isolation` was part of it. The first `--compare` with a baseline from an older version warns that the agent or configuration changed. Save the baseline again to clear it.
+
 ## [0.26.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.26.0) - 2026-12-22
 
 ### Breaking changes

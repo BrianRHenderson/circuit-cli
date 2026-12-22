@@ -69,14 +69,6 @@ runTrials(
 
 The trial lifecycle without a Vitest test. `timeout` limits each trial here, like `trialTimeout` in a Circuit test. Without it, a trial has no limit. `strictScripts` fails a trial that leaves scripted replies unused. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
 
-### `processAgent(modulePath, exportName?)`
-
-```ts
-processAgent<I, O>(modulePath: string, exportName = 'default'): Adapter<I, O>
-```
-
-Runs an exported function in a child process that's killed on cancellation. See [Hard termination](/guide/budgets#hard-termination).
-
 ### `dataset(rows, schema?)` and `loadDataset(path, schema?)`
 
 ```ts

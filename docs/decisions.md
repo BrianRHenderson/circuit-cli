@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `processAgent` and `isolation` are removed (0.27.0)
+
+- **Hard termination is a documented adapter, not an export.** `processAgent` could not record tool or model calls, so a test through it could check only the output. The adapter is ten lines, and an author can choose the arguments and environment. A test runs the documented code. **Rejected:** making `processAgent` record calls over IPC, which is a second adapter protocol for a rare need.
+- **`isolation` was a second name for a Vitest option.** `'process'` set `pool: 'forks'` and `isolate: true`, which are Vitest's defaults since version 2. Circuit passes `--pool` on.
+
 ## 2026-12-22: Calibration reports are removed (0.26.0)
 
 - **Judge tests are the one way to check a judge.** They answer the same question, whether the judge gives the expected verdict on reviewed cases, and their results are in the normal report. Calibration had a second format with its own versions, counts and comparison. **Rejected:** keeping `calibrate` alone, because it would still be a second way with no retries, budgets or redaction.

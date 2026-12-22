@@ -48,7 +48,6 @@ circuit-cli
   openAIEvaluator
   parseJudgeCase
   parseJudgeCases
-  processAgent
   providerNames
   readJudgeCases
   redact

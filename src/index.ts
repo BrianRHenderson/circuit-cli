@@ -70,7 +70,6 @@ export {
   type DatasetSelectionManifest,
   type DatasetSelectionOptions,
 } from './datasets.js';
-export { processAgent } from './isolation.js';
 export { type JudgeTestOptions } from './judge-tests.js';
 export { appealEffects, judgeAgreement } from './judge-case-run.js';
 export { type AppealMode } from './judge-modes.js';

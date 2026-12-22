@@ -250,7 +250,6 @@ async function main() {
     include: config.include,
     exclude: config.exclude,
     fileConcurrency: config.fileConcurrency,
-    isolation: config.isolation,
   });
   if (rerun && runner.watch) throw Error('--rerun cannot be used with --watch.');
   if (command === 'list') {

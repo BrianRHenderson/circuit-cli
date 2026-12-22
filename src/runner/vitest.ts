@@ -64,7 +64,7 @@ function toResult(modules: readonly TestModule[], unhandled: readonly unknown[],
 }
 
 /** Maps Circuit's settings onto Vitest's own options. Exported for tests. */
-export function vitestOptions({ args, include, exclude, fileConcurrency, isolation }: RunnerOptions) {
+export function vitestOptions({ args, include, exclude, fileConcurrency }: RunnerOptions) {
   const { filter, options } = parseCLI(['vitest', ...args]);
   const watch = !!options.watch;
   options.watch = watch;
@@ -75,10 +75,6 @@ export function vitestOptions({ args, include, exclude, fileConcurrency, isolati
   if (fileConcurrency !== undefined) {
     options.maxWorkers = fileConcurrency;
     if (fileConcurrency === 1) options.fileParallelism = false;
-  }
-  if (isolation === 'process') {
-    options.pool = 'forks';
-    options.isolate = true;
   }
   return { filter, options };
 }
