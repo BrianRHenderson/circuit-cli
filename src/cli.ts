@@ -362,7 +362,7 @@ async function main() {
       const pending = baselines?.prepare(report, interrupted);
       const note = overlapNoteShown
         ? undefined
-        : liveOverlapNote(report, { saved: !!pending && 'data' in pending, compared: !!compare });
+        : liveOverlapNote(report, { saving: !!pending && 'data' in pending, compared: !!compare });
       // Watch mode reruns: say it once per process.
       if (note) overlapNoteShown = true;
       for (const format of config.reporters) {
