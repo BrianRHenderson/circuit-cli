@@ -191,7 +191,11 @@ test('terminates a hung agent', { timeout: 2_000 }, async ({ run }) => {
 });
 ```
 
-Circuit aborts the signal on a timeout, and Node then kills the process. The child can't report tool or model calls, so tool and model coverage are `unavailable`.
+Here `agent.js` is a script that reads its input from `process.argv[2]` and writes its answer to stdout. A module that only exports a function would print nothing. Circuit aborts the signal on a timeout, and Node then kills the process.
+
+`execFile` fails when the output is over 1 MB, unless you raise `maxBuffer`. Operating systems also limit the length of an argument, so send a large input on stdin or in a file.
+
+The child can't report tool or model calls, so tool and model coverage are `unavailable`.
 
 ### Execution and credentials
 
