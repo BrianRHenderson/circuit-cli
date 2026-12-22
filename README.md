@@ -66,16 +66,14 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
 });
 ```
 
-## Compare saved reports offline
+## Compare two runs
 
 ```sh
-npx circuit compare left.json right.json
-npx circuit compare left.json right.json --reporter json
+npx circuit test --save-baseline before
+npx circuit test --compare before
 ```
 
-Compare two version 1 JSON test reports without loading project configuration or contacting a provider. Circuit uses stable case IDs and checks inputs separately from model identity. It flags uncertain matches, unmatched cases and known changes to fixtures, configuration, trial counts, judges and rubrics.
-
-The comparison shows pass counts, denominators, errors, median execution times and pass-rate changes in percentage points. Agent summaries group by adapter, with a separate group for unknown or multiple adapters. Available trial artifact paths appear even when scores tie.
+For each case, the second run prints what moved since the first: pass rate, times, model calls and cost. It also warns when the agent, judge or configuration changed. To fail a build on a regression, add [baseline checks](https://brianrhenderson.github.io/circuit-cli/guide/ci#regression-checks).
 
 ## What's included
 

@@ -4,7 +4,7 @@
 import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
 import type { StateEntry } from './records.js';
-import type { CaseReport, RunReport } from './report.js';
+import type { CaseReport, Comparison, RunReport } from './report.js';
 import type { summarizeAppeals } from './trials.js';
 import { describeUnused } from './unused-scripts.js';
 
@@ -231,14 +231,33 @@ function caseLines(c: CaseReport, options: TerminalOptions): string[] {
   body.push(...unusedScriptLines(report), ...trialLines(report, verbose));
   return [...lines, ...body.map((line) => '  ' + line)];
 }
+/** What moved between a baseline's case and this run's, on one line. */
+function observedChange({ before, after }: Comparison): string[] {
+  if (!before || !after) return [];
+  const measured = [
+    ['pass rate', before.passRate, after.passRate, percent],
+    ['median ms', before.median, after.median, (value: number) => value.toFixed(1)],
+    ['P95 ms', before.p95, after.p95, (value: number) => value.toFixed(1)],
+    ['model calls', before.modelCalls, after.modelCalls, readable],
+    ['cost', before.cost, after.cost, readable],
+    ['critical violations', before.critical, after.critical, readable],
+    ['trials', before.sample, after.sample, readable],
+  ] as const;
+  const moved = measured.flatMap(([name, was, now, show]) => {
+    const [from, to] = [was, now].map((value) => (value === null ? '?' : show(value)));
+    return from === to ? [] : [`${name} ${from} to ${to}`];
+  });
+  return [moved.length ? moved.join(', ') : 'no measured change'];
+}
 function baselineLines(run: RunReport): string[] {
   if (!run.comparison) return [];
-  if (!run.comparison.some((c) => c.rules))
-    return ['Baseline observations\n' + JSON.stringify(run.comparison, null, 2)];
   const lines = ['Baseline comparison'];
   for (const c of run.comparison) {
     lines.push('  ' + c.id + ': ' + c.state);
+    // With checks, the rule lines below have the numbers.
+    if (!c.rules) lines.push(...observedChange(c).map((line) => '    ' + line));
     if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
+    if (c.evaluatorChanged) lines.push('    WARNING judge or criterion changed');
     if (c.stateChanged) lines.push('    WARNING the state the agent left changed');
     if (c.stateIgnoreChanged) lines.push('    NOTE state.ignore changed; state compared using the baseline list. Save a new baseline.');
     for (const rule of c.rules ?? [])

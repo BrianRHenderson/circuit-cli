@@ -102,6 +102,17 @@ A comparison reports, per case:
 - critical violations
 - configuration and evaluator differences
 
+The terminal prints what moved, and the JSON report has every value:
+
+```text
+Baseline comparison
+  refund-policy: matched
+    pass rate 90.0% to 100.0%, median ms 12.3 to 11.0
+    WARNING agent or configuration changed
+```
+
+`matched` means that both runs have the case ID and the same `fixture`. Circuit doesn't compare the input itself, so give a test a `fixture` if you want to see when its input changed.
+
 Duplicate case IDs in the run are an error in the report (exit `2`). Without `baselineChecks`, comparisons are **observational**: they report but don't change the exit code.
 
 ::: info Stable identities

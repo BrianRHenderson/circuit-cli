@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `circuit compare` is removed (0.31.0)
+
+- **Baselines are the one way to compare runs.** `compare` answered the same question from two JSON reports, with its own schema, its own rules for which cases count and two kinds of pass-rate change. Baselines also have checks that can fail a build. **Rejected:** letting `compare` read two baselines, which keeps a second command and a second output for them.
+- **`--compare` prints a line for each case.** Without checks it printed raw JSON, which was no substitute for the table of the removed command.
+- **What is lost:** comparing two old reports, the summary for each adapter, and the warning when a case has the same ID but another input. A baseline sees that only through `fixture`. A report is plain JSON, so a script can do the first two.
+
 ## 2026-12-22: The run budget is a shared counter (0.30.0)
 
 - **The CLI counts; workers send two messages.** `start` counts a call or refuses it, and `charge` adds its cost. It uses `BudgetLedger`, so `budget`, `testBudget` and `runBudget` follow the same rules. The code before this kept reservations, sessions and run generations to promise that spending never passes the limit. **Rejected:** keeping that promise, because it held only when each call declared a true maximum, and an overshoot of the calls in flight is small for a test run.
