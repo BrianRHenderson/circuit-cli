@@ -66,6 +66,7 @@ test('a bad option stops the command, naming the option', { timeout: 30000 }, ()
     return result.stderr.trim();
   };
   expect(run('--trails', '5')).toBe('Unknown option --trails. Did you mean --trials?');
+  expect(run('--verbose=true')).toBe('Option --verbose was given twice, or with a value it does not take.');
   expect(run('--trials', 'abc')).toBe('Invalid --trials "abc". Invalid input: expected number, received NaN');
   expect(run('--mode', 'foo')).toBe('Invalid --mode "foo". Invalid option: expected one of "mock"|"live"');
   expect(run('--reporter', 'json,xml')).toContain('Invalid --reporter "json,xml". Invalid option');
