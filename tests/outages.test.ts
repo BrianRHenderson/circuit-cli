@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createEnvironment,
   defineAdapter,
@@ -125,5 +125,42 @@ describe('isInfrastructure', () => {
     );
     expect(error.origin).toBe('agent');
     expect(error.message).toBe('Agent failed: HTTP 503; isInfrastructure also failed: typo');
+  });
+
+  test.each([
+    ['an async rule', async () => false],
+    ['an async rule that rejects', async () => Promise.reject(Error('late'))],
+    ['a rule that returns nothing', () => undefined],
+  ])('%s is reported and marks nothing', async (_, rule) => {
+    const error = await failure(direct(rule as unknown as Adapter<null, unknown>['isInfrastructure']));
+    expect(error.origin).toBe('agent');
+    expect(error.message).toBe('Agent failed: HTTP 503; isInfrastructure also failed: isInfrastructure must return true or false');
+  });
+});
+
+describe('isInfrastructure is not asked about failures that already have an origin', () => {
+  const asked = vi.fn(() => true);
+  const ruled = (execute: (context: ExecutionContext) => Promise<unknown>) => agent(execute, { isInfrastructure: asked });
+  const run = (adapter: Adapter<null, unknown>, options: { timeout?: number; budget?: { modelCalls: number } } = {}) =>
+    runAgent(adapter, { input: null, ...options }).catch((error: ExecutionError) => error) as Promise<ExecutionError>;
+  beforeEach(() => asked.mockClear());
+
+  test('a timeout', async () => {
+    const error = await run(ruled(() => new Promise(() => {})), { timeout: 10 });
+    expect(error.execution.status).toBe('timed_out');
+    expect(error.origin).toBe('agent');
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  test('an exhausted budget', async () => {
+    const error = await run(ruled((ctx) => ctx.callModel()), { budget: { modelCalls: 0 } });
+    expect(error.origin).toBe('agent');
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  test('a capture failure', async () => {
+    const error = await run(ruled(async () => () => {}));
+    expect(error.origin).toBe('evidence');
+    expect(asked).not.toHaveBeenCalled();
   });
 });

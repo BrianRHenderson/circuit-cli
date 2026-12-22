@@ -55,6 +55,7 @@ export interface Adapter<I, O> {
   /**
    * Marks more of what `execute` throws as an outage, which is retried and isn't the agent's fault.
    * Circuit already recognizes network failures, and HTTP 429 and 5xx from model calls.
+   * It must return `true` or `false`, and isn't asked about timeouts or Circuit's own faults.
    */
   isInfrastructure?(error: unknown): boolean;
   execute(input: I, context: ExecutionContext): MaybePromise<O>;
@@ -239,6 +240,7 @@ export async function runAgent<I, O>(
   // `afterAbort` marks a fault that arrived once a timeout or cancellation had already ended the run.
   let fatal: { error: Error; origin?: 'harness' | 'evidence'; afterAbort: boolean } | undefined;
   let executing = false,
+    returned = false,
     outage = false;
   const outages = new OutageDetector();
   let isInfrastructure: Adapter<I, O>['isInfrastructure'];
@@ -563,6 +565,7 @@ export async function runAgent<I, O>(
     const own = mutableCopy(input) as I;
     const work = Promise.resolve().then(() => adapter.execute(own, context));
     const result = await raceAbort(work, signal);
+    returned = true;
     signal.throwIfAborted();
     if (fatal) throw fatal.error;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
@@ -589,11 +592,12 @@ export async function runAgent<I, O>(
       failure = { ...failure, message: failure.message + ' (the execution then ' + (timedOut ? 'timed out' : 'was cancelled') + ')' };
     faultOrigin = primary?.origin;
     evidenceError = evidenceErrorOf(error)?.diagnostic;
-    try {
-      outage = outages.isOutage(error) || !!isInfrastructure?.(error);
-    } catch (broken) {
-      failure = { ...failure, message: failure.message + '; isInfrastructure also failed: ' + errorMessage(broken) };
-    }
+    // Timeouts, cancellation and Circuit's own faults already have an origin, so the rule skips them.
+    const agentThrew = executing && !returned && ended === 'failed' && !fatal && !evidenceError;
+    const verdict = outages.judge(error, agentThrew ? isInfrastructure : undefined);
+    outage = verdict.outage;
+    if (verdict.broken)
+      failure = { ...failure, message: failure.message + '; isInfrastructure also failed: ' + errorMessage(verdict.broken.error) };
     finishPending(error);
     record({ type: 'agent.failed', error: failure });
   } finally {

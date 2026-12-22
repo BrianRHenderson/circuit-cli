@@ -58,6 +58,18 @@ export function isTransportFailure(error: unknown): boolean {
   return isNetworkFailure(error) || hasOutageStatus(error);
 }
 
+/** An adapter's `isInfrastructure`. Its answer is checked, because tests often run without type checks. */
+type Rule = (error: unknown) => unknown;
+
+/** The rule's answer. A promise is always truthy, so anything but a boolean is a broken rule. */
+function askRule(rule: Rule, error: unknown) {
+  const answer = rule(error);
+  if (typeof answer === 'boolean') return answer;
+  // An async rule that rejects would otherwise end the whole run.
+  Promise.resolve(answer).catch(() => {});
+  throw Error('isInfrastructure must return true or false');
+}
+
 /** Tells outages from the agent's own failures, for one execution. */
 export class OutageDetector {
   private readonly fromModel = new WeakSet<object>();
@@ -68,5 +80,16 @@ export class OutageDetector {
   }
   isOutage(error: unknown) {
     return isNetworkFailure(error) || chain(error).some((e) => this.fromModel.has(e) && hasOutageStatus(e));
+  }
+  /**
+   * Whether `error` is an outage. Pass the adapter's `rule` only for an error the agent threw. A
+   * broken rule leaves the failure with the agent, and what broke it is returned, not thrown.
+   */
+  judge(error: unknown, rule?: Rule): { outage: boolean; broken?: { error: unknown } } {
+    try {
+      return { outage: this.isOutage(error) || (!!rule && askRule(rule, error)) };
+    } catch (broken) {
+      return { outage: false, broken: { error: broken } };
+    }
   }
 }

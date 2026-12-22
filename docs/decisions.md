@@ -6,7 +6,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 - **Where the error came from decides.** Circuit notes each error that a model call throws, live or scripted, and trusts an HTTP 429 or 5xx only on those, also when the agent rethrows one as a `cause`. **Rejected:** trusting the status anywhere, which retried an app's own 502 as an outage; and wrapping provider errors in an `InfrastructureError`, which would break agents that check the SDK's error class.
 - **Network failures count anywhere.** `ECONNREFUSED` or `fetch failed` means that a request got no answer, whoever sent it.
-- **Adapters can add their own rule.** `isInfrastructure` covers agents that call a provider directly. If it throws, the failure stays the agent's, and the message says so. **Rejected:** a project-wide setting, since only the adapter knows what its agent throws.
+- **Adapters can add their own rule.** `isInfrastructure` covers agents that call a provider directly. Circuit asks it only about errors the agent threw, so a timeout, an exhausted budget or a capture failure keeps its origin. If it throws or doesn't return true or false, the failure stays the agent's, and the message says so. **Rejected:** a project-wide setting, since only the adapter knows what its agent throws.
 - **A live tool's HTTP error is the agent's failure.** Circuit can't tell a tool that is down from one that rejected a bad call. The handler can throw an `InfrastructureError`.
 
 ## 2026-12-22: Matchers accept Vitest's asymmetric matchers and schema formats (0.13.1)
