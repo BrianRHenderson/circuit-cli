@@ -223,7 +223,6 @@ describe('failed calls', () => {
 describe('budget stops', () => {
   test.each([
     [{ modelCalls: 1 }, 0.1, 'budget.modelCalls 1 reached.'],
-    [{ steps: 1 }, 0.1, 'budget.steps 1 reached.'],
     [{ cost: 0.1 }, 0.1, 'budget.cost 0.1 reached: 0.1 spent.'],
     [{ cost: 0.1 }, 0.25, 'budget.cost 0.1 exceeded: 0.25 spent.'],
     [{ cost: 1 }, undefined, "budget.cost 1 can't be checked: a model call reported no cost, so spending is unknown."],
@@ -248,9 +247,9 @@ describe('budget stops', () => {
         ['project', { modelCalls: 8, cost: 1 }],
         ['suite', undefined],
         ['test', { modelCalls: 8, cost: 0.5 }],
-        ['run', { modelCalls: 9, steps: 3 }],
+        ['run', { modelCalls: 9 }],
       ]),
-    ).toEqual({ modelCalls: 'project', cost: 'test', steps: 'run' });
+    ).toEqual({ modelCalls: 'project', cost: 'test' });
   });
 });
 
@@ -277,7 +276,7 @@ describe('in a Circuit test', () => {
       test('project', twice);
       suiteTest({ testBudget: { modelCalls: 1 } })('suite', twice);
       test('test', { budget: { cost: 1 } }, twice);
-      test('run', async ({ run, model }) => { script(model, 4); await run(caller, { input: 2, budget: { steps: 1 } }); });
+      test('run', async ({ run, model }) => { script(model, 4); await run(caller, { input: 2, budget: { modelCalls: 1 } }); });
     `,
     );
     spawnSync(process.execPath, [sandbox.cli, 'test', 'budget.test.js', '--reporter', 'json', '--outputFile', 'report.json'], {
@@ -295,7 +294,7 @@ describe('in a Circuit test', () => {
       project: ['fail', 'Agent failed: testBudget.modelCalls 2 reached (set in the project config).'],
       suite: ['fail', 'Agent failed: testBudget.modelCalls 1 reached (set in suiteTest).'],
       test: ['fail', "Agent failed: budget.cost 1 reached (set in the test's options): 1 spent."],
-      run: ['fail', "Agent failed: budget.steps 1 reached (set in run's options)."],
+      run: ['fail', "Agent failed: budget.modelCalls 1 reached (set in run's options)."],
     });
   });
 });

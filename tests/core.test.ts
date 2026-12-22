@@ -341,7 +341,7 @@ describe('reliability and evidence', () => {
 });
 
 vitestTest('validates budgets with the config schema', () => {
-  vitestExpect(() => new BudgetLedger({ cost: 0.25, modelCalls: 2, steps: 3 })).not.toThrow();
+  vitestExpect(() => new BudgetLedger({ cost: 0.25, modelCalls: 2 })).not.toThrow();
   vitestExpect(() => new BudgetLedger({ modelCalls: 1.5 })).toThrow('Invalid budget');
   vitestExpect(() => new BudgetLedger({ cost: -1 })).toThrow('Invalid budget');
   vitestExpect(() => new BudgetLedger({ cost: Infinity })).toThrow('Invalid budget');

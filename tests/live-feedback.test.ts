@@ -243,7 +243,7 @@ test('the terminal report leaves out metrics the adapter cannot observe', async 
   };
   const text = terminal(run, { verbose: true });
   expect(text).toMatch(/Median [\d.]+ ms, P95 [\d.]+ ms$/m);
-  expect(text).not.toMatch(/tools \?|steps \?|cost \?|evaluator cost/);
+  expect(text).not.toMatch(/tools \?|model calls \?|cost \?|evaluator cost/);
   expect(text).toContain("CLI trials 10 replaced the test's 1");
 });
 

@@ -51,7 +51,7 @@ model.respondWithText('Done.', { tokens: 120, cost: 0.0004, source: 'provider' }
 | `model`, `version` | Model identity for the record |
 
 ::: info Unknown is not zero
-If any model call in a run lacks usage, the run's token or cost total is `null`, and limit matchers like `toHaveTotalTokensAtMost` return inconclusive.
+If any model call in a run lacks usage, the run's token or cost total is `null`, and limit matchers like `toHaveTokensAtMost` return inconclusive.
 :::
 
 ## Strictness

@@ -331,11 +331,8 @@ const builtins = {
   },
   toHaveModelCallsAtMost: metric('modelCalls'),
   toHaveToolCallsAtMost: metric('toolCalls'),
-  toHaveStepsAtMost: metric('steps'),
-  toHaveTotalTokensAtMost: metric('tokens'),
   toHaveTokensAtMost: metric('tokens'),
   toHaveCostAtMost: metric('cost'),
-  toCostAtMost: metric('cost'),
   toCompleteWithin: metric('durationMs'),
   async toMeetCriterion(
     value: Execution,
@@ -523,12 +520,9 @@ declare module 'vitest' {
     toHaveState(name: string, expected: unknown): void;
     toHaveModelCallsAtMost(limit: number): void;
     toCompleteWithin(ms: number): void;
-    toHaveStepsAtMost(limit: number): void;
     toHaveToolCallsAtMost(limit: number): void;
-    toHaveTotalTokensAtMost(limit: number): void;
     toHaveTokensAtMost(limit: number): void;
     toHaveCostAtMost(limit: number): void;
-    toCostAtMost(limit: number): void;
     /** Has an AI judge grade the run against a criterion. */
     toMeetCriterion(criterion: string | Criterion, evaluator?: Evaluator): Promise<void>;
     /** Vitest's predicate check. */

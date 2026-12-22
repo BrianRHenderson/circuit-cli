@@ -27,7 +27,6 @@ import { createVitestRunner, printVitestHelp } from './runner/vitest.js';
 import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
 import { needsBudgetCoordinator } from './run-budget.js';
-import { limitsFileParallelism, liveOverlapNote } from './live-overlap.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -279,10 +278,6 @@ async function main() {
     await writeFile(target, content);
   };
   let startedAt = performance.now();
-  // Any explicit file limit means the user has chosen, so the note only shows when nothing is set,
-  // and only the terminal report prints it.
-  let overlapNoteShown =
-    !config.reporters.includes('terminal') || config.fileConcurrency !== undefined || limitsFileParallelism(args);
   const listener: RunListener = {
     onRunStart() {
       startedAt = performance.now();
@@ -304,14 +299,9 @@ async function main() {
       if (interrupted) report.exitCode = 2;
       baselines?.compare(report);
       const pending = baselines?.prepare(report, interrupted);
-      const note = overlapNoteShown
-        ? undefined
-        : liveOverlapNote(report, { saving: !!pending && 'data' in pending, compared: !!compare });
-      // Watch mode reruns: say it once per process.
-      if (note) overlapNoteShown = true;
       for (const format of config.reporters) {
         if (format === 'terminal')
-          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt, notes: note ? [note] : [] }));
+          console.log(terminal(report, { verbose, durationMs: performance.now() - startedAt }));
         else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
       }
       code = report.exitCode;

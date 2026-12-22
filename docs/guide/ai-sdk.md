@@ -53,7 +53,7 @@ test('uses a lookup', async ({ run, tools, model }) => {
   const result = await run(assistant, { input: 'Where is ORD-123?' });
 
   expect(result).toHaveCompletedTool('getOrder');
-  expect(result).toHaveStepsAtMost(2);
+  expect(result).toHaveModelCallsAtMost(2);
   expect(result.output).toBe('Your order shipped.');
 });
 ```

@@ -82,7 +82,7 @@ test('real ToolLoopAgent consumes scripted parallel calls with correlated reques
   env.tools.mock('read', async (input: unknown) => input);
   const execution = await runAgent(aiAgent({ tools }), { input: 'two' }, env);
   expect(execution.output).toBe('done');
-  expect(execution.metrics).toMatchObject({ steps: 2, toolCalls: 2 });
+  expect(execution.metrics).toMatchObject({ modelCalls: 2, toolCalls: 2 });
   expect(execution.events.filter((e) => e.type === 'tool.requested').map((e) => e.parentId)).toEqual(
     Array(2).fill(execution.events.find((e) => e.type === 'model.responded')!.id),
   );

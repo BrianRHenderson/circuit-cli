@@ -82,11 +82,6 @@ describe('terminal reporter', () => {
     expect(terminal(report, { durationMs: 1234 }).split('\n').at(-1)).toBe('3 tests: 2 passed, 1 error (1.23 s)');
   });
 
-  test('notes go after the cases and before the summary', async () => {
-    const lines = terminal(run([await testCase('a', 1)]), { durationMs: 1000, notes: ['Note: x'] }).split('\n');
-    expect(lines.slice(-4)).toEqual(['', 'Note: x', '', '1 test: 1 passed (1.00 s)']);
-  });
-
   test('locations outside the project stay absolute', () => {
     const outside = join(process.cwd(), '..', 'elsewhere', 'x.test.ts') + ':9';
     expect(displayLocation(outside)).toBe(outside);

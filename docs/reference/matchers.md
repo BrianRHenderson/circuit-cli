@@ -70,14 +70,11 @@ Each compares a value from `record.metrics`. If the metric is `null` (unknown), 
 
 | Matcher | Metric | Limit |
 | --- | --- | --- |
-| `toHaveStepsAtMost(n)` | `steps` | Non-negative integer |
 | `toHaveToolCallsAtMost(n)` | `toolCalls` | Non-negative integer |
 | `toHaveModelCallsAtMost(n)` | `modelCalls` | Non-negative integer |
-| `toHaveTotalTokensAtMost(n)` | `tokens` | Non-negative integer |
+| `toHaveTokensAtMost(n)` | `tokens` | Non-negative integer |
 | `toHaveCostAtMost(amount)` | `cost` | Non-negative number |
 | `toCompleteWithin(ms)` | `durationMs` | Non-negative number |
-
-`toHaveTokensAtMost` and `toCostAtMost` are aliases.
 
 ## Output
 

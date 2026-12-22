@@ -1,5 +1,5 @@
 ---
-description: Cap steps, model calls and cost per execution, per test or across a whole run, and handle timeouts.
+description: Cap model calls and cost per execution, per test or across a whole run, and handle timeouts.
 ---
 
 # Budgets and timeouts
@@ -11,7 +11,7 @@ An agent loop that never ends can burn money fast. Budgets stop runaway agents *
 ```ts
 test(
   'stays cheap',
-  { trials: 10, budget: { steps: 6 }, testBudget: { cost: 0.5 } },
+  { trials: 10, budget: { modelCalls: 6 }, testBudget: { cost: 0.5 } },
   async ({ run }) => {
     const record = await run(agent, { input: 'Plan my trip' });
     expect(record.status).toBe('completed');
@@ -28,8 +28,7 @@ Each accepts:
 
 | Limit | Counts |
 | --- | --- |
-| `steps` | Model requests, including blocked attempts |
-| `modelCalls` | Model requests |
+| `modelCalls` | Model requests, including blocked attempts |
 | `cost` | Reported or estimated cost, in one currency |
 
 You can also pass `budget` to an individual `run`. When limits come from several places, the **tightest** applies.
@@ -38,7 +37,7 @@ You can also pass `budget` to an individual `run`. When limits come from several
 
 Budgets gate controlled model requests through `context.callModel`.
 
-- Before each request, Circuit checks the step and call counts. If the next call would exceed a limit, it's blocked and the run fails.
+- Before each request, Circuit checks the call count. If the next call would exceed a limit, it's blocked and the run fails.
 - A provider reports cost only **after** a request. So the first request that pushes spend over the cap fails, and every later request is blocked.
 - With a `cost` limit, parallel requests overlap only when each one's `maxModelCallCost` is declared and they fit in what is left. Otherwise each request waits for the cost of the one before it. Waiting counts toward `timeout`, and with a `testBudget` it also applies between trials that run at once.
 - A timeout or cancellation ends a request's turn, so the next one can start even if the provider ignores the signal. If that provider replies later, the cost it reports still counts. Spending can then pass the limit, and a later run can be the one that fails.

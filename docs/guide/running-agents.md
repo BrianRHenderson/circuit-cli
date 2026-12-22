@@ -158,7 +158,7 @@ The second argument to `run`.
 | `input` | `I` | **Required.** Passed to the agent. Must be plain JSON. |
 | `mode` | `'mock' \| 'live'` | Overrides the configured mode for this run |
 | `timeout` | `number` | Milliseconds before the run is aborted |
-| `budget` | `{ steps?, modelCalls?, cost? }` | Per-run [budget](/guide/budgets), combined with configured limits |
+| `budget` | `{ modelCalls?, cost? }` | Per-run [budget](/guide/budgets), combined with configured limits |
 | `history` | `Message[]` | Seed messages |
 | `metadata` | `Partial<Metadata>` | Extra provenance for the record |
 | `signal` | `AbortSignal` | Cancel the run from outside |

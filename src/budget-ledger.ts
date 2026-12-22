@@ -5,7 +5,6 @@ import { budgetSchema, raceAbort } from './internal.js';
 import { costUnits, unitsToCost } from './run-budget.js';
 
 export interface Budget {
-  steps?: number;
   modelCalls?: number;
   cost?: number;
 }
@@ -53,8 +52,7 @@ export class BudgetLedger {
   /** Counts one model call, also when it is refused. */
   count() {
     this.calls++;
-    for (const metric of ['modelCalls', 'steps'] as const)
-      if (this.calls > (this.limit[metric] ?? Infinity)) this.stop(metric, 'reached');
+    if (this.calls > (this.limit.modelCalls ?? Infinity)) this.stop('modelCalls', 'reached');
   }
   /**
    * Waits until a call may start, and returns what ends it. Calls overlap only when their declared
@@ -154,7 +152,7 @@ export function budgetSources(layers: readonly BudgetLayer[]): NonNullable<Budge
   const lowest: Budget = {};
   const setIn: NonNullable<BudgetLabel['setIn']> = {};
   for (const [place, budget] of layers)
-    for (const metric of ['steps', 'modelCalls', 'cost'] as const) {
+    for (const metric of ['modelCalls', 'cost'] as const) {
       const limit = budget?.[metric];
       if (limit === undefined || limit >= (lowest[metric] ?? Infinity)) continue;
       lowest[metric] = limit;

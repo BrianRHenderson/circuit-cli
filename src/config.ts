@@ -2,11 +2,10 @@ import { z } from 'zod';
 import { budgetSchema, ConfigurationError, MAX_TIMER_MS } from './internal.js';
 const positive = z.int().positive();
 const budget = budgetSchema;
-const runLimit = budget.omit({ steps: true });
-const runBudget = runLimit.extend({
+const runBudget = budget.extend({
   enforcement: z.enum(['hard', 'soft']).optional(),
-  agent: runLimit.optional(),
-  evaluator: runLimit.optional(),
+  agent: budget.optional(),
+  evaluator: budget.optional(),
   maxAppeals: z.int().nonnegative().optional(),
 });
 const baselineChecks = z
@@ -92,7 +91,7 @@ export function resolveConfig(...layers: CircuitConfig[]): Config {
     const merged = { ...config, ...layer };
     for (const key of ['budget', 'testBudget'] as const) {
       merged[key] = { ...config[key] };
-      for (const metric of ['cost', 'steps', 'modelCalls'] as const) {
+      for (const metric of ['cost', 'modelCalls'] as const) {
         const limit = layer[key]?.[metric];
         if (limit !== undefined) merged[key][metric] = Math.min(config[key][metric] ?? Infinity, limit);
       }

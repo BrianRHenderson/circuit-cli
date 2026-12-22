@@ -235,16 +235,23 @@ test('uses request order unless completion is explicit and keeps related IDs', a
   expect(run).not.toHaveCalledToolsInOrder(['slow', 'fast'], 'completion');
   expect(run.events.every((e) => e.turnId === 'turn-1')).toBe(true);
   expect(run.events[2]?.parentId).toBe(run.events[1]?.id);
-  expect(run).toHaveStepsAtMost(1);
-  expect(run).toHaveTotalTokensAtMost(42);
+  expect(run).toHaveModelCallsAtMost(1);
+  expect(run).toHaveTokensAtMost(42);
   expect(run).toHaveToolCallsAtMost(2);
   expect(run).toHaveCostAtMost(0.01);
   expect(run).not.toHaveCostAtMost(0.001);
   expect(findingsFor(run)).toHaveLength(8);
   const unknown = await runAgent(() => 0, { input: null });
   expect(() => expect(unknown).not.toHaveCostAtMost(0)).toThrow(InconclusiveError);
-  expect(() => expect(unknown).toHaveStepsAtMost(1)).toThrow(InconclusiveError);
+  expect(() => expect(unknown).toHaveModelCallsAtMost(1)).toThrow(InconclusiveError);
   expect(findingsFor(unknown)[0]?.verdict).toBe('inconclusive');
+});
+test('reads the steps metric of older records only when it equals modelCalls', async () => {
+  const run = await capture();
+  const older = (steps: number) => ({ ...run, metrics: { ...run.metrics, steps } });
+  expect(run.metrics).not.toHaveProperty('steps');
+  expect(validateExecution(older(1)).metrics.modelCalls).toBe(1);
+  expect(() => validateExecution(older(2))).toThrow('metrics');
 });
 declare module 'vitest' {
   interface Assertion<T = any> {

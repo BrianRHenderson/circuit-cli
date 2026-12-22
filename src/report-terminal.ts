@@ -16,8 +16,6 @@ export interface TerminalOptions {
   durationMs?: number;
   /** Folder that locations are shown relative to. Default `process.cwd()`. */
   cwd?: string;
-  /** Lines printed after the cases, before the summary, such as the live overlap note. */
-  notes?: readonly string[];
 }
 type Report = NonNullable<CaseReport['report']>;
 type Interval = Report['recordedSuccessInterval'];
@@ -133,7 +131,6 @@ function metricsLine(report: Report, single = false): string | undefined {
     ...(single ? [] : ['Median ' + m.median?.toFixed(1) + ' ms', 'P95 ' + m.p95?.toFixed(1) + ' ms']),
     ...(unobservable('models') ? [] : ['model calls ' + (m.modelCalls ?? '?')]),
     ...(unobservable('tools') ? [] : ['tools ' + (m.toolCalls ?? '?')]),
-    ...(unobservable('models') ? [] : ['steps ' + (m.steps ?? '?')]),
     ...(unobservable('usage') && m.partialTokens === undefined && m.partialCost === undefined
       ? []
       : [
@@ -307,7 +304,6 @@ export function terminal(run: RunReport, options: TerminalOptions = {}) {
   if (run.runBudget) lines.push(...runBudgetLines(run.runBudget));
   for (const c of run.cases) lines.push(...caseLines(c, options));
   lines.push(...baselineLines(run));
-  for (const note of options.notes ?? []) lines.push('', note);
   const summary = runSummary(run, options.durationMs);
   if (summary) lines.push('', summary);
   return lines.join('\n');

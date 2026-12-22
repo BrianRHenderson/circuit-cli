@@ -41,7 +41,6 @@ Each of `output`, `tools`, `models`, `memory`, `messages` and `usage` is `'compl
 | `durationMs` | `number` | Wall-clock duration |
 | `toolCalls` | `number \| null` | Tool requests |
 | `modelCalls` | `number \| null` | Model requests |
-| `steps` | `number \| null` | Model requests including blocked attempts |
 | `inputTokens` | optional number | Input including cache reads and writes |
 | `outputTokens` | optional number | Output including reasoning |
 | `cachedTokens` | optional number | Input served from cache |
