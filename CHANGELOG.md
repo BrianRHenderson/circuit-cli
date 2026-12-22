@@ -5,7 +5,7 @@
 ### Breaking changes
 
 - The entry points export only the names that are meant for use outside Circuit. These undocumented names are no longer exported:
-  - From `circuit-cli` and `circuit-cli/core`: `validateExecution`, `snapshot`, `serializeError`, `errorMessage`, `evidenceErrorOf`, `citableIds`, `recordVersion`, `isRecordVersion`, `RECORD_VERSIONS`, `unknownMetadata`, and the types `EventType` and `Observation`. To check a record that you have as JSON, use `loadExecution` or `executionSchema`.
+  - From `circuit-cli` and `circuit-cli/core`: `snapshot`, `serializeError`, `errorMessage`, `evidenceErrorOf`, `citableIds`, `recordVersion`, `isRecordVersion`, `RECORD_VERSIONS`, `unknownMetadata` and the type `EventType`. Use `event.type` of an `AgentEvent` for the type.
   - From `circuit-cli` and `circuit-cli/evidence`: `iterateExecutions` and the type `ExecutionRow`. Use `loadExecutions` for one file, or `circuit replay` for a directory.
   - From `circuit-cli` and `circuit-cli/config`: `circuitInclude` and `circuitExclude`.
   - From `circuit-cli`: `aggregate`, `classify`, `summarizeMetrics`, `summarizeAppeals`, `wilsonInterval`, `assertionScope`, `conversations`, `DATASET_SELECTION_ALGORITHM` and the type `AssertionScope`.
@@ -13,7 +13,7 @@
 
 ### Changed
 
-- The API reference lists `BudgetError`, `ConfigurationError` and `EvidenceError`, which were exported but not documented.
+- The API reference covers `validateExecution`, `BudgetError`, `ConfigurationError` and `EvidenceError`, which were exported but not documented.
 
 ## [0.22.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.22.0) - 2026-12-22
 

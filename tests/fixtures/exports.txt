@@ -134,6 +134,7 @@ circuit-cli
   type ModelController
   type ModelReply
   type ModelResponse
+  type Observation
   type OpenAIEvaluatorOptions
   type Provider
   type ProviderName
@@ -165,6 +166,7 @@ circuit-cli
   type Usage
   type Verdict
   usageSchema
+  validateExecution
 
 circuit-cli/core
   BudgetError
@@ -211,6 +213,7 @@ circuit-cli/core
   type ModelController
   type ModelReply
   type ModelResponse
+  type Observation
   type RunOptions
   type SerializedError
   type StateEntry
@@ -220,6 +223,7 @@ circuit-cli/core
   type ToolMock
   type Usage
   usageSchema
+  validateExecution
 
 circuit-cli/ai
   AiSession

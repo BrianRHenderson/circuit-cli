@@ -58,7 +58,7 @@ What the agent receives when it calls a tool blocked with `tools.forbid`. The tr
 
 ### `BudgetError`
 
-What the agent receives when a tool or model call goes over a [budget](/guide/budgets). Circuit then ends the execution with an `ExecutionError` whose `origin` is `'budget'`.
+What the agent receives when a tool or model call goes over a [budget](/guide/budgets). Circuit then ends the execution with an `ExecutionError` whose `origin` is `'budget'`. A [run budget](/guide/budgets#run-budgets) is different: a call it blocks ends the execution with origin `'harness'`, so the agent isn't blamed.
 
 ### `EvidenceError`
 
@@ -66,7 +66,7 @@ A value that can't be recorded as plain JSON, such as a tool result that holds a
 
 ### `ConfigurationError`
 
-A setting that can't work, such as live mode without `allowLive`. It makes the trial an **error** and stops the remaining trials.
+A setting that can't work, such as live mode with `allowLive: false`. It makes the trial an **error** and stops the remaining trials.
 
 ## How errors map to verdicts
 
