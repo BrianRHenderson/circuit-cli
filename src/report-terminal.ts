@@ -7,6 +7,7 @@ import type { Finding } from './matchers.js';
 import type { StateEntry } from './records.js';
 import type { CaseReport, RunReport } from './report.js';
 import type { summarizeAppeals } from './trials.js';
+import { describeUnused } from './unused-scripts.js';
 
 export interface TerminalOptions {
   /** Print both intervals, every count and evidence for passing attempts too. */
@@ -157,6 +158,19 @@ function findingLines(f: Finding): string[] {
   }
   return [f.matcher + ' ' + (f.negated ? 'not ' : '') + f.explanation + overturned(f) + ' ' + values];
 }
+/** Scripted replies left over, one line per distinct set with the number of trials that left it. */
+function unusedScriptLines(report: Report): string[] {
+  const trials = new Map<string, number>();
+  for (const { unusedScripts } of report.trials)
+    if (unusedScripts) {
+      const text = describeUnused(unusedScripts);
+      trials.set(text, (trials.get(text) ?? 0) + 1);
+    }
+  return Array.from(
+    trials,
+    ([text, count]) => 'NOTE unused scripted replies' + (report.planned === 1 ? '' : ' in ' + count + ' of ' + plural(report.planned, 'trial')) + ': ' + text,
+  );
+}
 /** What went wrong in each failed attempt: the cause once, the trace and the evidence files. */
 function trialLines(report: Report, verbose: boolean): string[] {
   const lines: string[] = [];
@@ -217,7 +231,7 @@ function caseLines(c: CaseReport, options: TerminalOptions): string[] {
   if (metrics) body.push(metrics);
   for (const diagnostic of report.configurationErrors ?? [])
     body.push(diagnostic.message + ' (' + diagnostic.blockedTrials + ' blocked ' + (diagnostic.blockedTrials === 1 ? 'trial' : 'trials') + ')');
-  body.push(...trialLines(report, verbose));
+  body.push(...unusedScriptLines(report), ...trialLines(report, verbose));
   return [...lines, ...body.map((line) => '  ' + line)];
 }
 function baselineLines(run: RunReport): string[] {

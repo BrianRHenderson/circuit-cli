@@ -11,6 +11,7 @@ import {
 } from './core.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
+import { unusedScripts, UnusedScriptsError, type UnusedScripts } from './unused-scripts.js';
 import {
   ConfigurationError,
   MAX_TIMER_MS,
@@ -21,6 +22,7 @@ import {
   type TokenField,
   type TokenCounts,
 } from './internal.js';
+export type { UnusedScripts } from './unused-scripts.js';
 export type Cleanup = () => MaybePromise<void>;
 export interface TrialEnvironment extends Environment {
   trialId: string;
@@ -48,6 +50,8 @@ export interface Attempt {
   error?: string;
   evidenceError?: EvidenceError['diagnostic'];
   cleanupErrors: string[];
+  /** Scripted replies left over at the end. Not reported for an attempt with a live run. */
+  unusedScripts?: UnusedScripts;
   records: Execution[];
   findings: Finding[];
   artifacts: string[];
@@ -63,6 +67,8 @@ export interface TrialOptions {
   concurrency?: number;
   timeout?: number;
   signal?: AbortSignal;
+  /** Fail a trial that would pass with scripted replies left over. */
+  strictScripts?: boolean;
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
   finalize?: (result: Attempt) => MaybePromise<void>;
 }
@@ -345,6 +351,12 @@ export async function runTrials(
       const markCritical = () => {
         result.critical ||= result.findings.some((f) => f.critical && f.verdict === 'fail');
       };
+      // Live runs never use scripts, so a test written for both modes always has some left there.
+      const markUnused = () => {
+        const unused = result.records.some((record) => record.mode === 'live') ? undefined : unusedScripts(env);
+        if (unused) result.unusedScripts = unused;
+        return unused;
+      };
       try {
         signal.throwIfAborted();
         if (options.timeout)
@@ -359,10 +371,13 @@ export async function runTrials(
         );
         if (fault !== undefined) throw fault;
         markCritical();
+        const unused = markUnused();
         if (result.critical) result.verdict = 'fail';
+        else if (unused && options.strictScripts) throw new UnusedScriptsError(unused);
       } catch (thrown) {
         const error = fault ?? thrown;
         markCritical();
+        markUnused();
         result.verdict = classify(error);
         if (error instanceof ConfigurationError) {
           result.configurationError = true;

@@ -62,6 +62,8 @@ const schema = z.strictObject({
   trials: positive,
   minPassRate: z.number().min(0).max(1),
   retries: z.int().nonnegative(),
+  /** Fail a trial that passes with scripted replies left over. Otherwise they are only reported. */
+  strictScripts: z.boolean().optional(),
   isolation: z.enum(['worker', 'process']),
   artifacts: z.enum(['on-failure', 'always', 'never']),
   directory: z.string().min(1),

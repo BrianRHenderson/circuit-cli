@@ -107,6 +107,7 @@ Set in `circuit.config.ts`, `suiteTest(options)`, a test's options or on the CLI
 | `concurrency` | `1` | Trials run at once |
 | `fileConcurrency` | Vitest's | Test files run at once. Project config or `--file-concurrency` only |
 | `retries` | `0` | Retries for infrastructure errors only (`InfrastructureError`, refused connections, HTTP 429/5xx from a model call) |
+| `strictScripts` | off | Fail a trial with unused scripted replies. Config, suite or test only, not the CLI |
 | `timeout` | `5000` | Per-execution timeout in ms |
 | `trialTimeout` | `300000` | Limit for a whole trial in ms, judge calls included. Config, suite or test only, not the CLI |
 | `mode` | `'mock'` | `'mock'` or `'live'` |

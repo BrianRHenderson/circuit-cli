@@ -67,7 +67,7 @@ runTrials(
 ): Promise<TrialReport>
 ```
 
-The trial lifecycle without a Vitest test. `timeout` limits each trial here, like `trialTimeout` in a Circuit test. Without it, a trial has no limit. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
+The trial lifecycle without a Vitest test. `timeout` limits each trial here, like `trialTimeout` in a Circuit test. Without it, a trial has no limit. `strictScripts` fails a trial that leaves scripted replies unused; push live records to `env.records`, so the trial counts as live. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
 
 ### `processAgent(modulePath, exportName?)`
 

@@ -74,6 +74,10 @@ export class ToolController {
   forbid(name: string) {
     this.forbidden.add(name);
   }
+  /** One-time results that no call has used, for each tool that has any. */
+  unused() {
+    return Array.from(this.entries, ([name, entry]) => ({ name, count: entry.queue.length })).filter(({ count }) => count > 0);
+  }
   blockedReason(name: string, mode: 'mock' | 'live' = 'mock') {
     if (this.forbidden.has(name)) return new ForbiddenToolError(name);
     if (mode === 'mock' && !this.entries.has(name)) return Error('Unmocked tool "' + name + '" was blocked.');
@@ -115,19 +119,25 @@ export interface ModelReply {
   result: ModelResponse;
   usage?: Usage;
 }
+type ModelHandler<T> = (input: unknown, signal: AbortSignal) => MaybePromise<T>;
 export class ModelController {
-  private queue: Array<() => MaybePromise<ModelReply>> = [];
-  private provider?: (input: unknown, signal: AbortSignal) => MaybePromise<ModelReply>;
+  private queue: ModelHandler<ModelReply>[] = [];
+  private provider?: ModelHandler<ModelReply>;
   connect(provider: NonNullable<ModelController['provider']>) {
     this.provider = provider;
     return this;
   }
+  /** Scripts one reply. A function builds it from the call's input, and also answers one call. */
   respond(result: unknown, usage: Usage = {}) {
-    this.queue.push(() => ({
-      result: responseSchema.parse(snapshot(result)),
+    this.queue.push(async (input, signal) => ({
+      result: responseSchema.parse(snapshot(typeof result === 'function' ? await result(input, signal) : result)),
       usage,
     }));
     return this;
+  }
+  /** How many scripted replies no call has used. */
+  unused() {
+    return this.queue.length;
   }
   respondWithText(text: string, usage?: Usage) {
     return this.respond({ type: 'text', text }, usage);
@@ -163,7 +173,7 @@ export class ModelController {
     }
     const action = this.queue.shift();
     if (!action) throw Error('No scripted model response remains; live fallback is disabled.');
-    return action();
+    return action(input, signal);
   }
 }
 export interface Environment {

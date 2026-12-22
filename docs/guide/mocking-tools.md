@@ -30,7 +30,7 @@ tools.mock('getOrder', ({ orderId }, signal) => ({
 
 ## Sequences
 
-Queue one-off results with `resolveOnce` and `rejectOnce`. They're consumed in order; after that the fallback applies.
+Queue one-off results with `resolveOnce` and `rejectOnce`. They're consumed in order; after that the fallback applies. The report lists [results that were never used](/guide/scripting-models#unused-replies).
 
 ```ts
 tools

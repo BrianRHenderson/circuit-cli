@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.18.0) - 2026-12-22
+
+### Added
+
+- The terminal and JSON reports list scripted model replies and one-time tool results that a trial never used. They often mean that the agent stopped early.
+- `strictScripts: true`, in the config, a suite or a test, fails a trial that would pass with replies left over.
+- `model.respond` accepts a function that builds the reply from the call's input.
+
 ## [0.17.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.17.1) - 2026-12-22
 
 ### Fixed

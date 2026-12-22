@@ -28,6 +28,7 @@ test('looks up, then answers', async ({ run, tools, model }) => {
 | `respondWithToolCall(name, input)` | `{ type: 'tool_call', name, input }` |
 | `respondWithToolCalls(calls)` | `{ type: 'tool_calls', calls }`, for parallel tool calls |
 | `respond(result, usage?)` | Any valid `ModelResponse`, such as `{ type: 'tool_calls', text: 'Let me check.', calls }` for text next to tool calls |
+| `respond((input, signal) => result, usage?)` | A `ModelResponse` built from the call's input. It answers one call, like any other reply. |
 | `stream(chunks)` | Collects an iterable or async iterable of strings into a text response |
 | `rejectOnce(error)` | A provider failure |
 
@@ -62,6 +63,16 @@ Scripts fail loudly rather than guessing:
 - **Interrupted streams** fail.
 
 This keeps tests deterministic. If your agent makes one more model call than you expected, you find out immediately.
+
+### Unused replies
+
+When a trial ends with replies left over, the agent often stopped early or took another path. The report says so, also for one-time tool results from `resolveOnce` and `rejectOnce`:
+
+```text
+NOTE unused scripted replies: 1 model reply, 1 for tool getOrder
+```
+
+The JSON report has them as `unusedScripts` on each trial. They don't change the verdict unless you set `strictScripts: true` in the config, a suite or a test. The trial then fails. Fallback results, such as `tools.mock('getOrder', value)`, are never counted, and neither is an attempt with a live run, because live runs don't use scripts.
 
 ## Simulating provider errors
 
