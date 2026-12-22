@@ -284,12 +284,14 @@ If the model is part of your `fixture`, its hash differs as well, and a hash can
 Each pair keeps the evidence behind its status:
 
 - `fingerprints` has the original values from both reports, and `allowed` lists the declared fields that differ.
-- `unverified` lists fields that can't be confirmed but don't exclude the pair, such as an `agentHash` that neither report has. Set it in your adapter's [metadata](/guide/running-agents#run-options) to have it checked.
+- `unverified` lists fields that can't be confirmed but don't exclude the pair, such as an `agentHash` that neither report has. Set it in your adapter's [metadata](/guide/running-agents#run-options) to have it checked. `rubric` and `judge` are listed when neither report has a verdict and one of them has no passing trial, because a trial that stops early may not reach its judge. `judge` is also listed for an evaluator without [`defineJudge`](/guide/judges), because the report has only its provider and model.
 - `noted` says `config` or `test` when the settings or the test file differ. An edited assertion shows only here, so look at it before you trust a change. The test's `task` option isn't in the report either.
 
 ### What the summary counts
 
 `summary` covers matched pairs only, so a case that one report doesn't have can't move it. `summary.cases` has the number of cases with each status. Look at it too, because a small share of matched cases says little about the whole suite.
+
+A case can also leave the summary because it got worse. If every later trial fails at its first check, the inputs and judges after it are never reached. The pair is then `uncertain`, and `passRateChange` doesn't include the drop. Compare `before.counts` and `after.counts` of the uncertain pairs before you call a change safe.
 
 `passRate` is the mean of the cases' pass rates. Each case has the same weight, however many trials it had, and errors and missing trials count as not passed, as in the report. `passRateChange` is a fraction: `-0.05` is five percentage points down.
 

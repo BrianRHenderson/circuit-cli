@@ -112,13 +112,15 @@ export function caseFingerprints(saved: SavedCase): Fingerprints {
   };
 }
 
+/** The declarable fields that come from a record's provenance. */
+const provenanceFields = experimentVariables.filter((field) => field !== 'fixture' && field !== 'mode');
+
 /** The fields that some of a case's records don't have, so that its fingerprints may be incomplete. */
 export function partlyRecorded(saved: SavedCase): ReadonlySet<ComparedField> {
   const missing = new Set<ComparedField>();
   for (const { inputAvailable, provenance } of recordsOf(saved)) {
     if (!inputAvailable) missing.add('input');
-    for (const field of experimentVariables)
-      if (field !== 'fixture' && field !== 'mode' && provenance[field] === null) missing.add(field);
+    for (const field of provenanceFields) if (provenance[field] === null) missing.add(field);
   }
   return missing;
 }
@@ -132,16 +134,22 @@ function hasMask(value: unknown): boolean {
 }
 
 /** The fields whose evidence was redacted, so that equal values may stand for different ones. */
-export function redactedFields(saved: SavedCase): ('input' | 'rubric')[] {
-  const input = recordsOf(saved).some((record) => hasMask(record.input));
-  // A judge's hash is made before redaction, and covers the requirement.
-  const rubric = judgedFindings(saved).some(
-    ({ expected, evaluation }) => !evaluation.judge && (hasMask(expected) || hasMask(evaluation.criterion)),
-  );
-  return [...(input ? (['input'] as const) : []), ...(rubric ? (['rubric'] as const) : [])];
+export function redactedFields(saved: SavedCase): ReadonlySet<ComparedField> {
+  const redacted = new Set<ComparedField>();
+  for (const { input, provenance } of recordsOf(saved)) {
+    if (hasMask(input)) redacted.add('input');
+    for (const field of provenanceFields) if (hasMask(provenance[field])) redacted.add(field);
+  }
+  // A judge gets the redacted requirement, so its hash can't show a difference either.
+  for (const { expected, evaluation } of judgedFindings(saved))
+    if (hasMask(expected) || hasMask(evaluation.criterion)) redacted.add('rubric');
+  return redacted;
 }
 
 /** Whether some trial got through the whole test, so its inputs and judged requirements are all there. */
 export const ranToTheEnd = (saved: SavedCase) => saved.trials.some((trial) => trial.verdict === 'pass');
 /** Whether any trial judged something. */
 export const wasJudged = (saved: SavedCase) => judgedFindings(saved).length > 0;
+/** Whether some verdict is from a plain evaluator, whose instructions the report doesn't have. */
+export const hasUnnamedJudge = (saved: SavedCase) =>
+  judgedFindings(saved).some((finding) => evaluatorOf(finding) && !finding.evaluation.judge);

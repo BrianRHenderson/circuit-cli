@@ -250,6 +250,59 @@ describe('missing evidence', () => {
     expect(pairOf).toMatchObject({ status: 'uncertain', reasons: [{ field: 'input', problem: 'redacted' }] });
   });
 
+  it("doesn't take two redacted rubrics for the same one, also with a judge", async () => {
+    const [left, right] = await Promise.all(
+      ['one', 'two'].map(async (value) => {
+        const item = await savedCase({ rubric: `Mentions password: ${value}` });
+        return saved(redactRecord(item) as typeof item);
+      }),
+    );
+    expect(pairReports(left!, right!).pairs[0]).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'rubric', problem: 'redacted' }],
+    });
+  });
+
+  it("doesn't take two redacted tool definitions for the same ones", async () => {
+    const [left, right] = await Promise.all(
+      ['string', 'number'].map(async (type) => {
+        const item = await savedCase();
+        const { records } = item.report.trials[0]!.attempts[0]! as { records: any[] };
+        const toolDefinitions = { login: { properties: { token: { type } } } };
+        records[0] = { ...records[0], provenance: { ...records[0].provenance, toolDefinitions } };
+        return saved(redactRecord(item) as typeof item);
+      }),
+    );
+    expect(pairReports(left!, right!).pairs[0]).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'toolDefinitions', problem: 'redacted' }],
+    });
+    const declared = pairReports(left!, right!, { experiment: ['toolDefinitions'] }).pairs[0]!;
+    expect(declared.status).toBe('matched');
+    expect(declared.unverified).toContain('toolDefinitions');
+  });
+
+  it('says when no trial got as far as a judge', async () => {
+    const crash = { answers: [Error('crash')] };
+    const both = await pair({ ...crash, rubric: 'Is short' }, crash);
+    const one = await pair({ judge: null }, crash);
+    for (const { status, unverified } of [both, one]) {
+      expect(status).toBe('matched');
+      expect(unverified).toEqual(expect.arrayContaining(['rubric', 'judge']));
+    }
+    const { unverified } = await pair({ judge: null }, { judge: null });
+    expect(unverified).not.toContain('rubric');
+    expect(unverified).not.toContain('judge');
+  });
+
+  it('says when an evaluator has no judge hash', async () => {
+    const plain = { judge: evaluator('judge-1') };
+    const result = await pair(plain, plain);
+    expect(result.status).toBe('matched');
+    expect(result.unverified).toContain('judge');
+    expect((await pair({}, {})).unverified).not.toContain('judge');
+  });
+
   it('uses the fixture of a judge test, which runs no agent', async () => {
     const [left, right, other] = await Promise.all([savedCase(), savedCase(), savedCase({ fixture: { q: 2 } })]);
     for (const item of [left, right, other]) item.report.trials[0]!.attempts[0]!.records.length = 0;

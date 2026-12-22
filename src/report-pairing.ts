@@ -3,6 +3,7 @@
 import {
   caseFingerprints,
   experimentVariables,
+  hasUnnamedJudge,
   partlyRecorded,
   ranToTheEnd,
   redactedFields,
@@ -38,7 +39,10 @@ export interface CasePair {
   reasons: PairingReason[];
   /** Declared experiment variables that differ. */
   allowed: ExperimentVariable[];
-  /** Fields that neither report has for every agent run, or a declared variable that one of them doesn't have. They don't stop a match. */
+  /**
+   * What the reports can't confirm, without stopping a match: fields that neither has for every agent run,
+   * a declared variable that one doesn't have, and a rubric or judge that no trial reached or named.
+   */
   unverified: ComparedField[];
   /** The settings or the test file differ. They don't stop a match, but can explain a result. */
   noted: ('config' | 'test')[];
@@ -104,7 +108,7 @@ function compareValues(
 
 type Pair = { before: SavedCase; after: SavedCase };
 
-/** What the reports say about one field. `missing`: neither has it, or not for every agent run. */
+/** What the reports say about one field. `missing`: nothing known differs, but they can't confirm it. */
 type FieldResult = 'same' | 'changed' | 'unknown' | 'redacted' | 'missing';
 
 /** Compares one field after another. What it needs from both cases is worked out once. */
@@ -117,12 +121,14 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
   const judgeRemoved = (ended.before && !judged.before) || (ended.after && !judged.after);
 
   function judging(field: 'rubric' | 'judge'): FieldResult {
-    if (!judged.before && !judged.after) return 'same';
+    // Without a full trial on both sides, a judge may be there that no trial reached.
+    if (!judged.before && !judged.after) return ended.before && ended.after ? 'same' : 'missing';
     if (!judged.before || !judged.after) return judgeRemoved ? 'changed' : 'unknown';
     if (field === 'rubric') return compareValues(fingerprints.before.rubric, fingerprints.after.rubric, ended);
     const judges = sharedJudges(before, after);
     if (!judges.any) return 'same'; // Every requirement changed, which `rubric` says.
-    return judges.before.length ? compareValues(judges.before, judges.after, ended) : 'unknown';
+    const result = judges.before.length ? compareValues(judges.before, judges.after, ended) : 'unknown';
+    return result === 'same' && (hasUnnamedJudge(before) || hasUnnamedJudge(after)) ? 'missing' : result;
   }
   return (field: ComparedField): FieldResult => {
     const [left, right] = [fingerprints.before[field], fingerprints.after[field]];
