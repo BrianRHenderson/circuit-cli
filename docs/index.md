@@ -124,6 +124,7 @@ Circuit is one npm package with several entry points.
 | `circuit-cli/openai`, `circuit-cli/anthropic` | Wrapping an [OpenAI or Anthropic SDK client](/guide/wrapping-agents#openai-and-anthropic-sdk-agents). |
 | `circuit-cli/config` | `defineConfig` for `circuit.config.ts`. |
 | `circuit-cli/evidence` | Saving, loading, redacting, replaying and evaluating records. |
+| `circuit-cli/report` | Reading saved [JSON reports](/guide/ci#reading-a-report-in-a-script) in scripts. |
 | `circuit-cli/testing` | [Conformance checks](/guide/adapter-conformance) for adapter authors. |
 
 ## Next steps
