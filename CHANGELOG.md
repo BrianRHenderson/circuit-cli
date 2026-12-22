@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.41.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.41.0) - 2026-12-22
+
+### Added
+
+- `circuit-cli/report` reads saved JSON reports in scripts and other tools. `loadReport(path)` and `parseReport(value)` check a version 1 or 2 report and return the same shape for both: cases, trials with one final verdict, every attempt with its own records, and trial counts. Blocked trials and trials without evidence are marked. It runs in plain Node and doesn't load Vitest. See [Reading a report in a script](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-a-report-in-a-script). ([#83](https://github.com/BrianRHenderson/circuit-cli/issues/83))
+
 ## [0.40.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.40.0) - 2026-12-22
 
 ### Breaking changes

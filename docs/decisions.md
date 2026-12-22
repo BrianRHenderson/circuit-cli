@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: A reader for saved reports (0.41.0)
+
+- **One shape for every report version.** The reader keeps records and findings only under attempts, as version 2 does, so code that sums records can't count a retry's last attempt twice. **Rejected:** converting version 1 files to version 2, because a consumer would still have to know which fields repeat each other.
+- **An entry point of its own, `circuit-cli/report`.** The main entry registers matchers on Vitest, and a reporting tool shouldn't have to load a test runner. It isn't re-exported from the main entry, so there is one place to import it from.
+- **Records are checked as strictly as `loadExecution` checks them.** A report with a damaged record is refused, because leaving the record out would change the totals without a word. Fields that the view doesn't have, such as metrics, are ignored.
+- **`evidence` says `recorded`, `blocked` or `missing`.** An empty list of records has two causes, and neither is an agent that ran and returned nothing.
+
 ## 2026-12-22: Review decisions must agree with the case (0.40.0)
 
 - **A reviewed case can't be ambiguous, or decided against its own `expected`.** `reviewed` is what puts a case in the scored set, so a decision that contradicts it means one of the two is wrong, and only a person knows which. This changes the 0.25.0 rule that `reviewDecision` does nothing. **Rejected:** skipping such a case, because a smaller scored set is easy to miss.

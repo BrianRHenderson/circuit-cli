@@ -206,6 +206,47 @@ npx circuit test --save-baseline main --update-baseline
 
 A baseline doesn't cover the [state](/guide/fixtures#checking-the-record-not-just-the-trace) an agent leaves. Assert it with `toHaveState`, which decides every execution.
 
+## Reading a report in a script
+
+`circuit-cli/report` reads a saved JSON report without running a test or loading Vitest. This script prints how each case's trials ended:
+
+```js [trial-counts.mjs]
+import { loadReport } from 'circuit-cli/report';
+
+const report = await loadReport('reports/circuit.json');
+for (const { name, counts } of report.cases) {
+  console.log(`${name}: ${counts.passed} of ${counts.planned} passed, ${counts.errors} errors`);
+}
+```
+
+```sh
+npx circuit test --output json=reports/circuit.json
+node trial-counts.mjs
+```
+
+It reads the two versions of the report that exist, and returns the same shape for both. Version 2 came with Circuit 0.37.0. Any other version is an error that names the version found and the versions supported, before anything is counted. A damaged record is an error too.
+
+Each case has `trials`, and each trial has one final `verdict` and its `attempts` in order. Records and findings are only on attempts:
+
+```js
+for (const trial of report.cases[0].trials) {
+  console.log(trial.verdict); // counts once, however often it was retried
+  for (const attempt of trial.attempts) console.log(attempt.verdict, attempt.records.length);
+}
+```
+
+To total cost or tokens, retries included, add up `attempts`. To judge the result, look at the trial or at `counts`.
+
+`evidence`, on trials and attempts, says why there may be nothing to look at:
+
+| `evidence` | Meaning |
+| --- | --- |
+| `recorded` | The agent ran. Its record has `outputAvailable: true` even when the output is empty. |
+| `blocked` | The setup was refused, such as live mode without a live adapter. The reasons are in the case's `configurationErrors`. |
+| `missing` | No agent run was recorded, such as when the test failed before its first `run`. |
+
+`counts.missing` is something else: planned trials that never got an outcome. A skipped test and a plain Vitest test have no trials at all. See the [API](/reference/api#circuit-cli-report) for every field.
+
 ## Where to keep baselines
 
 The baseline directory must exist in CI. Either commit `.circuit/baselines/` to the repository, or restore it from a cache or artifact produced on your main branch.

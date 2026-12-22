@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import type { WorkerSettings } from './worker-settings.js';
 import { stableId } from './identity.js';
-import { REPORT_VERSION } from './report.js';
+import { REPORT_VERSIONS } from './report-version.js';
 import { ENGINE_ID_SOURCE, type RunnerCase } from './runner/types.js';
 
 // Parse only selection fields. The report is never used as configuration.
 const reportSchema = z.object({
   // Version 1 holds the same selection fields, so an older report can still be rerun.
-  version: z.literal([1, REPORT_VERSION]),
+  version: z.literal(REPORT_VERSIONS),
   cases: z.array(
     z.object({
       id: z.string().min(1),

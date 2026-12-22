@@ -184,6 +184,14 @@ test('trial override', async ({run}) => {
   );
   assert.match(invoke(['replay', artifact, '--check', 'check.mjs']), /"verdict":"pass"/);
   const failure = invokeJson(['test', '-t', 'soft checks|insufficient coverage', '--reporter', 'json'], 1);
+  await writeFile(join(dir, 'failure.json'), JSON.stringify(failure));
+  await writeFile(
+    join(dir, 'counts.mjs'),
+    `import { loadReport } from '${packageName}/report';
+const { cases } = await loadReport('failure.json');
+console.log('failed trials:', cases.reduce((total, { counts }) => total + counts.failed, 0));`,
+  );
+  assert.match(run('counts.mjs', [], dir), /failed trials: 1/);
   const failedTrial = failure.cases.find((c) => c.name === 'soft checks').report.trials[0];
   assert.equal(failedTrial.attempts[0].findings.length, 2);
   assert.equal(failedTrial.verdict, 'fail');

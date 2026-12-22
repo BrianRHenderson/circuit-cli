@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
@@ -44,6 +44,10 @@
     "./evidence": {
       "types": "./dist/evidence.d.ts",
       "import": "./dist/evidence.js"
+    },
+    "./report": {
+      "types": "./dist/report-reader.d.ts",
+      "import": "./dist/report-reader.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
