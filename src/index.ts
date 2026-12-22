@@ -376,8 +376,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
   function each<T>(input: readonly T[] | DatasetSelection<T>, options: CircuitEachOptions = {}) {
     const selection = Array.isArray(input) ? undefined : (input as DatasetSelection<T>);
     const rows = (selection ? selection.rows : input) as readonly T[];
-    return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>) => {
-      if (typeof fn !== 'function') throw Error('Pass the options with the rows: test.each(rows, options)(name, callback).');
+    return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>, ...rest: unknown[]) => {
+      // Vitest takes options before the callback, or a timeout after it. Both would be lost here.
+      if (typeof fn !== 'function' || rest.length) throw Error('Pass the options, such as timeout, with the rows: test.each(rows, options)(name, callback).');
       rows.forEach((row, index) => {
         const caseId =
           row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'

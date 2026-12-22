@@ -42,8 +42,10 @@ unit('test.extend says what to use instead', () => {
 });
 
 unit('options in the wrong place are refused', () => {
-  const register = test.each([1]) as unknown as (name: string, options: object, fn: () => void) => void;
-  expect(() => register('row %i', { trials: 2 }, () => {})).toThrow('test.each(rows, options)(name, callback)');
+  const register = test.each([1]) as unknown as (name: string, ...rest: unknown[]) => void;
+  const place = 'test.each(rows, options)(name, callback)';
+  expect(() => register('row %i', { trials: 2 }, () => {})).toThrow(place);
+  expect(() => register('row %i', () => {}, 5000)).toThrow(place);
 });
 
 // Checked by the compiler: each form keeps the type of its rows.

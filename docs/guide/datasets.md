@@ -81,6 +81,8 @@ test.each(cases, { trials: 5, minPassRate: 0.8, task: 'Answer refund questions.'
 
 `test.for` does the same as `test.each`.
 
+Rows must be plain JSON, because each one is hashed. A function, a `Date` or an `undefined` property is an error when the file loads. Put a key in the row instead, and look the value up in the callback.
+
 Each test's baseline identity comes from the test name and the case ID, and the row is hashed as its fixture, so a changed row shows up as a changed fixture in comparisons.
 
 ## Selecting cases
