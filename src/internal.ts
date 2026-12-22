@@ -81,6 +81,14 @@ export function verdictForName(name?: string): Verdict {
   return 'error';
 }
 
+/** Fails a trial for what happened in it, though no assertion threw. Not an error: it counts against the pass rate. */
+export class TrialFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CircuitFailure';
+  }
+}
+
 /** Per-run and per-test budget limits: counts are integers, cost is a decimal. */
 export const budgetSchema = z.strictObject({
   modelCalls: z.int().nonnegative().optional(),

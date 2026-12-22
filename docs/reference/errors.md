@@ -54,7 +54,7 @@ throw new InfrastructureError('fixture database unavailable');
 
 ### `ForbiddenToolError`
 
-What the agent receives when it calls a tool blocked with `tools.forbid`. The trace records a `tool.blocked` event.
+What the agent receives when it calls a tool blocked with `tools.forbid`. The trace records a `tool.blocked` event, and the attempt [fails the trial](/guide/mocking-tools#forbidden-tools).
 
 ## How errors map to verdicts
 
@@ -62,6 +62,7 @@ What the agent receives when it calls a tool blocked with `tools.forbid`. The tr
 | --- | --- |
 | Vitest assertion failure, `AssertionError` | `fail` |
 | `ExecutionError` with `origin: 'agent'` (the agent threw or timed out) or `origin: 'budget'` (it reached a `budget` or `testBudget`) | `fail` |
+| A [forbidden tool](/guide/mocking-tools#forbidden-tools) was called without `allowAttempt`, also when nothing was thrown or an `InconclusiveError` was | `fail` |
 | `InconclusiveError` | `inconclusive` |
 | `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'harness'` or `origin: 'evidence'` | `error` |
 | `ConfigurationError`, also when the test caught it | `error`; the remaining trials are blocked |
@@ -78,7 +79,8 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Unmocked tool "x" was blocked.` | The agent called a tool with no mock in mock mode | Add `tools.mock('x', …)` |
 | `Adapter "<name>" requires capabilities.live: true for live mode.` | The adapter has not opted into live calls | Use a live-capable adapter with `capabilities.live: true` or run in mock mode. Wrap plain functions with `defineAdapter` for live use. |
 | `Unconfigured live tool "x" was blocked. …` | Live mode, no handler. `tools.mock` applies only in mock mode. | Add `tools.intercept('x', …)` |
-| `Forbidden tool "x" was blocked before execution.` | `tools.forbid('x')` | Intended. Assert on it. |
+| `Forbidden tool "x" was blocked before execution.` | `tools.forbid('x')` | Intended. The agent gets this error. |
+| `The agent tried to call forbidden tool "x". …` | The agent called it, even if it handled the error | Fix the agent, or use `tools.forbid('x', { allowAttempt: true })` to test how it recovers |
 | `No scripted response remains for tool "x".` | The mock's queue ran out with no fallback | Add `.resolve(…)` or more `resolveOnce` |
 | `No scripted model response remains; live fallback is disabled.` | More model calls than scripted responses | Script more responses, or check for a loop |
 | `wrapOpenAI blocked POST … in mock mode. Only chat.completions.create can be scripted.` (or `wrapAnthropic`, `messages.create`) | The agent called another SDK method through a wrapped client in mock mode | Use the named method, or route the call through [`context.callModel`](/guide/wrapping-agents#a-hand-written-agent-loop) |

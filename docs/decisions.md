@@ -2,6 +2,15 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Decided results stand, and forbidden tools stay forbidden (0.21.0)
+
+- **A met pass rate is a pass.** With 4 of 5 passed at `minPassRate: 0.6`, the fifth trial can't change the result. **Rejected:** inconclusive on any unclear trial, which made long live runs fail over one unsure judge.
+- **An undecided critical criterion still blocks a pass.** It could be a violation, and one violation fails the test at any pass rate, so the result isn't decided yet. It is inconclusive and not a failure, as since 0.13.0.
+- **Calling a forbidden tool fails the trial.** The author said it must not happen. An agent that catches the error has still tried. `allowAttempt` opts out for one tool. **Rejected:** a warning first, because a test that passes while the agent tries to delete data is the problem itself.
+- **It is a failure, not a critical violation.** It counts against the pass rate like any other. Use `critical` for zero tolerance.
+- **Unmocked tools don't fail the trial.** Nobody said the agent must not call them.
+- **An outage after the attempt isn't retried.** A retry would replace the attempt that broke the rule.
+
 ## 2026-12-22: Every form of `test` runs through Circuit (0.20.0)
 
 - **`test.for` is `test.each`.** A test written with it ran once per row whatever `trials` said, and it was missing from the report. **Rejected:** removing it, because people who know Vitest reach for it.

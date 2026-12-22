@@ -73,6 +73,12 @@ tools.forbid('deleteAccount');
 
 A forbidden tool is blocked **before** it runs, in both mock and live mode, for the rest of the trial. The agent receives a `ForbiddenToolError` and the trace records a `tool.blocked` event, which fails `toHaveNoToolErrors()` and is visible to every other matcher.
 
+In a Circuit test, the attempt also **fails the trial**, even when the agent handles the error and carries on. To test how an agent recovers, allow the attempt. The tool is still blocked:
+
+```ts
+tools.forbid('deleteAccount', { allowAttempt: true });
+```
+
 ## Unmocked tools
 
 In mock mode, a tool with no mock is also blocked before dispatch (`Unmocked tool "name" was blocked.`). In live mode, the same applies to a tool with no `intercept` handler. There is no silent fallback to a real implementation.

@@ -356,7 +356,7 @@ export async function runAgent<I, O>(
       const name = z.string().trim().min(1).parse(toolName),
         operationId = randomUUID();
       const request = record({ type: 'tool.requested', operationId, name, input: args }, parentId);
-      const blocked = env.tools.blockedReason(name, mode);
+      const blocked = env.tools.refuse(name, mode);
       if (blocked) {
         record(
           {
