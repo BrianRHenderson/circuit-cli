@@ -89,7 +89,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Cost budget exhausted or usage unknown.` | Cost limit hit, or usage not reported | Report usage from your provider |
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
 | `Trial timed out after … ms. …` | Setup, the runs and the judge calls together took longer than the [trial limit](/guide/budgets#trial-limit) | Raise `trialTimeout`, or fix what hangs |
-| `Evaluator request timed out after … ms. …` | A judge's provider didn't answer in time | Raise the evaluator's `timeout`, or set `retries` |
+| `Model request timed out after … ms. …` | The provider of a judge or of `circuit generate`'s generator didn't answer in time | Raise the evaluator's `timeout` or `generator.timeout`. In a test, `retries` also helps |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |

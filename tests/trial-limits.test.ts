@@ -126,7 +126,7 @@ describe('a judge has its own limit', () => {
   test('the error names the limit and can be retried', async () => {
     const error = await ask((_url, init) => untilAborted(init!.signal!));
     expect(error).toBeInstanceOf(InfrastructureError);
-    expect(error).toMatchObject({ message: "Evaluator request timed out after 20 ms. Raise the evaluator's timeout option." });
+    expect(error).toMatchObject({ message: 'Model request timed out after 20 ms. Raise its timeout option.' });
   });
 
   test('the limit covers reading the reply', async () => {

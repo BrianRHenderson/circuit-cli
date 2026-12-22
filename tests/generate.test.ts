@@ -516,6 +516,15 @@ export default defineJudge({
 });
 
 describe('createStructuredModel', () => {
+  it('reports a slow generator without calling it an evaluator', async () => {
+    const fetch: typeof globalThis.fetch = (_url, init) =>
+      new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+    const model = createStructuredModel({ provider: 'openai', model: 'm', apiKey: 'k', timeout: 20, fetch });
+    await expect(model({ system: 's', user: 'u', schema: {}, schemaName: 'judge_cases' })).rejects.toThrow(
+      /^Model request timed out after 20 ms\. Raise its timeout option\.$/,
+    );
+  });
+
   it('sends the prompt schema to the named provider with the environment key', async () => {
     const bodies: any[] = [];
     const headers: Record<string, string>[] = [];
