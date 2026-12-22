@@ -86,6 +86,16 @@ Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. 
 
 Prints a usage summary. `circuit help <command>`, or `--help` after any command, lists that command's options.
 
+### Removed commands
+
+These commands exit with `2` and print what to do instead:
+
+| Command | Removed in | Instead |
+| --- | --- | --- |
+| `circuit generate` | 0.24.0 | [Draft cases with a model](/guide/judge-tests#drafting-cases-with-a-model) and save them in the case file, unreviewed |
+| `circuit review` | 0.25.0 | [Review the case file](/guide/judge-tests#reviewing-cases) in an editor |
+| `circuit compare` | 0.31.0 | Save and compare [baselines](/guide/ci#baselines) in future runs. This can't compare two existing report files. |
+
 ## Options
 
 These apply to `test` and `list`, and `--env-file` and `--circuit-config` also to `inspect`, `replay` and `diff`. Those three and `init` refuse any option that isn't theirs. CLI flags take precedence over every config layer.

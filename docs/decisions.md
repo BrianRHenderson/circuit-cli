@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Retired commands name their replacement (0.41.1)
+
+- **The hints are apart from the command table.** Help and the check for flags come from that table, so a retired command there would look like one that works. The lookup of a command's name is the only place that asks for a hint, and it comes before flags and the config are read. **Rejected:** aliases that run the replacement, because none of the three has one that does the same.
+- **The message is fixed text.** It never repeats the arguments, which can hold paths or keys.
+
 ## 2026-12-22: A reader for saved reports (0.41.0)
 
 - **One shape for every report version.** The reader keeps records and findings only under attempts, as version 2 does, so code that sums records can't count a retry's last attempt twice. **Rejected:** converting version 1 files to version 2, because a consumer would still have to know which fields repeat each other.
