@@ -94,7 +94,7 @@ test('live smoke', { mode: 'live', trials: 3 }, async ({ run, tools }) => {
 
 ## OpenAI and Anthropic SDK agents
 
-If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Other methods, such as the Responses API or `messages.stream`, are not intercepted and call the API directly, so route your agent through the wrapped method. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
+If your agent calls the OpenAI or Anthropic SDK directly and runs its own tool loop, wrap the client and the tool functions you already pass in. `wrapOpenAI` and `wrapAnthropic` return the same client with only `chat.completions.create` or `messages.create` replaced. Other methods, such as the Responses API or `embeddings.create`, can't be scripted. In mock mode they are blocked before any request is sent, and the execution fails with an error that names the request. In live mode they call the API directly and aren't recorded, so route your agent through the wrapped method. `withOptions()` returns another wrapped client. Replies keep the SDK's own shape, so your loop's code and types don't change. `controlledTools` returns functions with the same names and signatures as your tools, routed through Circuit.
 
 ```ts [src/agent.ts]
 export async function answer(question: string, client: OpenAI, tools: typeof supportTools) {
@@ -117,7 +117,7 @@ const agent = defineAdapter<string, string>({
 
 In mock mode the wrapped client returns your scripted replies, shaped as OpenAI chat completions or Anthropic messages, and never calls the API. In live mode it calls the real method and records the token counts; pass `{ pricing }` to estimate cost. In live mode, tools run only when the test intercepts them, for example `tools.intercept('getOrder', supportTools.getOrder)`.
 
-`circuit-cli/anthropic` exports `wrapAnthropic` the same way. Both are non-streaming: a request with `stream: true` fails. A reply with a refusal, or with no text and no tool calls, fails the call with a message that says so. The wrapped method returns a plain promise, so SDK extras such as `.withResponse()` aren't available on it. Neither SDK is a dependency of Circuit; the wrappers work with any client that has the same method.
+`circuit-cli/anthropic` exports `wrapAnthropic` the same way. Both are non-streaming: a request with `stream: true` fails. A reply with a refusal, or with no text and no tool calls, fails the call with a message that says so. The wrapped method returns a plain promise, so SDK extras such as `.withResponse()` aren't available on it. Neither SDK is a dependency of Circuit; the wrappers work with any client that has the same method. The mock-mode block needs the SDK's own `withOptions` method, so a hand-written client's other methods still run as they are.
 
 ## A hand-written agent loop
 

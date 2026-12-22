@@ -66,6 +66,11 @@ export interface ExecutionContext {
     event: Extract<Observation, { type: 'message' | 'memory.read' | 'memory.write' | 'output' }>,
   ): string;
   readonly lastModelEventId: string | undefined;
+  /**
+   * Fails the execution with `error` as a `harness` error, even if the agent catches what follows.
+   * For adapters and wrappers that have to stop a call Circuit can't control.
+   */
+  fault?(error: Error): void;
 }
 export interface RunOptions<I> {
   input: I;
@@ -340,6 +345,7 @@ export async function runAgent<I, O>(
     get lastModelEventId() {
       return lastModel;
     },
+    fault: harnessFatal,
     observe(event) {
       signal.throwIfAborted();
       if (event.type === 'message') {

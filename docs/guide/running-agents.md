@@ -144,6 +144,7 @@ Supported types are `message`, `memory.read`, `memory.write` and `output`.
 | `history` | Prior messages in a conversation |
 | `mode` | `'mock'` or `'live'` |
 | `lastModelEventId` | ID of the most recent model event, handy as a `parentId` |
+| `fault(error)` | Fails the execution with a `harness` error, even if the agent catches what follows. For a wrapper that has to stop a call Circuit can't control. |
 
 ## Run options
 

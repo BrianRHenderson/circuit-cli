@@ -16,6 +16,40 @@ function fakeFetch(body: unknown) {
   };
   return { fetch, requests };
 }
+/** Every method of the client and its resources, such as `chat.completions.parse`, with its owner. */
+function publicMethods(root: object) {
+  const methods: { name: string; call: () => unknown }[] = [];
+  const seen = new Set<unknown>();
+  const walk = (owner: any, path: string[]) => {
+    if (seen.has(owner)) return;
+    seen.add(owner);
+    for (let proto = Object.getPrototypeOf(owner); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto))
+      for (const key of Object.getOwnPropertyNames(proto)) {
+        const method = Object.getOwnPropertyDescriptor(proto, key)!.value;
+        if (typeof method !== 'function' || key === 'constructor' || key.startsWith('_')) continue;
+        // Resource methods take different arguments; plain objects and IDs get most of them to send.
+        if (path.length) methods.push({ name: [...path, key].join('.'), call: () => owner[key]('id', { model: 'm', messages: [], stream: false }, {}) });
+        if (path.length) methods.push({ name: [...path, key].join('.'), call: () => owner[key]({ model: 'm', messages: [], input: 'x' }, {}) });
+      }
+    for (const [key, value] of Object.entries(owner))
+      if (value && typeof value === 'object' && '_client' in value) walk(value, [...path, key]);
+  };
+  walk(root, []);
+  return methods;
+}
+/** Calls every method, ignoring failures, and waits for anything a stream helper started. */
+async function callAll(client: object) {
+  const methods = publicMethods(client);
+  for (const { call } of methods)
+    try {
+      const pending = call() as { done?: () => Promise<unknown> } | undefined;
+      await Promise.race([
+        Promise.allSettled([pending, pending?.done?.()]),
+        new Promise((resolve) => setTimeout(resolve, 50)),
+      ]);
+    } catch {}
+  return new Set(methods.map(({ name }) => name));
+}
 function adapter(execute: (ctx: ExecutionContext) => Promise<unknown>) {
   return defineAdapter<string, unknown>({
     name: 'contract',
@@ -75,6 +109,114 @@ describe('wrapOpenAI with the openai package', () => {
     );
     expect(requests).toHaveLength(0);
     expect(record.output).toEqual({ name: 'getOrder', arguments: '{"id":"ORD-1"}' });
+  });
+});
+
+describe('mock mode keeps every SDK method off the network', { timeout: 60000 }, () => {
+  /** Some stream helpers reject a promise nobody holds, which Vitest would report as an error. */
+  async function ignoringOrphans(run: () => Promise<unknown>) {
+    const listeners = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
+    try {
+      return await run();
+    } finally {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      process.removeAllListeners('unhandledRejection');
+      for (const listener of listeners) process.on('unhandledRejection', listener);
+    }
+  }
+  const clients = {
+    openai: (fetch: typeof globalThis.fetch) => new OpenAI({ apiKey: 'test', adminAPIKey: 'test', fetch, maxRetries: 0 }),
+    anthropic: (fetch: typeof globalThis.fetch) => new Anthropic({ apiKey: 'test', fetch, maxRetries: 0 }),
+  };
+  const wrap = (client: OpenAI | Anthropic, ctx: ExecutionContext) =>
+    client instanceof OpenAI ? wrapOpenAI(client, ctx) : wrapAnthropic(client, ctx);
+
+  test.each([
+    ['openai', ['chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create']],
+    ['anthropic', ['messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list']],
+  ] as const)('%s', async (name, expected) => {
+    // The unwrapped client shows that the walk really does send requests.
+    const control = fakeFetch({});
+    const names = await ignoringOrphans(() => callAll(clients[name](control.fetch)));
+    expect([...(names as Set<string>)]).toEqual(expect.arrayContaining([...expected]));
+    expect(control.requests.length).toBeGreaterThan(20);
+
+    const { fetch, requests } = fakeFetch({});
+    const agent = adapter(async (ctx) => {
+      await callAll(wrap(clients[name](fetch), ctx));
+      return 'done';
+    });
+    await ignoringOrphans(() => expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow());
+    expect(requests).toHaveLength(0);
+  });
+
+  test('names the blocked request, even when the agent catches the SDK error', async () => {
+    const { fetch, requests } = fakeFetch({});
+    const agent = adapter(async (ctx) => {
+      const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx);
+      return client.responses.create({ model: 'm', input: 'hi' }).then(() => 'sent', () => 'recovered');
+    });
+    await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toMatchObject({
+      origin: 'harness',
+      message: expect.stringContaining(
+        'wrapOpenAI blocked POST https://api.openai.com/v1/responses in mock mode. Only chat.completions.create can be scripted.',
+      ),
+    });
+    expect(requests).toHaveLength(0);
+  });
+
+  test('withOptions keeps the wrapping, even with its own fetch', async () => {
+    const { fetch, requests } = fakeFetch({});
+    const env = createEnvironment();
+    env.model.respondWithText('one').respondWithText('two');
+    const record = await runAgent(
+      adapter(async (ctx) => {
+        const openai = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx).withOptions({ timeout: 5, fetch });
+        const anthropic = wrapAnthropic(new Anthropic({ apiKey: 'test', fetch }), ctx).withOptions({ timeout: 5, fetch });
+        const a = await openai.chat.completions.create({ model: 'm', messages: [] });
+        const b = await anthropic.messages.create({ model: 'm', max_tokens: 1, messages: [] });
+        return [a.choices[0]!.message.content, b.content[0]];
+      }),
+      { input: 'x' },
+      env,
+    );
+    expect(record.output).toEqual(['one', { type: 'text', text: 'two' }]);
+    const leak = adapter((ctx) =>
+      wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx).withOptions({ fetch }).embeddings.create({ model: 'm', input: 'x' }),
+    );
+    await expect(runAgent(leak, { input: 'x' }, createEnvironment())).rejects.toThrow('wrapOpenAI blocked POST');
+    expect(requests).toHaveLength(0);
+  });
+
+  test('covers a subclass whose constructor drops the options', async () => {
+    const { fetch, requests } = fakeFetch({});
+    class TeamClient extends OpenAI {
+      constructor() {
+        super({ apiKey: 'test', fetch, maxRetries: 0 });
+      }
+    }
+    const agent = adapter((ctx) => wrapOpenAI(new TeamClient(), ctx).models.list());
+    await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow('wrapOpenAI blocked GET');
+    expect(requests).toHaveLength(0);
+  });
+
+  test('live mode still sends through withOptions', async () => {
+    const { fetch, requests } = fakeFetch({
+      id: 'x', object: 'chat.completion', created: 0, model: 'm',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'live', refusal: null } }],
+    });
+    const record = await runAgent(
+      adapter(async (ctx) => {
+        const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).withOptions({ baseURL: 'https://gateway.test/v1' });
+        return (await client.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
+      }),
+      { input: 'x', mode: 'live' },
+      createEnvironment(),
+    );
+    expect(record.output).toBe('live');
+    expect(record.metrics).toMatchObject({ modelCalls: 1 });
+    expect(requests.map((r) => r.url)).toEqual(['https://gateway.test/v1/chat/completions']);
   });
 });
 

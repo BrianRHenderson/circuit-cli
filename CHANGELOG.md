@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.9.0
+## [0.9.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.9.1) - 2026-12-22
+
+### Fixed
+
+- `wrapOpenAI` and `wrapAnthropic` no longer let other SDK methods reach the network in mock mode. Calls such as `chat.completions.parse`, `responses.create`, `embeddings.create` or `beta.messages.create` used to send real, paid requests that the record didn't show. They now fail the execution with a `harness` error (exit 2) that names the blocked request, even if the agent catches the SDK's connection error. Live mode is unchanged.
+- `withOptions()` on a wrapped client returns another wrapped client instead of crashing with "Cannot read private member".
+
+### Added
+
+- `ExecutionContext` has an optional `fault(error)` method for adapters that have to stop a call Circuit can't control.
+
+## [0.9.0](https://www.npmjs.com/package/circuit-cli/v/0.9.0) - 2026-12-22
 
 ### Breaking changes
 

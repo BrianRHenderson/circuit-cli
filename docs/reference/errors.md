@@ -73,6 +73,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Forbidden tool "x" was blocked before execution.` | `tools.forbid('x')` | Intended. Assert on it. |
 | `No scripted response remains for tool "x".` | The mock's queue ran out with no fallback | Add `.resolve(…)` or more `resolveOnce` |
 | `No scripted model response remains; live fallback is disabled.` | More model calls than scripted responses | Script more responses, or check for a loop |
+| `wrapOpenAI blocked POST … in mock mode. Only chat.completions.create can be scripted.` (or `wrapAnthropic`, `messages.create`) | The agent called another SDK method through a wrapped client in mock mode | Use the named method, or route the call through [`context.callModel`](/guide/wrapping-agents) |
 | `No live model provider connected.` | Live mode with no provider | `model.connect(…)` or pass `model` to the adapter |
 | `Agent failed: Invalid budget: …` | A `budget` passed straight to `runAgent`, to the native `run` fixture, or to `new BudgetLedger` has an unknown key, a negative value, or a fractional `steps` or `modelCalls`. (A bad `budget` or `testBudget` in config, or in `run` inside a Circuit test, fails earlier with a `ZodError` from config validation.) | Use only `steps` and `modelCalls` (whole numbers) and `cost` |
 | `Invalid modelCalls limit.` (and other metrics) | A metric matcher such as `toHaveModelCallsAtMost` got a negative or fractional count | Pass a whole number. `toCostAtMost` and `toCompleteWithin` accept decimals |
