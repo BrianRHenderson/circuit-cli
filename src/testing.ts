@@ -24,19 +24,24 @@ export interface ParallelScenario<I, O> extends Scenario<I, O> {
   first: unknown;
   second: unknown;
 }
+export interface ModelScenario<I, O> extends Scenario<I, O> {
+  /** The model's scripted text, for an adapter that parses it. Defaults to a plain sentence. */
+  reply?: string;
+}
 export interface ConformanceFixtures<I, O> {
   /** Supplies declarations; scenario factories must declare the same capabilities. */
   createAdapter: () => Adapter<I, O>;
   cancellation?: () => CancellationScenario<I, O>;
   blockedTool?: () => BlockScenario<I, O>;
   parallelTools?: () => ParallelScenario<I, O>;
-  modelUsage?: () => Scenario<I, O>;
+  modelUsage?: () => ModelScenario<I, O>;
   /** Maximum wait for each phase, in milliseconds. Defaults to 1000. */
   timeout?: number;
 }
 export interface ConformanceResult {
   scenario: string;
-  status: 'pass' | 'fail' | 'unsupported';
+  /** `unverified`: declared, but these offline probes can't check it. */
+  status: 'pass' | 'fail' | 'unverified' | 'unsupported';
   diagnostic: string;
 }
 const usage = { tokens: 17, cost: 0.125, source: 'provider' as const };
@@ -230,7 +235,7 @@ export async function checkAdapterConformance<I, O>(
     fixtures.modelUsage,
     async (f) => {
       const env = createEnvironment();
-      env.model.respondWithText('conformance response', usage);
+      env.model.respondWithText(f.reply ?? 'conformance response', usage);
       const record = await runAgent(f.adapter, { input: f.input, mode: 'mock', timeout }, env).catch(
         execution,
       );
@@ -261,16 +266,16 @@ export async function checkAdapterConformance<I, O>(
     const declared = caps[name] === true || caps[name] === 'complete' || caps[name] === 'partial';
     add(
       name,
-      declared ? 'fail' : 'unsupported',
+      declared ? 'unverified' : 'unsupported',
       declared
-        ? 'Declared capability cannot be verified by this offline helper; separate verification is required.'
+        ? 'Declared capability cannot be verified by this offline helper. Verify it separately.'
         : 'Capability is not declared.',
     );
   }
   if (caps.tools === 'partial' || caps.models === 'partial' || caps.usage === 'partial')
     add(
       'partialCoverage',
-      'unsupported',
+      'unverified',
       'Passing probes do not establish complete coverage for partial declarations.',
     );
   return results;

@@ -35,7 +35,14 @@ if (results.some((result) => result.status === 'fail')) {
 }
 ```
 
-Each result is `{ scenario, status, diagnostic }`, where `status` is `'pass'`, `'fail'` or `'unsupported'`.
+Each result is `{ scenario, status, diagnostic }`, where `status` is one of:
+
+| Status | Meaning |
+| --- | --- |
+| `pass` | The probe saw the declared behaviour |
+| `fail` | The probe saw something else, or a declared capability has no fixture |
+| `unverified` | Declared, but an offline probe can't check it. Verify it separately. |
+| `unsupported` | Not declared |
 
 ## Probes
 
@@ -91,6 +98,18 @@ parallelTools: () => ({
 
 `first` and `second` are the two distinct inputs the adapter should send. The probe mocks the tool and releases the responses in reverse order.
 
+### `modelUsage`
+
+```ts
+modelUsage: () => ({
+  adapter: createAdapter(),
+  input: 'Is the claim valid?',
+  reply: '{"verdict":"valid"}',
+}),
+```
+
+`reply` is the text the scripted model answers with. Set it when the adapter parses the model's answer, such as JSON. The default is a plain sentence. The adapter must call the model exactly once.
+
 ## Options
 
 | Option | Description |
@@ -104,8 +123,8 @@ Each scenario's `cleanup` callback must release any work it started. It runs eve
 
 - Probes use mock mode and controlled tool and model responses. The helper never enables live mode.
 - A pass applies to the exercised fixture only, not every path through the adapter.
-- Partial declarations don't become complete coverage. With any `'partial'` coverage, the results include a `partialCoverage` entry saying so.
-- Memory, messages, conversation, streaming, model interception and live behavior can't be verified by this helper. When an adapter declares one of these, the result is a `fail` that asks you to verify it separately.
+- Partial declarations don't become complete coverage. With any `'partial'` coverage, the results include an `unverified` `partialCoverage` entry saying so.
+- Memory, messages, conversation, streaming, model interception and live behavior can't be verified by this helper. When an adapter declares one of these, the result is `unverified`.
 - Diagnostics never include fixture values or exception text, so results are safe to log.
 
 ::: warning Keep fixtures offline

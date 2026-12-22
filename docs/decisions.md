@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Conformance has an unverified status (0.19.0)
+
+- **A declaration the helper can't check is `unverified`.** It used to be `fail`, so a correct adapter could never pass, and people learned to ignore failures. **Rejected:** `unsupported`, because that means the adapter doesn't declare the capability.
+- **A missing fixture is still a `fail`.** The helper can check that capability, and the author can supply what it needs.
+- **The model probe's reply is text only.** The probe is about recording one model call and its usage. **Rejected:** scripted tool calls, which the tool probes already cover.
+
 ## 2026-12-22: Unused scripted replies are reported (0.18.0)
 
 - **Reported by default, a failure only with `strictScripts`.** Existing suites may script spare replies on purpose. **Rejected:** failing by default, which would break those suites over a test's setup instead of the agent.

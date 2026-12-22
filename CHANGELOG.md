@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.19.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.19.0) - 2026-12-22
+
+### Breaking changes
+
+- `checkAdapterConformance` reports a declared capability that it can't check offline, such as `live` or `conversation`, as `unverified` instead of `fail`. The `partialCoverage` entry is `unverified` instead of `unsupported`. If you relied on `fail` as a reminder to verify these yourself, look for `unverified`.
+
+### Added
+
+- The `modelUsage` conformance fixture accepts `reply`, the text the scripted model answers with. Adapters that parse JSON can now pass that probe.
+
 ## [0.18.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.18.0) - 2026-12-22
 
 ### Added
