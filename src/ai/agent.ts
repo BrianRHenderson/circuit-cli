@@ -11,7 +11,7 @@ export interface AIOptions {
   instructions?: string;
   tools?: Record<string, z.ZodType<Record<string, unknown>>>;
   maxSteps?: number;
-  /** Guaranteed maximum cost of each provider call, in the run currency. */
+  /** The highest cost of one provider call, in the run currency. */
   maxModelCallCost?: number;
   temperature?: number;
   seed?: number;

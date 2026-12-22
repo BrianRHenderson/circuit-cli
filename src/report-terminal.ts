@@ -1,7 +1,6 @@
 // The terminal reporter. Compact by default: a one-trial pass is one line, a failure prints its
 // cause once, and a summary closes the run. `verbose` prints every count, both intervals and every
 // failed trial's timeline.
-import { unitsToCost } from './run-budget.js';
 import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
 import type { StateEntry } from './records.js';
@@ -251,33 +250,17 @@ function baselineLines(run: RunReport): string[] {
   }
   return lines;
 }
-/** A cost from the run budget's ledger, which counts in billionths. */
-function cost(units: string) {
-  return readable(unitsToCost(BigInt(units)));
-}
-/** The run budget: one line per scope that was limited or used, then what it stopped. */
-function runBudgetLines(budget: NonNullable<RunReport['runBudget']>): string[] {
-  const lines = ['Run budget (' + budget.enforcement + ')'];
-  for (const name of ['overall', 'agent', 'evaluator'] as const) {
-    const scope = budget[name];
-    const limited = scope.modelCallsLimit !== null || scope.costLimitUnits !== null;
-    if (name !== 'overall' && !limited && !scope.calls) continue;
-    const parts = [
-      scope.modelCallsLimit === null
-        ? plural(scope.calls, 'model call')
-        : scope.calls + ' of ' + plural(scope.modelCallsLimit, 'model call'),
-      'cost ' + cost(scope.spentUnits) + (scope.costLimitUnits === null ? '' : ' of ' + cost(scope.costLimitUnits)),
-      ...(scope.pendingUnits === '0' ? [] : [cost(scope.pendingUnits) + ' reserved']),
-      ...(scope.missingCosts ? [plural(scope.missingCosts, 'call') + ' without a confirmed cost'] : []),
-      ...(scope.overrunUnits === '0' ? [] : ['over by ' + cost(scope.overrunUnits)]),
-    ];
-    lines.push('  ' + name + ': ' + parts.join(', '));
-  }
-  const reasons = new Map<string, number>();
-  for (const { reason } of budget.blocked) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
-  for (const [reason, count] of reasons) lines.push('  blocked ' + plural(count, 'call') + ': ' + reason);
-  if (budget.halted) lines.push('  halted: ' + budget.halted);
-  return lines;
+/** The run budget: what the run used of it, then what it stopped. */
+function runBudgetLines({ modelCalls, cost, limit, blocked, reason }: NonNullable<RunReport['runBudget']>): string[] {
+  const spent = cost === null ? 'unknown' : readable(cost);
+  const used = [
+    limit.modelCalls === undefined ? plural(modelCalls, 'model call') : modelCalls + ' of ' + plural(limit.modelCalls, 'model call'),
+    'cost ' + spent + (limit.cost === undefined ? '' : (cost === null ? ', limit ' : ' of ') + readable(limit.cost)),
+  ];
+  return [
+    'Run budget: ' + used.join(', '),
+    ...(blocked ? ['  blocked ' + plural(blocked, 'call') + ': ' + reason] : []),
+  ];
 }
 /** "5 tests: 3 passed, 1 failed, 1 inconclusive (1.2 s)", leaving out zero counts. */
 export function runSummary(run: RunReport, durationMs?: number) {

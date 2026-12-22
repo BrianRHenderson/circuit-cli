@@ -1,6 +1,6 @@
 import { manifest } from './package.js';
-import { budgetRequest } from './run-budget-ipc.js';
 import { admitCall, chargeAll } from './budget-ledger.js';
+import { countedCost } from './run-budget.js';
 import { OutageDetector } from './outages.js';
 import { mutableCopy } from './plain-json.js';
 import { eventSchema, recordVersion } from './records.js';
@@ -95,7 +95,10 @@ export interface Adapter<I, O> {
   name: string;
   capabilities: Capabilities;
   metadata?: Partial<Metadata>;
-  /** Guaranteed upper bound for each model dispatch, in the run currency. */
+  /**
+   * The highest cost of one model call, in the run currency. Under a cost limit, calls whose maximums fit
+   * can overlap, and a `runBudget` counts it for a call that reports no cost.
+   */
   maxModelCallCost?: number;
   /**
    * Marks more of what `execute` throws as an outage, which is retried and isn't the agent's fault.
@@ -313,7 +316,7 @@ export async function runAgent<I, O>(
     if (error instanceof BudgetError) latch(error, 'budget');
     throw error;
   }
-  /** Records a run-budget or coordinator failure: fatal to the execution, and not the agent's fault. */
+  /** Records a refused call or a lost connection of the run budget: fatal to the execution, and not the agent's fault. */
   function harnessFatal(error: unknown) {
     latch(error, 'harness');
   }
@@ -468,7 +471,6 @@ export async function runAgent<I, O>(
           operationId,
           input: prompt,
         });
-      // Run-budget dispatch can precede the actual provider invocation.
       let invoked = false;
       const failed = (error: unknown) =>
         record(
@@ -476,20 +478,10 @@ export async function runAgent<I, O>(
           request,
         );
       pending.set(operationId, failed);
-      const runBudget = env.runBudget;
-      const budgetId = JSON.stringify({
-        run: env.runBudget?.generation,
-        case: testId,
-        trial,
-        attempt: trialId,
-        execution: id,
-        category: 'agent',
-        operation: operationId,
-      });
+      const { runBudget } = env;
       let responded = false,
-        dispatched = false,
-        settled = false,
         charged = false,
+        runCharged = false,
         reportedCost: number | undefined,
         endCall = () => {};
       try {
@@ -497,34 +489,7 @@ export async function runAgent<I, O>(
         // A provider that ignores the signal must not hold up the test's next execution.
         signal.addEventListener('abort', endCall, { once: true });
         signal.throwIfAborted();
-        if (runBudget) {
-          const { endpoint, generation } = runBudget;
-          await latchFatal(() =>
-            budgetRequest(endpoint, {
-              action: 'reserve',
-              generation,
-              id: budgetId,
-              category: 'agent',
-              maximum: adapterMaximum,
-            }),
-          );
-          if (signal.aborted) {
-            await budgetRequest(endpoint, {
-              action: 'cancel',
-              generation,
-              id: budgetId,
-            });
-            signal.throwIfAborted();
-          }
-          await latchFatal(() => budgetRequest(endpoint, { action: 'dispatch', generation, id: budgetId }));
-          dispatched = true;
-        }
-        try {
-          runBudget?.session?.assertActive();
-        } catch (error) {
-          harnessFatal(error);
-          throw error;
-        }
+        if (runBudget) await latchFatal(async () => runBudget.start());
         signal.throwIfAborted();
         invoked = true;
         let result: ModelResponse, usage: Usage;
@@ -541,15 +506,10 @@ export async function runAgent<I, O>(
           throw error;
         }
         if (runBudget) {
-          await latchFatal(() =>
-            budgetRequest(runBudget.endpoint, {
-              action: 'settle',
-              generation: runBudget.generation,
-              id: budgetId,
-              cost: runBudget.enforcement !== 'soft' && usage.source === 'estimate' ? undefined : usage.cost,
-            }),
-          );
-          settled = true;
+          runCharged = true;
+          // A scripted reply costs the run nothing unless it says so.
+          const cost = mode === 'live' ? countedCost(usage.cost, adapterMaximum) : (usage.cost ?? 0);
+          await latchFatal(async () => runBudget.charge(cost));
         }
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;
@@ -562,23 +522,18 @@ export async function runAgent<I, O>(
         onUsage?.(Object.freeze(usage));
         return result;
       } catch (error) {
-        if (dispatched && !settled && runBudget) {
-          try {
-            await budgetRequest(runBudget.endpoint, {
-              action: 'settle',
-              generation: runBudget.generation,
-              id: budgetId,
-            });
-          } catch (failure) {
-            harnessFatal(failure);
-          }
-        }
         // A failed call costs what it reported, or nothing. Its own error matters more than a limit.
         if (!charged && reportedCost !== undefined)
           try {
             chargeAll(ledgers, reportedCost);
           } catch (stop) {
             overrun ??= stop;
+          }
+        if (runBudget && !runCharged && reportedCost !== undefined)
+          try {
+            await runBudget.charge(reportedCost);
+          } catch (failure) {
+            harnessFatal(failure);
           }
         if (!closed && !responded) failed(error);
         throw error;

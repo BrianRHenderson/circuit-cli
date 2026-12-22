@@ -20,6 +20,7 @@ export interface AnthropicEvaluatorOptions {
   fetch?: typeof fetch;
   /** Milliseconds. Default 120000, since Claude models think before they answer. */
   timeout?: number;
+  /** The highest cost of one call, which is what each call counts as in a `runBudget`. */
   maxModelCallCost?: number;
 }
 

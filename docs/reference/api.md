@@ -198,7 +198,7 @@ Checks a whole execution record that you have as a value and returns it, or thro
 | `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
 | `openAIEvaluator({ apiKey, model, baseURL?, provider?, temperature?, effort?, maxModelCallCost? })` | The built-in OpenAI judge, or any OpenAI-compatible server via `baseURL` |
-| `ollamaEvaluator({ model, baseURL?, temperature?, effort? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
+| `ollamaEvaluator({ model, baseURL?, temperature?, effort?, maxModelCallCost? })` | A local Ollama judge. No key; `baseURL` defaults to `http://localhost:11434/v1`. |
 | `createEvaluator({ provider, model, apiKey?, baseURL? })` | A built-in judge [chosen by provider name](/guide/judges#choosing-a-provider-by-name) or alias. Without `baseURL`, the key defaults to `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
 | `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |
@@ -227,7 +227,7 @@ Returns an adapter around your own AI SDK agent. `run(input, { model, tools, sig
 | `run` | `(input, context) => Promise<O>` | Builds and runs your agent with the injected `model`, `tools`, `signal`, `history` and `mode`. |
 | `live` | `LanguageModelV3` | Provider model used in live mode. Without it the adapter is mock-only. |
 | `pricing` | `{ perMillionInput, perMillionOutput, reference }` | Estimates each live call's cost from its token counts. |
-| `maxModelCallCost` | `number` | Guaranteed maximum cost of each provider call, used by run budgets, and to let parallel calls overlap under any `cost` limit. |
+| `maxModelCallCost` | `number` | The highest cost of one provider call. Lets parallel calls overlap under a `cost` limit. A run budget counts it for a call that reports no cost. |
 | `capabilities` | `Partial<Capabilities>` | Overrides the declared capabilities, for example `conversation: false`. Tools and models default to complete. |
 | `agentHash` | `string` | Fingerprint stored on records so baselines notice agent changes. Defaults to none. |
 

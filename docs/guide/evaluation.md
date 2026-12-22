@@ -147,7 +147,7 @@ const judge: Evaluator = {
         const response = await callMyJudge(evidence, criterion, { signal: context!.signal });
         return { value: response.finding, cost: response.cost, source: 'provider' };
       },
-      0.02, // guaranteed maximum cost of this call
+      0.02, // what this call counts as if `cost` is missing
     );
     return verdict;
   },

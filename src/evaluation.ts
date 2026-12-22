@@ -1,8 +1,7 @@
 import { redactRecord } from './redaction.js';
-import { randomUUID } from 'node:crypto';
-import { budgetRequest, type BudgetEndpoint } from './run-budget-ipc.js';
-import { BudgetBlockedError } from './run-budget.js';
+import { BudgetBlockedError, countedCost, type RunBudget } from './run-budget.js';
 import type { z } from 'zod';
+import type { MaybePromise } from './controllers.js';
 import { safeEvidence } from './artifacts.js';
 import type { Redaction } from './redaction.js';
 import { citedIn, snapshot, type Execution } from './records.js';
@@ -20,6 +19,10 @@ export interface JudgeBrief {
   task?: string;
 }
 export interface EvaluationContext {
+  /**
+   * Runs one model call and counts it in the run budget. `maximum` is the highest cost of the call. It is
+   * what the call counts as when it reports no `cost`.
+   */
   modelCall<T>(
     call: () => Promise<{ value: T; cost?: number; source?: 'provider' | 'estimate' }>,
     maximum?: number,
@@ -58,16 +61,7 @@ export interface EvaluationScope {
    */
   signal?: AbortSignal;
   /** The run budget that evaluator model calls count against. Circuit tests set it. */
-  budget?: {
-    endpoint: BudgetEndpoint;
-    generation: string;
-    enforcement?: 'hard' | 'soft';
-    session?: { assertActive(): void };
-  };
-}
-/** Before 0.3 the fifth argument was the run budget itself. That form still works. */
-function scopeOf(scope: EvaluationScope | EvaluationScope['budget']): EvaluationScope {
-  return scope && 'endpoint' in scope ? { budget: scope } : (scope ?? {});
+  budget?: RunBudget;
 }
 /** The test's task, checked and redacted like everything else the judge sees. */
 function briefFor(task: string | undefined, options?: Redaction): Readonly<JudgeBrief> {
@@ -80,17 +74,17 @@ export async function evaluate(
   criterion: string | Criterion,
   evaluator: Evaluator,
   options?: Redaction,
-  scope?: EvaluationScope | EvaluationScope['budget'],
+  scope: EvaluationScope = {},
 ): Promise<EvaluationFinding> {
   const requirement = snapshot(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
-  const { budget, task, signal } = scopeOf(scope);
+  const { budget, task, signal } = scope;
   const brief = briefFor(task, options);
   const packet = safeEvidence(execution, options);
   const ask = (judge: Evaluator, judgeBrief: Readonly<JudgeBrief>) =>
-    consult(judge, { execution, packet, requirement, brief: judgeBrief, budget, signal, options });
+    consult(judge, { packet, requirement, brief: judgeBrief, budget, signal, options });
 
   const first = await ask(evaluator, brief);
   if ('blocked' in first) return budgetVerdict(first.blocked, requirement, packet, options);
@@ -106,11 +100,10 @@ export async function evaluate(
 }
 
 interface EvaluationRequest {
-  execution: Execution;
   packet: Execution;
   requirement: Criterion;
   brief: Readonly<JudgeBrief>;
-  budget?: EvaluationScope['budget'];
+  budget?: RunBudget;
   signal?: AbortSignal;
   options?: Redaction;
 }
@@ -132,26 +125,17 @@ function callGate(signal?: AbortSignal) {
 
 /** Runs one evaluator with a budget-tracked context and checks its finding. */
 async function consult(evaluator: Evaluator, request: EvaluationRequest): Promise<Consultation> {
-  const { execution, packet, requirement, brief, budget, signal, options } = request;
+  const { packet, requirement, brief, budget, signal, options } = request;
   const gate = callGate(signal);
   let blocked: BudgetBlockedError | undefined;
   let budgetFailure: unknown;
   let pendingCalls = 0;
-  const budgetOperation = async (endpoint: BudgetEndpoint, command: Parameters<typeof budgetRequest>[1]) => {
+  const onBudget = async (use: () => MaybePromise<void>) => {
     try {
-      return await budgetRequest(endpoint, command);
+      await use();
     } catch (error) {
       if (error instanceof BudgetBlockedError) blocked = error;
       else budgetFailure = error;
-      throw error;
-    }
-  };
-  // A call can close while the coordinator answers. Nothing was sent, so release its reservation.
-  const openOrRelease = async (endpoint: BudgetEndpoint, release: Parameters<typeof budgetRequest>[1]) => {
-    try {
-      gate.assertOpen();
-    } catch (error) {
-      await budgetOperation(endpoint, release);
       throw error;
     }
   };
@@ -162,43 +146,12 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
       gate.assertOpen();
       pendingCalls++;
       try {
-        if (!budget) {
-          return (await call()).value;
-        }
-        const { endpoint, generation } = budget;
-        const id = JSON.stringify({
-          run: generation,
-          case: execution.testId,
-          trial: execution.trial,
-          attempt: execution.trialId,
-          execution: execution.id,
-          category: 'evaluator',
-          operation: randomUUID(),
-        });
-        await budgetOperation(endpoint, {
-          action: 'reserve',
-          generation,
-          id,
-          category: 'evaluator',
-          maximum,
-        });
-        await openOrRelease(endpoint, { action: 'cancel', generation, id });
-        await budgetOperation(endpoint, { action: 'dispatch', generation, id });
-        await openOrRelease(endpoint, { action: 'settle', generation, id, cost: 0 });
-        let reply;
-        try {
-          try {
-            budget.session?.assertActive();
-          } catch (error) {
-            budgetFailure = error;
-            throw error;
-          }
-          reply = await call();
-        } catch (error) {
-          await budgetOperation(endpoint, { action: 'settle', generation, id });
-          throw error;
-        }
-        await budgetOperation(endpoint, { action: 'settle', generation, id, cost: reply.cost });
+        if (!budget) return (await call()).value;
+        await onBudget(() => budget.start());
+        // The trial can end while the budget answers.
+        gate.assertOpen();
+        const reply = await call();
+        await onBudget(() => budget.charge(countedCost(reply.cost, maximum)));
         return reply.value;
       } finally {
         pendingCalls--;
@@ -297,7 +250,7 @@ export async function evaluateRequirements(
   requirements: (string | Criterion)[],
   evaluator: Evaluator,
   options?: Redaction,
-  scope?: EvaluationScope | EvaluationScope['budget'],
+  scope: EvaluationScope = {},
 ) {
   return Promise.all(requirements.map((c) => evaluate(record, c, evaluator, options, scope)));
 }

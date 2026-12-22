@@ -66,7 +66,7 @@ You don't rewrite your agent. Have it take its model and tools as parameters, th
 | `name` | `string` | Recorded as `provenance.adapter` |
 | `capabilities` | `Capabilities` | What the adapter observes and controls. See below. |
 | `metadata` | `Partial<Metadata>` | Optional extra provenance, such as `requestedModel` or `promptHash` |
-| `maxModelCallCost` | `number` | Optional guaranteed upper bound on each model call's cost. Required for hard [run budgets](/guide/budgets#run-budgets) with a cost limit. Under any `cost` limit, it lets [parallel calls](/guide/budgets#how-enforcement-works) overlap. |
+| `maxModelCallCost` | `number` | The highest cost of one model call. Under a `cost` limit, it lets [parallel calls](/guide/budgets#how-enforcement-works) overlap. A [run budget](/guide/budgets#what-a-call-costs) counts it for a call that reports no cost. |
 | `isInfrastructure` | `(error) => boolean` | Optional. Marks more errors as [outages](/guide/live-mode#when-the-provider-is-down), which are retried instead of failing the trial |
 | `execute` | `(input, context) => Output` | Runs the agent once |
 

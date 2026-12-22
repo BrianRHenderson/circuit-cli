@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: The run budget is a shared counter (0.30.0)
+
+- **The CLI counts; workers send two messages.** `start` counts a call or refuses it, and `charge` adds its cost. It uses `BudgetLedger`, so `budget`, `testBudget` and `runBudget` follow the same rules. The code before this kept reservations, sessions and run generations to promise that spending never passes the limit. **Rejected:** keeping that promise, because it held only when each call declared a true maximum, and an overshoot of the calls in flight is small for a test run.
+- **An unknown cost counts as the declared maximum, or stops the run.** The built-in judges can't know their price, so without this a `cost` limit would silently leave them out. **Rejected:** counting unknown costs as zero with a note in the report, which spends past the limit without stopping.
+- **One limit for the run.** Separate `agent` and `evaluator` ceilings are removed. `testBudget` limits agents, and judge calls follow from the number of criteria.
+- **A lost connection fails the call.** The worker can't know the count, so it doesn't spend.
+
 ## 2026-12-22: Appeals run on inconclusive verdicts only (0.29.0)
 
 - **An appeal answers one question: what if the first judge can't decide?** `appeal: judge` is the whole setting. Sample rates had three levels (criterion, judge, default), and random picks made two runs of the same suite differ. **Rejected:** keeping `sample` with a fixed rate of 0 or 1, because appealing every pass and fail is the same as using the stronger judge first.

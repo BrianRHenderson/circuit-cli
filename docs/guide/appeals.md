@@ -36,7 +36,7 @@ Appeals only apply to model-graded assertions, such as `toMeetCriterion` and `ev
 
 ## Cost limits
 
-Appeal calls go through the same budget as the first judge, so they count against the [run budget](/guide/budgets#run-budgets)'s `evaluator` limits. When the budget blocks the appeal call, **the first verdict stands** and the finding records that the appeal was skipped.
+Appeal calls go through the same budget as the first judge, so they count against the [run budget](/guide/budgets#run-budgets). When the budget blocks the appeal call, **the first verdict stands** and the finding records that the appeal was skipped.
 
 ## When the appeals judge fails
 

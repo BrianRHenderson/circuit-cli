@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCliSandbox } from './support/cli-sandbox.js';
-import { abortingCoordinator } from './support/aborting-coordinator.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 import { evaluate, type Evaluator } from '../src/evaluation.js';
 import { resolveConfig, runAgent, runTrials } from '../src/index.js';
 import { InfrastructureError } from '../src/trials.js';
@@ -94,24 +94,21 @@ describe('judges stop with their trial', () => {
   });
 });
 
-test.each([
-  ['reserve', 0],
-  // A dispatched call can't be cancelled, so it stays counted and settles at no cost.
-  ['dispatch', 1],
-] as const)('a trial that ends during the %s step sends nothing and holds no budget', async (action, calls) => {
+test('a trial that ends while the run budget admits a call sends nothing and costs nothing', async () => {
   const trial = new AbortController();
-  const coordinator = await abortingCoordinator({ cost: 1 }, action, trial);
-  try {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const judge = openAIEvaluator({ apiKey: 'k', model: 'm', maxModelCallCost: 0.5, fetch });
-    const { endpoint, generation } = coordinator;
-    const scope = { signal: trial.signal, budget: { endpoint, generation } };
-    await expect(evaluate(await record(), 'is polite', judge, undefined, scope)).rejects.toThrow(/abort/i);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(coordinator.snapshot().evaluator).toMatchObject({ calls, pendingUnits: '0', spentUnits: '0', missingCosts: 0 });
-  } finally {
-    await coordinator.close();
-  }
+  const counter = new RunBudgetCounter({ cost: 1 });
+  const budget = {
+    start() {
+      counter.start();
+      trial.abort();
+    },
+    charge: (cost?: number) => counter.charge(cost),
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const judge = openAIEvaluator({ apiKey: 'k', model: 'm', maxModelCallCost: 0.5, fetch });
+  await expect(evaluate(await record(), 'is polite', judge, undefined, { signal: trial.signal, budget })).rejects.toThrow(/abort/i);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(counter.snapshot()).toMatchObject({ modelCalls: 1, cost: 0 });
 });
 
 describe('a judge has its own limit', () => {

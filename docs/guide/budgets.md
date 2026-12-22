@@ -61,78 +61,58 @@ Circuit can only police calls that go through the context. A direct SDK call in 
 import { defineConfig } from 'circuit-cli/config';
 
 export default defineConfig({
-  runBudget: {
-    modelCalls: 100,
-    cost: 2,
-    agent: { modelCalls: 80 },
-    evaluator: { modelCalls: 20 },
-  },
+  runBudget: { modelCalls: 100, cost: 2 },
 });
 ```
 
-The CLI starts a coordinator that every worker asks before each controlled model call. Here it allows at most 100 model dispatches in total, including retries and [evaluator](/guide/evaluation) calls, and at most 2 units of spend.
+Every test worker asks the CLI before each model call. Here the whole run makes at most 100 model calls, including retries and [judge](/guide/evaluation) calls, and stops when it has spent 2.
 
-| Option | Description |
+| Limit | Description |
 | --- | --- |
-| `modelCalls` | Total controlled model dispatches in the run |
+| `modelCalls` | Model calls that agents and judges start in the run |
 | `cost` | Total spend in the run, in one currency |
-| `agent` | `{ modelCalls?, cost? }` ceiling for agent calls |
-| `evaluator` | `{ modelCalls?, cost? }` ceiling for evaluator calls |
-| `enforcement` | `'hard'` (default) or `'soft'`. Applies to cost limits. |
 
-The `agent` and `evaluator` limits are **ceilings, not reserved shares**: in the example, agent calls can use up to 80, but if they use 80, only 20 remain for evaluators.
+### What a call costs
 
-### Hard enforcement
-
-By default, Circuit never risks going over a cost cap. Before each call it reserves the call's **guaranteed maximum** cost, and blocks the call if the reservation would exceed the cap. When the provider reports the real cost, the reservation is settled.
-
-That means every call needs a declared maximum, even when it's zero:
+- A call costs what the provider reports, or what an adapter estimates.
+- A call that reports no cost counts as its `maxModelCallCost`, the highest cost that you declare for one call. The built-in judges never report a cost, so set it for them. Set `0` for a local model that costs nothing.
+- When such a call has no `maxModelCallCost`, or it isn't zero or a positive number, spending is unknown. A run with a `cost` limit then refuses every later call.
+- A call that fails costs what the provider reported, or nothing.
+- A [scripted](/guide/scripting-models) model reply costs what its `usage` says, or nothing. It still counts as a model call.
 
 ```ts
-const agent = defineAdapter<string, string>({
-  name: 'support',
-  capabilities: { tools: 'complete', models: 'complete', usage: 'complete' },
-  maxModelCallCost: 0.01, // guaranteed upper bound for each call
-  async execute(input, context) {
-    // ...
-  },
-});
+const judge = anthropicEvaluator({ apiKey, model, maxModelCallCost: 0.02 });
 ```
 
-`aiAgent`, `anthropicEvaluator`, `openAIEvaluator` and `createEvaluator` accept `maxModelCallCost` too. A call without a guarantee is blocked before dispatch.
+### Going over the cost limit
 
-A reported cost is treated as confirmed unless it's marked `source: 'estimate'`. For estimated or unknown costs, hard mode keeps the full reservation, so they can't push spend past the cap.
+Calls don't wait for each other. No new call starts once spending reaches `cost`, but calls that are already running finish, so the run can end a little over the limit. Lower [`fileConcurrency`](/reference/config) or `concurrency` to keep that small. The `modelCalls` limit is exact.
 
-### Soft enforcement
+### Refused calls
 
-`enforcement: 'soft'` accepts calls without a guaranteed maximum and costs that are unknown. New calls stop once **accounted** spending reaches the cap, so a single call can overrun it. The report records missing costs and overruns.
+An agent whose call is refused ends with an error, not a failure, because the agent did nothing wrong. A refused evaluation is **inconclusive**. A refused [appeal](/guide/appeals#cost-limits) is skipped instead, and the first verdict stands.
 
-`modelCalls` limits stay strict in both modes.
-
-### Evaluators
-
-A blocked evaluation is **inconclusive**. A blocked [appeal](/guide/appeals#cost-limits) is skipped instead, and the first verdict stands. Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're blocked. See [Custom evaluators](/guide/evaluation#budgets).
+Custom evaluators must declare `budgetAware: true` and send each model request through the supplied `context.modelCall`, or they're refused. See [Custom evaluators](/guide/evaluation#budgets).
 
 ### Reports
 
-The terminal report starts with a summary of each scope that has a limit or was used:
+The terminal report starts with what the run used:
 
 ```text
-Run budget (hard)
-  overall: 12 of 40 model calls, cost 0.18 of 0.5
-  agent: 12 model calls, cost 0.18
+Run budget: 100 of 100 model calls, cost 0.18 of 2
+  blocked 3 calls: runBudget.modelCalls 100 reached.
 ```
 
-When there are any, it adds reserved cost, calls without a confirmed cost, how far a scope went over its cost limit (`over by`), how many calls were blocked and why, and why the budget halted (`halted:`). The JSON report's `runBudget` has the exact figures, in billionths, and every blocked operation.
+The JSON report has the same in `runBudget`: `modelCalls`, `cost` (`null` when it's unknown), `limit`, the number of `blocked` calls, and the `reason` for the first one.
 
 ### Restrictions
 
 - `runBudget` must be set in the project config, not in `suiteTest` or test options.
 - Tests must run through `circuit test`. Running Vitest directly with a run budget configured is an error.
-- If a worker loses its connection to the coordinator, later calls from that worker are blocked once the loss is detected. A call reserved just before the loss may still start.
+- If a worker loses its connection to the CLI, its next model call is an error.
 
 ::: warning The adapter boundary
-As with every budget, the coordinator can only count calls that go through `context.callModel` or `context.modelCall`.
+As with every budget, Circuit can only count calls that go through `context.callModel` or `context.modelCall`.
 :::
 
 ## Timeouts

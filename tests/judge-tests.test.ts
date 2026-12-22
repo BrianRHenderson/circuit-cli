@@ -22,6 +22,7 @@ import {
 import { validateExecution } from '../src/records.js';
 import { registerJudgeTests } from '../src/judge-tests.js';
 import { assertionScope } from '../src/matchers.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 import type { TrialEnvironment } from '../src/trials.js';
 
 // Grouping and skips as Circuit's own test API supplies them.
@@ -398,7 +399,7 @@ registerJudgeTests(
 describe('a judge the run budget blocks', () => {
   it('is inconclusive, not a match', async () => {
     const target = { findings: [] } as unknown as TrialEnvironment;
-    const runBudget = { endpoint: { path: 'unused', token: 'unused' }, generation: 'g' } as never;
+    const runBudget = new RunBudgetCounter({ modelCalls: 1 });
     const error = await assertionScope
       .run({ findings: target.findings, runBudget }, () => blockedCallbacks.get('unsure-case')!(target))
       .catch((e: Error) => e);
@@ -408,9 +409,9 @@ describe('a judge the run budget blocks', () => {
     expect(target.findings[0]!.evaluation?.evaluator).toEqual({ provider: 'circuit', model: 'budget' });
   });
   it('tells evaluate()’s own placeholder from a look-alike', async () => {
-    const runBudget = { endpoint: { path: 'unused', token: 'unused' }, generation: 'g' } as never;
+    const runBudget = new RunBudgetCounter({ modelCalls: 1 });
     const record = syntheticRecord({ input: 'q', output: 'a' });
-    const blocked = await evaluate(record, 'Answers', { ...windowChecker(), budgetAware: false }, undefined, runBudget);
+    const blocked = await evaluate(record, 'Answers', { ...windowChecker(), budgetAware: false }, undefined, { budget: runBudget });
     expect(isBudgetBlockedFinding(blocked)).toBe(true);
     expect(isBudgetBlockedFinding({ ...blocked })).toBe(false);
     const impostor: Evaluator = {

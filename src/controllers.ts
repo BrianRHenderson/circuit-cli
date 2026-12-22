@@ -2,7 +2,7 @@ import { mutableCopy } from './plain-json.js';
 import { snapshot, type Usage } from './records.js';
 import { MAX_TIMER_MS } from './internal.js';
 import type { BudgetLedger } from './budget-ledger.js';
-import type { BudgetEndpoint, startBudgetSession } from './run-budget-ipc.js';
+import type { RunBudget } from './run-budget.js';
 
 export { BudgetError, BudgetLedger, type Budget, type BudgetLabel } from './budget-ledger.js';
 export type MaybePromise<T> = T | Promise<T>;
@@ -197,12 +197,8 @@ export interface Environment {
   tools: ToolController;
   model: ModelController;
   budgets?: BudgetLedger[];
-  runBudget?: {
-    endpoint: BudgetEndpoint;
-    generation: string;
-    enforcement?: 'hard' | 'soft';
-    session?: Awaited<ReturnType<typeof startBudgetSession>>;
-  };
+  /** Counts calls across the whole run. Set when the CLI limits the run. */
+  runBudget?: RunBudget;
 }
 export function createEnvironment(): Environment {
   return { tools: new ToolController(), model: new ModelController() };

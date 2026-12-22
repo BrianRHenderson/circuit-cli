@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { redactRecord } from './redaction.js';
 import type { WorkerSettings } from './worker-settings.js';
-import { startBudgetCoordinator } from './run-budget-ipc.js';
+import { serveRunBudget } from './run-budget-ipc.js';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -234,11 +234,11 @@ async function main() {
           directory: config.directory, save, update, compare, checks: config.baselineChecks, ignoreState: config.state.ignore,
         })
       : undefined;
-  const coordinator =
-    command === 'test' && hasRunBudgetLimits(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
+  const runBudget =
+    command === 'test' && hasRunBudgetLimits(config.runBudget) ? await serveRunBudget(config.runBudget) : undefined;
   // Test workers read their settings from here; rerun adds its selection before the run.
   const settings: WorkerSettings = {
-    runBudgetEndpoint: coordinator?.endpoint,
+    runBudgetEndpoint: runBudget?.endpoint,
     project,
     cli,
     metadata: await provenance(),
@@ -281,11 +281,11 @@ async function main() {
   const listener: RunListener = {
     onRunStart() {
       startedAt = performance.now();
-      coordinator?.reset();
+      runBudget?.reset();
     },
     async onRunEnd(result, interrupted) {
       const report = collectReport(result, redaction);
-      if (coordinator) report.runBudget = coordinator.snapshot();
+      if (runBudget) report.runBudget = runBudget.snapshot();
       if (rerunInfo) Object.assign(report, { rerun: rerunInfo });
       const pattern = runner.namePattern;
       if (
@@ -349,7 +349,7 @@ async function main() {
   }
   const handle = await runner.run(listener);
   if (!runner.watch) {
-    await coordinator?.close();
+    await runBudget?.close();
     process.exitCode = code;
     return;
   }
@@ -358,7 +358,7 @@ async function main() {
     if (closing) return;
     closing = true;
     await handle.close();
-    await coordinator?.close();
+    await runBudget?.close();
     process.exitCode = code;
     process.stdin.pause();
   };

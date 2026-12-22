@@ -148,7 +148,7 @@ const evaluator = anthropicEvaluator({
 | `maxTokens` | `16000` | The most tokens one reply may use, thinking included |
 | `effort` | The model's default | How much the model thinks before it answers: `low`, `medium`, `high`, `xhigh` or `max` |
 | `timeout` | `120000` | Milliseconds |
-| `maxModelCallCost` | | A guaranteed maximum cost per call, for [run budgets](/guide/budgets#run-budgets) |
+| `maxModelCallCost` | | What each call counts as in a [run budget](/guide/budgets#what-a-call-costs). Needed under its `cost` limit, because the judge reports no cost. |
 
 If Claude declines to answer, the verdict is inconclusive, and the explanation names the refusal category when Claude reports one. A reply cut off at `maxTokens` is an error. Raise `maxTokens`, or lower `effort`.
 
@@ -163,7 +163,7 @@ If Claude declines to answer, the verdict is inconclusive, and the explanation n
 | `temperature` | The model's default | From `0` to `2`. Lower values vary less between calls. Some reasoning models accept only their default. |
 | `effort` | The model's default | How much the model reasons before it answers, such as `none`, `low`, `medium` or `high`. Sent as `reasoning_effort`. The accepted values depend on the model. |
 | `timeout` | `30000` | Milliseconds |
-| `maxModelCallCost` | | A guaranteed maximum cost per call, for [run budgets](/guide/budgets#run-budgets) |
+| `maxModelCallCost` | | What each call counts as in a [run budget](/guide/budgets#what-a-call-costs). Needed under its `cost` limit, because the judge reports no cost. |
 
 ### A local judge with Ollama
 
@@ -180,7 +180,7 @@ test('answers politely', { evaluator: judge }, async ({ run }) => {
 });
 ```
 
-It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. It takes the same `temperature` and `effort` options as `openAIEvaluator`; `effort: 'none'` turns thinking off on models that allow it. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Small models are weaker judges: check one with [judge tests](/guide/judge-tests) before you trust it.
+It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. It takes the same `temperature` and `effort` options as `openAIEvaluator`; `effort: 'none'` turns thinking off on models that allow it. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Set `maxModelCallCost: 0` to use it under a [run budget](/guide/budgets#what-a-call-costs) with a `cost` limit. Small models are weaker judges: check one with [judge tests](/guide/judge-tests) before you trust it.
 
 ### Choosing a provider by name
 

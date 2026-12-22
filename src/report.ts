@@ -26,7 +26,7 @@ export interface CaseReport {
 }
 export interface RunReport {
   version: 1;
-  runBudget?: ReturnType<import('./run-budget.js').RunBudgetLedger['snapshot']>;
+  runBudget?: ReturnType<import('./run-budget.js').RunBudgetCounter['snapshot']>;
   cases: CaseReport[];
   errors: string[];
   exitCode: number;

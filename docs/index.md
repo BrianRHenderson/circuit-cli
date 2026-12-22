@@ -67,7 +67,7 @@ You don't need every page. Read these in order and stop when you have what you n
   <div class="feature"><strong>Real state, not just the trace</strong><p>Read the database after a run and assert on it, so a tool that says <code>ok</code> but never writes gets caught. Judges see it too.</p></div>
   <div class="feature"><strong>Honest verdicts</strong><p>When the trace can't prove a claim, the result is <em>inconclusive</em>, not a false pass.</p></div>
   <div class="feature"><strong>Trials and pass rates</strong><p>Run a case 20 times, require 95%, see a confidence interval, and mark checks that must hold every time.</p></div>
-  <div class="feature"><strong>Budgets</strong><p>Cap model calls and spend per execution, per test or across a whole run. Overruns are blocked before dispatch.</p></div>
+  <div class="feature"><strong>Budgets</strong><p>Cap model calls and spend per execution, per test or across a whole run. Once a limit is reached, no new call starts.</p></div>
   <div class="feature"><strong>Evidence and replay</strong><p>Save redacted records, replay new checks over a whole folder, and diff two traces without re-running the agent.</p></div>
   <div class="feature"><strong>Baselines in CI</strong><p>Compare runs, fail the build on pass-rate, latency or cost regressions, and rerun only what failed.</p></div>
 </div>

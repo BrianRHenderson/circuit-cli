@@ -21,7 +21,7 @@ export async function judgeCase(
   requirement: Criterion,
   evaluator: Evaluator,
   repeats: number,
-  scope: Omit<EvaluationScope, 'budget'> & { budget?: EvaluationScope['budget']; redaction?: Redaction } = {},
+  scope: EvaluationScope & { redaction?: Redaction } = {},
 ): Promise<JudgeCaseRun> {
   const { redaction, ...evaluationScope } = scope;
   const outcomes = await Promise.all(

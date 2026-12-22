@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.30.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.30.0) - 2026-12-22
+
+### Breaking changes
+
+- `runBudget` has two limits for the whole run, `modelCalls` and `cost`. Delete `enforcement`, `agent` and `evaluator` from it in `circuit.config.ts`.
+- The `cost` limit no longer reserves each call's maximum first. No new call starts once spending reaches the limit, but calls that are already running can take it a little over. A call no longer needs `maxModelCallCost` to start.
+- A call that reports no cost counts as its `maxModelCallCost`. Without one, spending is unknown, and a run with a `cost` limit refuses every later call. A scripted reply costs nothing unless its `usage` says so. The built-in judges report no cost, so [set `maxModelCallCost`](https://brianrhenderson.github.io/circuit-cli/guide/budgets#what-a-call-costs) on them.
+- An estimated cost counts as it is, and a failed call that reports no cost counts as nothing, as in `budget`.
+- `runBudget` in the JSON report is now `modelCalls`, `cost`, `limit`, `blocked` (a number) and `reason`. The messages for refused calls start with `runBudget.modelCalls` or `runBudget.cost`.
+- The last argument of `evaluate` and `evaluateRequirements` no longer accepts a run budget by itself, a form from before 0.3. Pass `{ budget }`.
+
+### Added
+
+- `ollamaEvaluator` accepts `maxModelCallCost`. Set `0` to use a local judge under a `cost` limit.
+
+### Fixed
+
+- A reply that arrives but can't be used now adds its reported cost to the run budget.
+
 ## [0.29.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.29.0) - 2026-12-22
 
 ### Breaking changes

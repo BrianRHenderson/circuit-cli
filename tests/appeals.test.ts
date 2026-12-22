@@ -1,6 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { startBudgetCoordinator, budgetRequest } from '../src/run-budget-ipc.js';
-import { abortingCoordinator } from './support/aborting-coordinator.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 import { baselineData, terminal, type RunReport } from '../src/report.js';
 import {
   AppealError,
@@ -169,65 +168,56 @@ describe('appeals', () => {
   });
 
   it('let the first verdict stand when the run budget runs out', async () => {
-    const coordinator = await startBudgetCoordinator({ evaluator: { modelCalls: 1 } });
-    try {
-      const generation = (await budgetRequest(coordinator.endpoint, { action: 'generation' })).generation!;
-      const judge = defineJudge({
-        name: 'support',
-        evaluator: scripted('first', 'inconclusive', true).evaluator,
-        appeal: scripted('appeals', 'pass', true).evaluator,
-      });
-      const finding = await evaluate(record, 'Answers', judge, undefined, {
-        budget: { endpoint: coordinator.endpoint, generation },
-      });
-      expect(finding).toMatchObject({
-        verdict: 'inconclusive',
-        evaluator: { model: 'first' },
-        appeal: { status: 'skipped', reason: 'budget' },
-      });
-    } finally {
-      await coordinator.close();
-    }
+    const judge = defineJudge({
+      name: 'support',
+      evaluator: scripted('first', 'inconclusive', true).evaluator,
+      appeal: scripted('appeals', 'pass', true).evaluator,
+    });
+    const finding = await evaluate(record, 'Answers', judge, undefined, { budget: new RunBudgetCounter({ modelCalls: 1 }) });
+    expect(finding).toMatchObject({
+      verdict: 'inconclusive',
+      evaluator: { model: 'first' },
+      appeal: { status: 'skipped', reason: 'budget' },
+    });
   });
 
   it.each([
-    ['after the first verdict', 'first', 'none'],
-    ['while the appeals call is reserved', 'none', 'reserve'],
-    ['before the appeals judge calls its model', 'appeals', 'none'],
-  ])('make no appeals call once the trial ends %s', async (_, ender, action) => {
+    ['after the first verdict', 'first', 0],
+    ['while the run budget admits the call', 'budget', 1],
+    ['before the appeals judge calls its model', 'appeals', 0],
+  ])('make no appeals call once the trial ends %s', async (_, ender, counted) => {
     const trial = new AbortController();
-    const coordinator = await abortingCoordinator({ modelCalls: 5 }, action, trial);
+    const counter = new RunBudgetCounter({ modelCalls: 5 });
+    const budget = {
+      start() {
+        counter.start();
+        if (ender === 'budget') trial.abort(Error('trial over'));
+      },
+      charge: (cost?: number) => counter.charge(cost),
+    };
     let calls = 0;
-    try {
-      const { endpoint, generation } = coordinator;
-      const judgeFor = (name: string, verdict: Verdict): Evaluator => ({
-        budgetAware: true,
-        async evaluate(evidence, criterion, context) {
-          if (ender === name) trial.abort(Error('trial over'));
-          if (name === 'appeals')
-            await context!.modelCall(async () => {
-              calls++;
-              return { value: null };
-            });
-          return scripted(name, verdict).evaluator.evaluate(evidence, criterion, context);
-        },
-      });
-      const judge = defineJudge({
-        name: 'support',
-        evaluator: judgeFor('first', 'inconclusive'),
-        appeal: judgeFor('appeals', 'pass'),
-      });
-      const error = await evaluate(record, 'Answers', judge, undefined, {
-        signal: trial.signal,
-        budget: { endpoint, generation },
-      }).catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(AppealError);
-      expect((error as AppealError).cause).toBe(trial.signal.reason);
-      expect(calls).toBe(0);
-      expect(coordinator.snapshot().overall).toMatchObject({ calls: 0, pendingUnits: '0' });
-    } finally {
-      await coordinator.close();
-    }
+    const judgeFor = (name: string, verdict: Verdict): Evaluator => ({
+      budgetAware: true,
+      async evaluate(evidence, criterion, context) {
+        if (ender === name) trial.abort(Error('trial over'));
+        if (name === 'appeals')
+          await context!.modelCall(async () => {
+            calls++;
+            return { value: null };
+          });
+        return scripted(name, verdict).evaluator.evaluate(evidence, criterion, context);
+      },
+    });
+    const judge = defineJudge({
+      name: 'support',
+      evaluator: judgeFor('first', 'inconclusive'),
+      appeal: judgeFor('appeals', 'pass'),
+    });
+    const error = await evaluate(record, 'Answers', judge, undefined, { signal: trial.signal, budget }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AppealError);
+    expect((error as AppealError).cause).toBe(trial.signal.reason);
+    expect(calls).toBe(0);
+    expect(counter.snapshot()).toMatchObject({ modelCalls: counted, cost: 0 });
   });
 });
 

@@ -2,11 +2,6 @@ import { z } from 'zod';
 import { budgetSchema, ConfigurationError, MAX_TIMER_MS } from './internal.js';
 const positive = z.int().positive();
 const budget = budgetSchema;
-const runBudget = budget.extend({
-  enforcement: z.enum(['hard', 'soft']).optional(),
-  agent: budget.optional(),
-  evaluator: budget.optional(),
-});
 const baselineChecks = z
   .strictObject({
     minSamples: positive,
@@ -45,7 +40,7 @@ const schema = z.strictObject({
   reporters: z.array(z.enum(['terminal', 'json', 'junit'])),
   budget,
   testBudget: budget,
-  runBudget,
+  runBudget: budget,
   evaluation: z.boolean(),
   /** How state is compared in `circuit diff` and baselines. */
   state: z.strictObject({
