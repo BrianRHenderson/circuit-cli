@@ -10,6 +10,10 @@
 
 - `--output json=<path>` and `--output junit=<path>` write report files, and can be combined in one run. The terminal report is still printed.
 
+### Fixed
+
+- A report file that can't be written no longer loses the other reports and the baseline. Circuit names it on stderr and exits with 2.
+
 ## [0.38.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.2) - 2026-12-22
 
 ### Fixed

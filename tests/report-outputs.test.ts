@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { takeFlags } from '../src/cli-flags.js';
 import { reportOutputs } from '../src/commands/report-outputs.js';
@@ -28,6 +28,8 @@ describe('reportOutputs', () => {
 
   test.each<[Config['reporters'], string[], string]>([
     [['terminal', 'json'], [], 'terminal and json would mix on stdout. Add --output json=<path>.'],
+    [['terminal', 'json', 'junit'], [], 'Add --output json=<path> --output junit=<path>.'],
+    [['json', 'junit'], [], 'json and junit would mix on stdout. Add --output junit=<path>.'],
     [['terminal'], ['--output', 'r.json'], 'Invalid --output "r.json". Use json=<path> or junit=<path>.'],
     [['terminal'], ['--output', 'json='], 'Invalid --output "json=".'],
     [['terminal'], ['--output', 'terminal=r.txt'], 'Invalid --output "terminal=r.txt".'],
@@ -39,17 +41,26 @@ describe('reportOutputs', () => {
   });
 });
 
-test('one run writes both files and prints the terminal report', { timeout: 60000 }, () => {
+test('one run writes every report that it can, and prints the terminal report', { timeout: 60000 }, () => {
   const { dir, cli, remove } = createCliSandbox('circuit-outputs-');
   try {
     writeFileSync(join(dir, 'one.test.js'), "import { test } from './dist/index.js';\ntest('works', () => {});\n");
-    const result = spawnSync(process.execPath, [cli, 'test', 'one.test.js', '--output', 'json=out/r.json', '--output', 'junit=out/r.xml'], {
-      cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' },
-    });
+    const run = (...args: string[]) =>
+      spawnSync(process.execPath, [cli, 'test', 'one.test.js', ...args], {
+        cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' },
+      });
+    const result = run('--output', 'json=out/r.json', '--output', 'junit=out/r.xml');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('works');
     expect(JSON.parse(readFileSync(join(dir, 'out/r.json'), 'utf8')).cases).toHaveLength(1);
     expect(readFileSync(join(dir, 'out/r.xml'), 'utf8')).toContain('<testcase');
+    // `out` is a folder, so that file can't be written. The other one and the baseline still are.
+    const partly = run('--output', 'junit=out', '--output', 'json=second.json', '--save-baseline', 'base');
+    expect(partly.status).toBe(2);
+    expect(partly.stderr).toContain('The junit report was not written: ');
+    expect(partly.stderr).toContain('base');
+    expect(JSON.parse(readFileSync(join(dir, 'second.json'), 'utf8')).exitCode).toBe(0);
+    expect(readdirSync(join(dir, '.circuit/baselines'))).toHaveLength(1);
   } finally {
     remove();
   }

@@ -1,16 +1,30 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { openBaselines } from '../baseline-files.js';
+import { errorMessage } from '../records.js';
 import { redact, type Redaction } from '../redaction.js';
 import { collectReport, junit, terminal, type RunReport } from '../report.js';
 import type { serveRunBudget } from '../run-budget-ipc.js';
 import type { ReportOutput } from './report-outputs.js';
 import type { RunListener, RunnerResult, TestRunner } from '../runner/types.js';
 
-export async function writeOutput({ path }: ReportOutput, content: string) {
-  if (!path) return console.log(content);
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content);
+/**
+ * Prints a report or writes it to its file. False when the file can't be written: that is said on
+ * stderr rather than thrown, so the other reports and the baseline of a finished run are kept.
+ */
+export async function writeOutput({ format, path }: ReportOutput, content: string): Promise<boolean> {
+  if (!path) {
+    console.log(content);
+    return true;
+  }
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, content);
+    return true;
+  } catch (error) {
+    console.error('The ' + format + ' report was not written: ' + errorMessage(error));
+    return false;
+  }
 }
 
 export interface ReporterOptions {
@@ -48,8 +62,8 @@ export class RunReporter implements RunListener {
     if (interrupted) report.exitCode = 2;
     baselines?.compare(report);
     const pending = baselines?.prepare(report, interrupted);
-    await this.write(report);
-    this.exitCode = report.exitCode;
+    const written = await this.write(report);
+    this.exitCode = written ? report.exitCode : 2;
     if (baselines && pending) {
       const { message, failed } = await baselines.write(pending);
       // Later watch reruns are never saved, so say how to get another chance.
@@ -78,6 +92,7 @@ export class RunReporter implements RunListener {
     return report;
   }
 
+  /** True when every report was written. */
   private async write(report: RunReport) {
     const { outputs, verbose } = this.options;
     const render = {
@@ -85,6 +100,8 @@ export class RunReporter implements RunListener {
       json: () => JSON.stringify(report),
       junit: () => junit(report),
     };
-    for (const output of outputs) await writeOutput(output, render[output.format]());
+    let written = true;
+    for (const output of outputs) written = (await writeOutput(output, render[output.format]())) && written;
+    return written;
   }
 }

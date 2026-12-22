@@ -128,7 +128,7 @@ Circuit prints the names of the options it passes on, such as `Passed to Vitest:
 | `json` | The full run report: every case, trial and attempt, findings, metrics, a confidence interval, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced. On one line; see [the JSON report](#the-json-report) |
 | `junit` | JUnit XML with the time of each test. Inconclusive tests are `<skipped type="inconclusive">`. `<system-out>` has the text that the terminal shows for the test, with the paths of its evidence files. |
 
-`--reporter` chooses what is printed. Use `--output` to write reports to files in the same run. A format with a file isn't printed too:
+`--reporter` chooses what is printed. Use `--output` to write reports to files in the same run. A format with a file isn't printed too. A file that can't be written is named on stderr, and the command exits with `2` once the other reports are written:
 
 ```sh
 npx circuit test --output json=reports/circuit.json --output junit=reports/circuit.xml

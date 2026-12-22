@@ -44,8 +44,10 @@ export function reportOutputs(reporters: readonly Format[], flags: TestInput['fl
   if (new Set(paths).size < paths.length) throw Error('Two reports have the same --output path.');
   const printed = [...new Set(reporters)].filter((format) => !files.some((file) => file.format === format));
   if (printed.length > 1) {
-    const [machine] = printed.filter(isMachineFormat);
-    throw Error(printed.join(' and ') + ' would mix on stdout. Add --output ' + machine + '=<path>.');
+    // One of them can stay on stdout: the terminal's, or else the first.
+    const [stays] = printed.includes('terminal') ? ['terminal'] : printed;
+    const files = printed.filter((format) => format !== stays).map((format) => '--output ' + format + '=<path>');
+    throw Error(printed.join(' and ') + ' would mix on stdout. Add ' + files.join(' ') + '.');
   }
   return [...printed.map((format) => ({ format })), ...files];
 }
