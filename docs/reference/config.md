@@ -46,7 +46,7 @@ export default defineConfig({
 | `minPassRate` | `number` | `1` | Required pass rate, `0` to `1` |
 | `concurrency` | `number` | `1` | Trials of one test run at once |
 | `fileConcurrency` | `number` | Vitest's default | Test files run at once, across Vitest workers. Set `1` when tests share one local model or a rate-limited provider. Run-wide: set it in the config file or with `--file-concurrency`; setting it in `suiteTest` or test options is an error. It isn't part of a test's `configHash`, so baselines still compare. |
-| `retries` | `number` | `0` | Retries per trial for infrastructure errors: `InfrastructureError` and transport failures such as a refused connection or an HTTP 429 or 5xx |
+| `retries` | `number` | `0` | Retries per trial for infrastructure errors: `InfrastructureError` and outages such as a refused connection or an HTTP 429 or 5xx from a model call |
 
 ### Budgets
 

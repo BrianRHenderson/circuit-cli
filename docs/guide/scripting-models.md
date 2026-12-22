@@ -71,4 +71,4 @@ model
   .respondWithText('Recovered.');
 ```
 
-To have Circuit [retry](/guide/trials#retries) a trial on infrastructure trouble, throw an `InfrastructureError` instead.
+To have Circuit [retry](/guide/trials#retries) a trial on infrastructure trouble, throw an `InfrastructureError` instead, or an error with an HTTP 429 or 5xx `status`, as a provider SDK would.

@@ -104,9 +104,22 @@ For Chat Completions, Circuit reads prompt and completion counts and their cache
 
 ## When the provider is down
 
-A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors carrying an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.
+A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors from a model call that carry an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.
 
-A provider that turns an HTTP error into a plain `Error('HTTP 503')` hides that. Throw an `InfrastructureError` instead, or keep the original error as `cause`:
+The HTTP part applies only to calls that go through Circuit, such as a wrapped client or `context.callModel`. The same status on any other error is the agent's failure, because an app may use 502 for a reply it can't use. If your agent calls the provider directly, tell Circuit which errors are outages:
+
+```ts
+import { defineAdapter, isTransportFailure } from 'circuit-cli';
+
+const agent = defineAdapter({
+  name: 'support',
+  capabilities: { tools: 'unavailable', models: 'unavailable', live: true },
+  isInfrastructure: isTransportFailure, // any HTTP 429 or 5xx, wherever it was thrown
+  execute: (question: string) => supportAgent(question),
+});
+```
+
+A provider that turns an HTTP error into a plain `Error('HTTP 503')` hides the cause. Throw an `InfrastructureError` instead, or keep the original error as `cause`:
 
 ```ts
 if (!response.ok) {

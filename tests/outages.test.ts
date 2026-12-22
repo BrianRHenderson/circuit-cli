@@ -1,0 +1,129 @@
+import { describe, expect, test } from 'vitest';
+import {
+  createEnvironment,
+  defineAdapter,
+  defineModelCall,
+  isTransportFailure,
+  runAgent,
+  runTrials,
+  type Adapter,
+  type ExecutionContext,
+  type ExecutionError,
+} from '../src/index.js';
+import { wrapOpenAI } from '../src/openai.js';
+
+const http = (status: number, message = 'HTTP ' + status) => Object.assign(Error(message), { status });
+const capabilities = { tools: 'complete', models: 'complete', live: true } as const;
+const agent = (execute: (context: ExecutionContext) => Promise<unknown>, more: Partial<Adapter<null, unknown>> = {}) =>
+  defineAdapter<null, unknown>({ name: 'agent', capabilities, execute: (_, context) => execute(context), ...more });
+
+async function failure(adapter: Adapter<null, unknown>, mode: 'live' | 'mock' = 'live', env = createEnvironment()) {
+  return runAgent(adapter, { input: null, mode }, env).then(
+    () => {
+      throw Error('Expected the run to fail.');
+    },
+    (error: ExecutionError) => error,
+  );
+}
+const down = (status: number) => async () => {
+  throw http(status);
+};
+
+describe('an HTTP 429 or 5xx from a model call is an outage', () => {
+  test.each([429, 500, 503, 529])('status %i through callModel', async (status) => {
+    expect((await failure(agent((ctx) => ctx.callModel(null, down(status))))).origin).toBe('infrastructure');
+  });
+
+  test('through a wrapped client, with the SDK error left as it was', async () => {
+    const thrown = http(503);
+    const client = { chat: { completions: { create: async (_: unknown) => Promise.reject(thrown) } } };
+    let caught: unknown;
+    const error = await failure(
+      agent(async (ctx) => {
+        try {
+          return await wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] });
+        } catch (e) {
+          caught = e;
+          throw e;
+        }
+      }),
+    );
+    expect(caught).toBe(thrown);
+    expect(error.origin).toBe('infrastructure');
+  });
+
+  test('when the agent wraps it as a cause', async () => {
+    const wrapped = agent((ctx) =>
+      ctx.callModel(null, down(503)).catch((cause) => {
+        throw Error('Could not answer', { cause });
+      }),
+    );
+    expect((await failure(wrapped)).origin).toBe('infrastructure');
+  });
+
+  test('when it is scripted, and the trial is retried', async () => {
+    let attempts = 0;
+    const report = await runTrials(
+      async (env) => {
+        if (++attempts === 1) env.model.rejectOnce(http(503));
+        else env.model.respondWithText('ok');
+        await runAgent(agent((ctx) => ctx.callModel()), { input: null }, env);
+      },
+      { trials: 1, retries: 1 },
+    );
+    expect(report).toMatchObject({ verdict: 'pass' });
+    expect(attempts).toBe(2);
+  });
+});
+
+describe("the same status on the agent's own errors is a failure", () => {
+  test('when the app rejects a model reply', async () => {
+    const strict = defineModelCall<null>({
+      name: 'strict',
+      call: async () => 'not JSON',
+      parse: () => {
+        throw http(502, 'Bad model output');
+      },
+    });
+    expect((await failure(strict)).origin).toBe('agent');
+  });
+
+  test('when an earlier model call had an outage that the agent handled', async () => {
+    const recovered = agent(async (ctx) => {
+      await ctx.callModel(null, down(503)).catch(() => {});
+      throw http(502, 'Bad model output');
+    });
+    expect((await failure(recovered)).origin).toBe('agent');
+  });
+
+  test('when a model call was refused for another reason', async () => {
+    expect((await failure(agent((ctx) => ctx.callModel(null, down(400))))).origin).toBe('agent');
+  });
+
+  test('when a tool throws it', async () => {
+    const env = createEnvironment();
+    env.tools.intercept('save', down(503));
+    expect((await failure(agent((ctx) => ctx.callTool('save', {})), 'live', env)).origin).toBe('agent');
+  });
+});
+
+describe('isInfrastructure', () => {
+  const direct = (isInfrastructure: Adapter<null, unknown>['isInfrastructure']) =>
+    agent(() => Promise.reject(http(503)), { isInfrastructure });
+
+  test('marks errors that did not come from a model call', async () => {
+    expect((await failure(direct(undefined))).origin).toBe('agent');
+    expect((await failure(direct(() => false))).origin).toBe('agent');
+    expect((await failure(direct(isTransportFailure))).origin).toBe('infrastructure');
+  });
+
+  test('a rule that throws leaves the failure with the agent and is reported', async () => {
+    const error = await failure(
+      direct(() => {
+        throw Error('typo');
+      }),
+    );
+    expect(error.origin).toBe('agent');
+    expect(error.message).toBe('Agent failed: HTTP 503; isInfrastructure also failed: typo');
+  });
+});
