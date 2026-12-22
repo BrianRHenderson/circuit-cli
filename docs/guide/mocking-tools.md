@@ -49,6 +49,8 @@ tools
 | `.reject(error)` | Sets the fallback failure |
 | `.delay(ms)` | Adds latency to every call |
 
+Each call gets its own copy of a plain JSON result, so an agent that changes a result doesn't change what a later call returns. A mock function's result is passed on as it is, so it should return a new object if calls must not share data.
+
 All methods return the mock, so they chain. If the queue is empty and there's no fallback, the call fails with `No scripted response remains for tool "name"`.
 
 ::: tip Testing retries

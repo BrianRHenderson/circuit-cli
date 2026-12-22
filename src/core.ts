@@ -1,5 +1,6 @@
 import { manifest } from './package.js';
 import { budgetRequest } from './run-budget-ipc.js';
+import { mutableCopy } from './plain-json.js';
 import { eventSchema, recordVersion } from './records.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -547,8 +548,7 @@ export async function runAgent<I, O>(
         ...options.metadata,
       }),
     );
-    const original = options.input;
-    input = snapshot(original);
+    input = snapshot(options.input);
     inputAvailable = true;
     started = record({ type: 'agent.started', input });
     history = snapshot(z.array(messageSchema).parse(snapshot(options.history ?? [])));
@@ -572,7 +572,9 @@ export async function runAgent<I, O>(
       }, options.timeout);
     caps = declared;
     executing = true;
-    const work = Promise.resolve().then(() => adapter.execute(original, context));
+    // A copy the agent may change: the recorded input stays frozen, and later trials get their own.
+    const own = mutableCopy(input) as I;
+    const work = Promise.resolve().then(() => adapter.execute(own, context));
     const result = await raceAbort(work, signal);
     signal.throwIfAborted();
     if (fatal) throw fatal.error;

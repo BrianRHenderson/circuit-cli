@@ -1,3 +1,4 @@
+import { mutableCopy } from './plain-json.js';
 import { snapshot, type Usage } from './records.js';
 import { budgetSchema, MAX_TIMER_MS } from './internal.js';
 import { z } from 'zod';
@@ -39,6 +40,17 @@ export class ForbiddenToolError extends Error {
   constructor(name: string) {
     super('Forbidden tool "' + name + '" was blocked before execution.');
     this.name = 'ForbiddenToolError';
+  }
+}
+/**
+ * A copy the agent may change without affecting later calls. A value that isn't plain JSON is
+ * returned as it is: recording the result reports it with its path.
+ */
+function ownCopy(value: unknown) {
+  try {
+    return mutableCopy(value);
+  } catch {
+    return value;
   }
 }
 export class ToolController {
@@ -90,7 +102,7 @@ export class ToolController {
       });
     signal.throwIfAborted();
     if (action.kind === 'reject') throw action.value;
-    return action.kind === 'dynamic' ? action.value(input, signal) : action.value;
+    return action.kind === 'dynamic' ? action.value(input, signal) : ownCopy(action.value);
   }
 }
 export { responseSchema, type ModelResponse } from './records.js';
