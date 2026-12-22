@@ -1,5 +1,6 @@
 import { manifest } from './package.js';
 import { admitCall, chargeAll } from './budget-ledger.js';
+import { countedCost } from './run-budget.js';
 import { OutageDetector } from './outages.js';
 import { mutableCopy } from './plain-json.js';
 import { eventSchema, recordVersion } from './records.js';
@@ -506,7 +507,9 @@ export async function runAgent<I, O>(
         }
         if (runBudget) {
           runCharged = true;
-          await latchFatal(async () => runBudget.charge(usage.cost ?? adapterMaximum));
+          // A scripted reply costs the run nothing unless it says so.
+          const cost = mode === 'live' ? countedCost(usage.cost, adapterMaximum) : (usage.cost ?? 0);
+          await latchFatal(async () => runBudget.charge(cost));
         }
         lastModel = record({ type: 'model.responded', operationId, result, usage }, request);
         responded = true;

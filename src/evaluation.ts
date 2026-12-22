@@ -1,5 +1,5 @@
 import { redactRecord } from './redaction.js';
-import { BudgetBlockedError, type RunBudget } from './run-budget.js';
+import { BudgetBlockedError, countedCost, type RunBudget } from './run-budget.js';
 import type { z } from 'zod';
 import type { MaybePromise } from './controllers.js';
 import { safeEvidence } from './artifacts.js';
@@ -151,7 +151,7 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
         // The trial can end while the budget answers.
         gate.assertOpen();
         const reply = await call();
-        await onBudget(() => budget.charge(reply.cost ?? maximum));
+        await onBudget(() => budget.charge(countedCost(reply.cost, maximum)));
         return reply.value;
       } finally {
         pendingCalls--;

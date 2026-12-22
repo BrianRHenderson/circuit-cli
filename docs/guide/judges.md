@@ -180,7 +180,7 @@ test('answers politely', { evaluator: judge }, async ({ run }) => {
 });
 ```
 
-It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. It takes the same `temperature` and `effort` options as `openAIEvaluator`; `effort: 'none'` turns thinking off on models that allow it. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Small models are weaker judges: check one with [judge tests](/guide/judge-tests) before you trust it.
+It uses Ollama's [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility) at `http://localhost:11434/v1` (change it with `baseURL`) and structured outputs for the verdict. It takes the same `temperature` and `effort` options as `openAIEvaluator`; `effort: 'none'` turns thinking off on models that allow it. The timeout defaults to 120 seconds, since local judges are slower. Ollama reports no cost, so evaluator cost shows as unknown. Set `maxModelCallCost: 0` to use it under a [run budget](/guide/budgets#what-a-call-costs) with a `cost` limit. Small models are weaker judges: check one with [judge tests](/guide/judge-tests) before you trust it.
 
 ### Choosing a provider by name
 

@@ -25,6 +25,14 @@ export function hasRunBudgetLimits({ modelCalls, cost }: Budget) {
   return modelCalls !== undefined || cost !== undefined;
 }
 
+/**
+ * What a finished call counts as: the cost it reported, else the highest cost its author declared. A value
+ * that is no cost, such as NaN, says nothing, so the result is undefined when neither is usable.
+ */
+export function countedCost(reported: number | undefined, maximum: number | undefined) {
+  return [reported, maximum].find((cost) => cost !== undefined && Number.isFinite(cost) && cost >= 0);
+}
+
 export class RunBudgetCounter implements RunBudget {
   private readonly ledger: BudgetLedger;
   private blocked = 0;

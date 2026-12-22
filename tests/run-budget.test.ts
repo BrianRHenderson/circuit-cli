@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createEnvironment, defineConfig, evaluate, runAgent, type Adapter, type Evaluator, type ModelReply } from '../src/index.js';
+import { createEnvironment, createEvaluator, defineConfig, evaluate, ollamaEvaluator, openAIEvaluator, runAgent, type Adapter, type Evaluator, type ModelReply } from '../src/index.js';
 import { costUnits } from '../src/cost-units.js';
 import { junit } from '../src/report.js';
 import { connectRunBudget, serveRunBudget } from '../src/run-budget-ipc.js';
@@ -154,6 +154,27 @@ describe('an agent under a run budget', () => {
     expect(counter.snapshot()).toMatchObject({ modelCalls: 3, cost: 0.75 });
   });
 
+  it('takes an unusable maximum for an unknown cost', async () => {
+    for (const maximum of [NaN, Infinity, -1]) {
+      const counter = new RunBudgetCounter({ cost: 10 });
+      await run(agent([reply()], maximum), counter);
+      expect(counter.snapshot().cost).toBeNull();
+      expect(() => counter.start()).toThrow(/reported no cost/);
+      const callsOnly = new RunBudgetCounter({ modelCalls: 10 });
+      await run(agent([reply(), reply()], maximum), callsOnly);
+      expect(callsOnly.snapshot().modelCalls).toBe(2);
+    }
+  });
+
+  it('spends nothing on a scripted reply, unless it has a cost', async () => {
+    const counter = new RunBudgetCounter({ cost: 1 });
+    const env = { ...createEnvironment(), runBudget: counter };
+    env.model.respond({ type: 'text', text: 'one' });
+    env.model.respond({ type: 'text', text: 'two' }, { cost: 0.25, source: 'provider' });
+    await runAgent(agent([reply(9), reply(9)], 0.5), { input: null }, env);
+    expect(counter.snapshot()).toMatchObject({ modelCalls: 2, cost: 0.25 });
+  });
+
   it('counts the cost of a reply that cannot be used', async () => {
     const counter = new RunBudgetCounter({ cost: 10 });
     const unusable = async () => ({ result: { type: 'nonsense' }, usage: { cost: 0.5, source: 'provider' } }) as never;
@@ -206,6 +227,22 @@ describe('a judge under a run budget', () => {
     expect((await ask(judge(2, undefined, 0.5).evaluator, counter)).verdict).toBe('pass');
     expect((await ask(judge(1, 0.25, 0.5).evaluator, counter)).verdict).toBe('pass');
     expect(counter.snapshot()).toMatchObject({ modelCalls: 3, cost: 1.25 });
+  });
+
+  it('counts the declared maximum for the built-in judges, Ollama included', async () => {
+    const fetch = async () =>
+      Response.json({ model: 'm', choices: [{ message: { refusal: 'No.' }, finish_reason: 'stop' }] });
+    const shared = { model: 'm', apiKey: 'k', maxModelCallCost: 0.5, fetch: fetch as typeof globalThis.fetch };
+    const { apiKey: _, ...local } = shared;
+    for (const evaluator of [
+      openAIEvaluator(shared),
+      ollamaEvaluator(local),
+      createEvaluator({ provider: 'ollama', ...local }),
+    ]) {
+      const counter = new RunBudgetCounter({ cost: 1 });
+      expect((await ask(evaluator, counter)).verdict).toBe('inconclusive');
+      expect(counter.snapshot()).toMatchObject({ modelCalls: 1, cost: 0.5 });
+    }
   });
 
   it('fails when the budget is lost, even if it hides that', async () => {
