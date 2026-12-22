@@ -37,9 +37,17 @@ function run(entry, args, cwd, expected) {
 // Machine reports go to stdout. Messages such as "Saved baseline" go to stderr.
 const parseStdout = (result) => JSON.parse(result.stdout);
 try {
-  run(npm, ['pack', '--pack-destination', dir], root);
-  const tarball = (await readdir(dir)).find((name) => name.endsWith('.tgz'));
-  if (!tarball) throw new Error('npm pack did not create a tarball.');
+  const [packed] = parseStdout(spawnNode(npm, ['pack', '--json', '--pack-destination', dir], root));
+  const tarball = packed.filename;
+  // Derive the expected output from source so stale dist files cannot bless themselves.
+  const expected = ['LICENSE', 'README.md', 'package.json'];
+  for (const file of await readdir(join(root, 'src'), { recursive: true })) {
+    if (!file.endsWith('.ts') || file.endsWith('.d.ts')) continue;
+    const base = 'dist/' + file.slice(0, -3).replaceAll('\\', '/');
+    expected.push(base + '.js', base + '.d.ts');
+  }
+  assert.deepEqual(packed.files.map((file) => file.path).sort(), expected.sort(), 'Unexpected npm package contents');
+  console.log(`Verified all ${expected.length} files in ${tarball}`);
   await writeFile(
     join(dir, 'package.json'),
     JSON.stringify({ name: 'circuit-consumer', private: true, type: 'module' }),

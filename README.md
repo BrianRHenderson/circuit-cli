@@ -120,7 +120,7 @@ Circuit sees only what goes through the adapter context. Direct SDK calls, netwo
 - `pnpm format` fixes the formatting. Prettier covers the code, not the docs.
 - Run `pnpm exec vitest run tests examples` to target the repository suites if a local project under `.circuit/` contains its own test files.
 - `npm run test:package` packs the project, installs it in a temporary consumer and exercises the CLI. It needs npm registry access. CI runs both checks on Windows and Linux with Node 22, and on Linux with Node 20.19.0.
-- To try a local checkout in another project, run `pnpm build && npm pack` and install the printed tarball.
+- To try a local checkout in another project, run `npm pack` and install the printed tarball. Packing runs a clean build.
 - The documentation site is in [`docs/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/docs). Run `pnpm install && pnpm dev` there to preview it.
 
 When you add fields to execution evidence in `src/records.ts`, mark any new arbitrary-data schema with `.meta({ redaction: 'dynamic' })` so the redactor visits it. `src/redaction.ts` builds its policy from the schema at load time and fails on an unclassified arbitrary field. Add regression cases to `tests/records.test.ts`.

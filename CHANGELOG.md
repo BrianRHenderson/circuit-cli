@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.4 (unreleased)
+
+### Fixed
+
+- Builds now clear `dist/` before compiling, and packing runs a fresh build so removed modules stay out of the npm package.
+
 ## [0.39.3](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.3) - 2026-12-22
 
 ### Changed

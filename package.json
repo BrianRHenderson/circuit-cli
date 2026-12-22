@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.39.3",
+  "version": "0.39.4",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
@@ -56,14 +56,15 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run --silent clean && tsc -p tsconfig.json",
+    "prepack": "npm run --silent build",
     "typecheck": "tsc -p tsconfig.tests.json",
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "oxlint --deny-warnings",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "pretest:package": "npm run build",
     "test:package": "npm run test:package:consumer",
     "test:package:consumer": "node scripts/packed-consumer.mjs"
   },
