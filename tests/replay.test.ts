@@ -99,6 +99,21 @@ describe('directory replay', { timeout: 30000 }, () => {
       error: 0,
     });
   });
+  test("reads an evidence folder, without Circuit's baselines and attachments", async () => {
+    const { json } = await fixture();
+    const dir = await mkdtemp(join(tmpdir(), 'circuit-evidence-'));
+    for (const folder of ['runs', 'baselines', 'attachments/a', 'other/baselines']) await mkdir(join(dir, folder), { recursive: true });
+    await writeFile(join(dir, 'runs', 'one.json'), json);
+    await writeFile(join(dir, 'baselines', 'main.json'), '{"version":5,"cases":[]}');
+    await writeFile(join(dir, 'attachments', 'a', 'log.json'), '{}');
+    // Not beside a runs folder, so it may hold records.
+    await writeFile(join(dir, 'other', 'baselines', 'old.json'), json);
+    const check = join(dir, 'check.mjs');
+    await writeFile(check, 'export default () => true');
+    const result = cli(dir, check, '--reporter', 'json');
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).results.map((r: any) => r.source)).toEqual(['other/baselines/old.json', 'runs/one.json']);
+  });
   test('rejects empty discovery and invalid check exports', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'circuit-empty-'));
     const check = join(dir, 'check.mjs');

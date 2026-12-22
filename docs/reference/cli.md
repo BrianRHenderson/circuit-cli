@@ -47,7 +47,7 @@ With `--reporter json`, prints an array of `{ "file", "name" }` objects, each fi
 Prints the redacted records in a JSON or JSONL file.
 
 ```sh
-npx circuit inspect .circuit/4f0c….json
+npx circuit inspect .circuit/runs/4f0c….json
 ```
 
 ### `circuit replay <file|directory> --check <module>`
@@ -55,7 +55,7 @@ npx circuit inspect .circuit/4f0c….json
 Runs a check module against saved records. Pass a file, or a directory to replay every JSON and JSONL artifact under it. See [Replay](/guide/replay).
 
 ```sh
-npx circuit replay .circuit/4f0c….json --check checks/policy.mjs
+npx circuit replay .circuit/runs/4f0c….json --check checks/policy.mjs
 npx circuit replay .circuit --check checks/policy.mjs --reporter json
 ```
 
@@ -69,7 +69,7 @@ npx circuit replay .circuit --check checks/policy.mjs --reporter json
 Compares two single-execution artifacts and prints a JSON verdict with findings. See [Comparing two traces](/guide/replay#comparing-two-traces).
 
 ```sh
-npx circuit diff .circuit/before.json .circuit/after.json
+npx circuit diff .circuit/runs/before.json .circuit/runs/after.json
 ```
 
 Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.

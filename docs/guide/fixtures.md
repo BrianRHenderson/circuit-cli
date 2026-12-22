@@ -143,4 +143,4 @@ Vitest's `test.extend` isn't available on Circuit's `test`, because Vitest sets 
 | `critical(fn)` | Run a check that must pass in every trial |
 | `trial`, `trialId` | The trial number (from 1) and its unique ID |
 | `signal` | Aborts when the trial times out or the run is cancelled |
-| `records`, `findings`, `artifacts` | What this trial has produced so far. With the default `artifacts: 'on-failure'`, files are written after the trial, so `artifacts` stays empty while it runs |
+| `records`, `findings`, `artifacts` | What this trial has produced so far. With the default `artifacts: 'on-failure'`, records are written after the trial, so while it runs `artifacts` has only attached files |

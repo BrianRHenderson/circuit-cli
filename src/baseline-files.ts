@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { link, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { baselinesFolder } from './artifacts.js';
 import type { BaselineChecks } from './config.js';
 import { readableError } from './readable-error.js';
 import { errorMessage } from './records.js';
@@ -20,7 +21,7 @@ import {
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name))
     throw Error('Invalid baseline name. Use only letters, digits, underscores and hyphens.');
-  return join(directory, 'baselines', name + '.json');
+  return join(directory, baselinesFolder, name + '.json');
 }
 const alreadyExists = (name: string, path: string) =>
   Error(`Baseline ${name} already exists (${path}). Add --update-baseline to replace it, or use another name.`);

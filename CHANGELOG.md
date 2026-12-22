@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.38.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.38.0) - 2026-12-22
+
+### Breaking changes
+
+- Records are written to `runs/` in the evidence folder, so `.circuit/runs/` by default, instead of `.circuit/` itself. `storeExecution` without a folder writes there too. Records from earlier versions stay where they are and can still be read.
+- A path that a test pushes to `artifacts` is only listed in the report. Circuit no longer deletes such a file from the evidence folder when the test passes. Use `attach` for a file that should only be kept on failure.
+
+### Added
+
+- `attach(path)` in the test context keeps a copy of a file with the evidence of an attempt that doesn't pass.
+
+### Fixed
+
+- `circuit replay .circuit` no longer reports baselines as broken records, once the folder has a `runs/` folder.
+
 ## [0.37.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.37.0) - 2026-12-22
 
 ### Breaking changes

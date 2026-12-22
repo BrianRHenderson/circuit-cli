@@ -13,8 +13,8 @@ Replay runs new checks against saved evidence without starting the agent. The ch
 ## From the CLI
 
 ```sh
-npx circuit inspect .circuit/4f0c….json
-npx circuit replay .circuit/4f0c….json --check checks/policy.mjs
+npx circuit inspect .circuit/runs/4f0c….json
+npx circuit replay .circuit/runs/4f0c….json --check checks/policy.mjs
 ```
 
 `inspect` prints the redacted record. For a single file, `replay` validates all records before running any checks. A malformed record or duplicate execution ID stops the file. Blank JSONL lines are skipped.
@@ -36,7 +36,7 @@ npx circuit replay .circuit --check checks/policy.mjs --reporter json
 ```
 
 - Files are processed in sorted relative-path order, so output is stable across machines.
-- Symbolic links and files that aren't `.json` or `.jsonl` are skipped.
+- Symbolic links and files that aren't `.json` or `.jsonl` are skipped. So are the `baselines/` and `attachments/` folders beside a `runs/` folder, as in `.circuit/`: they hold no records.
 - A malformed file or line becomes an `error` result for that row. Every other valid record is still checked.
 - An empty directory is an error.
 - Without `--reporter json`, Circuit prints each row as one JSON line on stdout, including errors from malformed records and failed checks.
@@ -94,7 +94,7 @@ Check modules run as ordinary Node code with full access to your machine. Only r
 ```ts
 import { loadExecution, replay, replayExecution } from 'circuit-cli/evidence';
 
-const record = await loadExecution('.circuit/4f0c….json');
+const record = await loadExecution('.circuit/runs/4f0c….json');
 
 const asReplay = replayExecution(record);          // mode: 'replay', provenance.replayOf set
 const ok = await replay(record, (r) => r.metrics.toolCalls! <= 3); // returns the check's result
@@ -107,7 +107,7 @@ The original file and record are never modified.
 `circuit diff` compares two saved executions and tells you what changed, without re-running anything. Use it to check that a refactor kept the agent's behavior, or to see exactly how a failing run differs from a passing one.
 
 ```sh
-npx circuit diff .circuit/before.json .circuit/after.json
+npx circuit diff .circuit/runs/before.json .circuit/runs/after.json
 ```
 
 Each file must hold exactly one execution. The command prints JSON:

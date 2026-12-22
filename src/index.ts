@@ -2,8 +2,7 @@ import { redactRecord } from './redaction.js';
 import type { WorkerSettings } from './worker-settings.js';
 import { connectRunBudget } from './run-budget-ipc.js';
 import { describe, test as base, type TestContext } from 'vitest';
-import { readFile, realpath, rm } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, sep } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { stableId } from './identity.js';
 import { configHash } from './config-hash.js';
 import { registrationMeta, taskPath } from './runner/vitest-task.js';
@@ -13,12 +12,11 @@ import {
   fingerprint,
   runAgent,
   type Budget,
-  type Execution,
   type MaybePromise,
   type Metadata,
 } from './core.js';
 import { conversations, type Run } from './conversation.js';
-import { safeEvidence, storeExecution } from './artifacts.js';
+import { testArtifacts } from './test-artifacts.js';
 import type { Evaluator } from './evaluation.js';
 import { redact } from './redaction.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
@@ -83,6 +81,11 @@ export interface CircuitFixtures extends TrialEnvironment {
   run: Run;
   conversation: ReturnType<typeof conversations>;
   soft(check: () => MaybePromise<void>): Promise<void>;
+  /**
+   * Keeps a copy of a file, such as a log or a screenshot, with the evidence of a trial that doesn't
+   * pass. Copies the file as it is now, without redaction, and leaves the original alone.
+   */
+  attach(path: string): Promise<void>;
 }
 export type CircuitTestOptions = CircuitConfig & {
   caseId?: string;
@@ -152,49 +155,6 @@ function collectCliOverrides(
   return cliOverrides;
 }
 
-/** True when `file`'s real folder is `directory` or below it. A missing folder holds nothing. */
-async function isInside(directory: string, file: string) {
-  try {
-    const path = relative(await realpath(directory), await realpath(dirname(file)));
-    return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path);
-  } catch {
-    return false;
-  }
-}
-
-/** One test owns the deferred records across its trials and retries. */
-function testArtifacts(config: Config) {
-  const unsaved = new WeakSet<Execution>();
-
-  async function capture(env: TrialEnvironment, record: Execution) {
-    env.records.push(record);
-    // In on-failure mode, records are written in finalize once the verdict is known.
-    if (config.artifacts === 'on-failure') unsaved.add(record);
-    else if (config.artifacts === 'always')
-      env.artifacts.push(await storeExecution(record, config.directory, config.redaction));
-  }
-
-  async function finalize(result: Attempt) {
-    if (config.artifacts === 'on-failure' && result.verdict === 'pass') {
-      // Circuit's own records are never written for a passing attempt, so these are files the test
-      // added. Only those in the evidence folder are Circuit's to clean up.
-      const owned = await Promise.all(result.artifacts.map((file) => isInside(config.directory, file)));
-      await Promise.all(result.artifacts.filter((_, i) => owned[i]).map((file) => rm(file, { force: true })));
-      result.artifacts = result.artifacts.filter((_, i) => !owned[i]);
-    } else if (config.artifacts === 'on-failure') {
-      const pending = result.records.filter((record) => unsaved.has(record));
-      result.artifacts.push(
-        ...(await Promise.all(
-          pending.map((record) => storeExecution(record, config.directory, config.redaction)),
-        )),
-      );
-    }
-    result.records = result.records.map((record) => safeEvidence(record, config.redaction));
-  }
-
-  return { capture, finalize };
-}
-
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
   function prepare(
@@ -230,7 +190,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         if (!expected || expected.id !== testId || expected.fixtureHash !== fixtureHash)
           throw Error('Rerun identity changed after preflight.');
       }
-      const { capture, finalize } = testArtifacts(config);
+      const { capture, attach, finalize } = testArtifacts(config);
       const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
       const report = await runTrials(
         async (env) => {
@@ -292,6 +252,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           const context = Object.assign(Object.create(ctx), env, {
             run,
             conversation: conversations(run),
+            attach: (path: string) => attach(env, path),
             async soft(check: () => MaybePromise<void>) {
               try {
                 await check();

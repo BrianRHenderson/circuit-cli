@@ -26,7 +26,7 @@ Every run produces an **execution record**: a frozen, validated, JSON-serializab
   "finishedAt": "2026-12-15T03:40:00.008Z",
   "coverage": { "output": "complete", "tools": "complete", "models": "unavailable", "…": "…" },
   "metrics": { "durationMs": 8.2, "toolCalls": 2, "modelCalls": null, "tokens": null, "cost": null },
-  "provenance": { "adapter": "refunds", "framework": "0.37.0", "gitCommit": "d509cbb…", "gitDirty": false, "redacted": false, "…": "…" },
+  "provenance": { "adapter": "refunds", "framework": "0.38.0", "gitCommit": "d509cbb…", "gitDirty": false, "redacted": false, "…": "…" },
   "events": [
     { "type": "agent.started", "sequence": 1, "…": "…" },
     { "type": "tool.requested", "name": "getOrder", "input": { "orderId": "ORD-1" }, "…": "…" },
@@ -70,7 +70,7 @@ This guarantees a record means the same thing after a round-trip through disk.
 
 ## Artifacts on disk
 
-The `artifacts` setting controls which records Circuit writes to `.circuit/` (or your configured `directory`):
+The `artifacts` setting controls which records Circuit writes to `.circuit/runs/` (or `runs/` in your configured `directory`):
 
 | Value | Behavior |
 | --- | --- |
@@ -78,12 +78,26 @@ The `artifacts` setting controls which records Circuit writes to `.circuit/` (or
 | `always` | Writes each record as soon as it's captured, and keeps it |
 | `never` | Writes nothing |
 
-With `on-failure`, files that your test adds to the `artifacts` list are deleted when the attempt passes, but only if they are inside `directory`. Circuit never deletes a file anywhere else.
+### Attaching files
 
-Artifacts are always [redacted](/guide/redaction). The terminal reporter prints artifact paths for failing tests, and so does JUnit. The JSON report embeds the redacted evidence.
+Call `attach` to keep a file with the evidence, such as a log or a screenshot:
+
+```ts
+test('exports the invoice', async ({ run, attach }) => {
+  await run(agent, { input: 'Export invoice 7' });
+  await attach('out/invoice-7.pdf');
+  // …
+});
+```
+
+`attach` copies the file as it is at that moment to `.circuit/attachments/<trial ID>/` and leaves the original alone. The report lists the copy under `artifacts`. The `artifacts` setting applies as for records: with `on-failure`, Circuit deletes its copy when the attempt passes, and with `never` it makes none. A missing file or a folder is an error. Attached files are **not** [redacted](/guide/redaction).
+
+You can also push a path to the trial's `artifacts` list, which only lists it in the report. Circuit never deletes a file that it didn't make.
+
+Records are always [redacted](/guide/redaction). The terminal reporter prints artifact paths for failing tests, and so does JUnit. The JSON report embeds the redacted evidence.
 
 ::: tip
-Add `.circuit/` to your `.gitignore`, except for `.circuit/baselines/` if you commit [baselines](/guide/ci).
+Add `.circuit/` to your `.gitignore`. If you commit [baselines](/guide/ci), ignore `.circuit/runs/` and `.circuit/attachments/` instead.
 :::
 
 ## Saving and loading
@@ -95,7 +109,7 @@ import { saveExecution, storeExecution, loadExecution, loadExecutions } from 'ci
 
 await saveExecution(record, 'review/refund.json');
 await saveExecution(record, 'review/refund.jsonl');
-const path = await storeExecution(record, '.circuit');
+const path = await storeExecution(record);
 
 const one = await loadExecution('review/refund.json');
 const many = await loadExecutions('review/runs.jsonl');
@@ -104,7 +118,7 @@ const many = await loadExecutions('review/runs.jsonl');
 | Function | Behavior |
 | --- | --- |
 | `saveExecution(record, path, redaction?)` | Creates a new file and refuses to overwrite. A `.jsonl` path writes one compact line. |
-| `storeExecution(record, directory?, redaction?)` | Names the file after the record ID and returns the path |
+| `storeExecution(record, directory?, redaction?)` | Names the file after the record ID, in `.circuit/runs` by default, and returns the path |
 | `loadExecution(path)` | Loads exactly one record |
 | `loadExecutions(path)` | Loads every record in a JSON or JSONL file |
 

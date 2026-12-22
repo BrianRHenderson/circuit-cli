@@ -31,7 +31,7 @@ jobs:
             .circuit/
 ```
 
-Uploading `.circuit/` keeps the redacted records of failing trials, which you can [replay](/guide/replay) locally.
+Uploading `.circuit/` keeps the files that tests [attached](/guide/execution-records#attaching-files) and the redacted records of failing trials, which you can [replay](/guide/replay) locally.
 
 ::: tip Exit codes
 `0` pass, `1` assertion failure, `2` error, `3` inconclusive. Treat `3` as a failure in CI unless you have a reason not to. See [exit codes](/reference/errors#exit-codes).

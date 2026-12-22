@@ -51,7 +51,8 @@ Rules accumulate across config layers. A test can add rules; it can't remove the
 
 | Path | Redacted? |
 | --- | --- |
-| Artifacts in `.circuit/` | ✅ always |
+| Records in `.circuit/runs/` | ✅ always |
+| Files that a test [attaches](/guide/execution-records#attaching-files) | ❌ no, copied as they are |
 | JSON and JUnit reports, `circuit list --reporter json` | ✅ always |
 | `circuit inspect` and `circuit replay` output | ✅ always |
 | Evidence sent to an evaluator | ✅ always |
