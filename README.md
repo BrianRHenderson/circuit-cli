@@ -14,7 +14,7 @@ npm install --save-dev circuit-cli
 
 The package is `circuit-cli` and the command is `circuit`.
 
-**Upgrading to 0.8.0?** Circuit writes version 4 baselines, which older releases cannot read. If your CI reads `after.states`, [migrate to `after.stateCounts`](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-baseline-rows-in-json-reports).
+**Upgrading to 0.9.0?** See the [breaking changes](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md#breaking-changes) for capture errors, blocked trials and blind review files. Baselines remain at version 4, introduced in 0.8.0.
 
 ## First test
 
@@ -35,9 +35,13 @@ npx circuit test
 
 Circuit uses Vitest's discovery and TypeScript support, so your existing Vitest projects, setup files and file patterns still apply.
 
+Circuit captures strict JSON evidence. If an adapter returns `{ answer: "ok", metadata: undefined }`, omit the optional `metadata` property or use `null`. The trial counts as an error and stays out of conclusive verdicts. The JSON report includes `evidenceError` with code `EVIDENCE_SERIALIZATION`, the path `$.metadata`, the reason and a remediation hint.
+
 ## Control what the agent touches
 
 Wrap an agent in an adapter and route its tool and model calls through the context. In mock mode, tools and models answer only from your mocks and scripts.
+
+Live mode requires `capabilities.live: true` on the adapter. Circuit checks this before dispatch. If the declaration is missing, Circuit groups blocked trials under one configuration error for that adapter and test. Other tests continue, and mock mode needs no live opt-in.
 
 ```ts
 import { defineAdapter, test, expect } from 'circuit-cli';
@@ -61,6 +65,17 @@ test('keeps ineligible purchases unchanged', { trials: 10 }, async ({ run, tools
   expect(result).not.toHaveCalledTool('issueRefund');
 });
 ```
+
+## Compare saved reports offline
+
+```sh
+npx circuit compare left.json right.json
+npx circuit compare left.json right.json --reporter json
+```
+
+Compare two version 1 JSON test reports without loading project configuration or contacting a provider. Circuit uses stable case IDs and checks inputs separately from model identity. It flags uncertain matches, unmatched cases and known changes to fixtures, configuration, trial counts, judges and rubrics.
+
+The comparison shows pass counts, denominators, errors, median execution times and pass-rate changes in percentage points. Agent summaries group by adapter, with a separate group for unknown or multiple adapters. Available trial artifact paths appear even when scores tie.
 
 ## What's included
 
@@ -96,6 +111,12 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 Reference: [Quick reference](https://brianrhenderson.github.io/circuit-cli/reference/quick-reference) · [CLI](https://brianrhenderson.github.io/circuit-cli/reference/cli) · [Configuration](https://brianrhenderson.github.io/circuit-cli/reference/config) · [Matchers](https://brianrhenderson.github.io/circuit-cli/reference/matchers) · [API](https://brianrhenderson.github.io/circuit-cli/reference/api) · [Execution schema](https://brianrhenderson.github.io/circuit-cli/reference/execution-schema) · [Errors and exit codes](https://brianrhenderson.github.io/circuit-cli/reference/errors)
 
 The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets, disposable fixtures and a state check that catches a refund tool that never writes.
+
+## Review generated cases
+
+Run `npx circuit review --judge support --blind` to label a case before seeing the generator's verdict or rationale. Replace `support` with your judge's name. Choose pass, fail or ambiguous, then optionally add a note. Circuit saves the proposal and your decision separately.
+
+Ambiguous cases stay out of scoring until resolved. Resume just those cases with `npx circuit review --judge support --blind --ambiguous`. When using `--cases` with named rubric entries, also supply `--judge`.
 
 ## Limits
 

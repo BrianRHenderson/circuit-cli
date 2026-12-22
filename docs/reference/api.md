@@ -36,6 +36,7 @@ A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials]
 | `soft(fn)` | Run a check, record failure, continue |
 | `critical(fn)` | Run a check that must pass in every trial |
 | `onCleanup(fn)` | Register cleanup, run in reverse order |
+| `fault(error)` | Record a capture failure or `ConfigurationError` that makes the attempt an error even if the callback catches it. The first fault wins; a `ConfigurationError` also stops scheduling. Circuit's `run` calls it for you |
 | `trial`, `trialId`, `signal` | Trial number, ID and abort signal |
 | `records`, `findings`, `artifacts` | What the trial has produced so far. Under `artifacts: 'on-failure'`, `artifacts` is filled only after a non-passing trial ends |
 
@@ -164,7 +165,7 @@ An adapter for code that makes one model call and no tool calls. See [Single-cal
 runAgent<I, O>(agent: Agent<I, O>, options: RunOptions<I>, env?: Environment): Promise<CompletedExecution<I, O>>
 ```
 
-Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`), its infrastructure (`'infrastructure'`) or the run around it (`'harness'`) failed.
+Runs an agent once and resolves with its record, or rejects with `ExecutionError`. The error's `origin` says whether the agent (`'agent'`), its infrastructure (`'infrastructure'`), the run around it (`'harness'`) or strict JSON capture (`'evidence'`) failed. For capture failures, inspect `error.evidenceError` for the path, reason and remediation hint.
 
 ### `createEnvironment()`
 

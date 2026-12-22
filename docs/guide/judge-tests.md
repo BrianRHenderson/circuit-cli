@@ -217,6 +217,25 @@ It shows each unreviewed case with its criterion, input, tool calls, output, wha
 
 The file is saved when the session ends. Lines you didn't touch keep their exact text. Use `--cases <path>` for a case file outside `judges/<name>/`. Answers can also be piped on stdin, one per line; the end of input counts as `q`. `circuit review --help` lists the keys.
 
+### Blind review
+
+```sh
+npx circuit review --judge refund-tone --blind
+npx circuit review --judge refund-tone --blind --ambiguous
+```
+
+In blind mode, choose `p` (pass), `f` (fail), `a` (ambiguous) or `q` (quit). Circuit reveals the proposal after your decision, then asks for an optional note. Leave the note blank to keep an existing one. A pass or fail replaces an inconclusive proposal and counts as resolved instead of flipped. To keep an inconclusive proposal, mark it ambiguous and confirm it in normal review. Supply `--judge` for named rubric criteria even when using `--cases`.
+
+Circuit stores the original verdict in `proposal`, your decision in `reviewDecision` and your note in `reviewNote`. A pass or fail updates `expected` and marks the case reviewed. Ambiguous cases remain unreviewed and excluded from scoring. The second command revisits only those cases.
+
+The first blind decision on a case is also kept in `firstReviewDecision`, so resolving an ambiguous case later (with `--blind --ambiguous` or a normal `--ambiguous` review) updates `reviewDecision` without losing it:
+
+```json
+{ "proposal": "fail", "firstReviewDecision": "ambiguous", "reviewDecision": "pass", "reviewNote": "Confirmed against the revised policy.", "expected": "pass", "reviewed": true }
+```
+
+Normal review never sets `firstReviewDecision`, because the proposal is visible. It shows a case that is still marked ambiguous, and its reviewer note, alongside the proposal. A case file written before 0.9.0 has no `firstReviewDecision`; Circuit adds `ambiguous` only to a case still waiting as ambiguous, since that state can come only from a blind decision, and leaves other older cases without one. Case files are read strictly, so older Circuit versions reject a line that has `firstReviewDecision`.
+
 ## Guidance
 
 - Start from real recordings. Variants of real outputs are closer to what the judge will meet than invented ones.

@@ -93,9 +93,32 @@ npx circuit generate --judge refund-tone --generator claude:<model id> --max-cal
 | `--generator <provider>:<model>` | Overrides `generator` for this run. The provider ignores case and accepts aliases. |
 | `--max-calls <n>` | Refuse to start above this many generator calls. `0` prints the plan and exits `0`. |
 
+### `circuit compare <left.json> <right.json>`
+
+Compare two version 1 JSON test reports offline. Circuit does not load project configuration or call a provider. The default reporter is `terminal`. Use `--reporter json` for machine-readable results.
+
+```sh
+npx circuit compare before.json after.json --reporter json
+```
+
+Circuit checks stable case IDs, input fingerprints and fixture hashes separately from model identity. Missing or redacted inputs leave the match uncertain. The report flags unmatched cases and known changes in trial counts, judges, rubrics and configuration. It shows pass counts, denominators, errors, median times, percentage-point changes and available trial artifact paths. Agent summaries group by adapter.
+
+Each agent summary keeps the raw totals for each report (`before`, `after` and `rawPassRateChangePoints`, weighted by trial). Those move when cases are added or removed, so the headline change, `passRateChangePoints`, uses only shared comparable cases (`comparable` in JSON):
+
+- **Included:** cases with a stable ID in both reports, the same single adapter on both sides, matching known inputs and fixture (two tests without a fixture match), unchanged judges and rubrics (two tests without a judge match), and a complete pass count. The model may differ. Configuration differences appear in `cases[].changes.config` and do not exclude a case. Trial counts may differ because each case has equal weight.
+- **Excluded:** configuration-blocked cases, added (`addedCases`) and removed (`removedCases`) cases, and shared cases whose identity, inputs, fixture, judge, rubric or adapter changed or can't be confirmed (`excludedCases`). They stay listed per case.
+- **Weighting:** each comparable case counts once on each side. `comparable.before` and `comparable.after` are the mean of per-case pass rates (`passed / planned`), so changing a case's trial count doesn't move the change. Errors and inconclusive trials count as not passed, as in the raw totals.
+- **No comparable cases:** the change is `null` (`unavailable` in the terminal), never 0.
+
+Each case's `passRateChangePoints` is the raw difference whenever both rates are available, even if the case is excluded from the agent comparison. Cases with no recorded adapter or multiple adapters have separate summaries with `id: null` and `group` set to `unknown` or `multiple`.
+
+Judge identity uses the first evaluator when an appeal was sampled, as baselines do, so an appeal in only one report doesn't show as a judge change. Cases whose inputs or fixture changed or are unknown print a `changed test conditions` block that lists the agent input and the fixture separately. The exit code stays 0 whatever changed.
+
 ### `circuit review --judge <name>`
 
-Shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. Answers can be piped on stdin. `circuit review --help` lists the keys. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
+Use `--blind` for an independent decision before revealing the proposal. Use `--ambiguous` to select unresolved ambiguous cases. The flags can be combined. The first blind decision is kept in `firstReviewDecision` when a case is later resolved.
+
+By default, Circuit shows each unreviewed case in the judge's case file and takes `a` (accept), `f` (flip pass and fail), `s` (skip), `d` (delete) or `q` (quit and save). `--cases <path>` reviews another file. Answers can be piped on stdin. `circuit review --help` lists the keys. See [Reviewing cases](/guide/judge-tests#reviewing-cases).
 
 ### `circuit init [--yes]`
 
@@ -113,7 +136,7 @@ Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. 
 
 ### `circuit help`
 
-Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test`, `generate` or `review`, lists that command's options.
+Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test`, `compare`, `generate` or `review`, lists that command's options.
 
 ## Options
 
@@ -165,7 +188,7 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 | --- | --- |
 | `0` | Everything passed |
 | `1` | An assertion failed, or the agent threw, timed out or exhausted its budget |
-| `2` | Infrastructure or harness error, including an empty test selection, or a failed `generate` or `review` |
+| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection, or a failed `compare`, `generate` or `review` |
 | `3` | At least one result was inconclusive |
 
 With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`. `circuit replay` and `circuit diff` use the same codes.

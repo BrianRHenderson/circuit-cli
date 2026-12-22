@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
   createEnvironment,
+  EvidenceError,
+  evidenceErrorOf,
   ExecutionError,
   serializeError,
   type Environment,
@@ -10,6 +12,7 @@ import {
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import {
+  ConfigurationError,
   MAX_TIMER_MS,
   raceAbort,
   verdictForName,
@@ -25,6 +28,13 @@ export interface TrialEnvironment extends Environment {
   signal: AbortSignal;
   onCleanup(fn: Cleanup): void;
   critical(fn: () => MaybePromise<void>): Promise<void>;
+  /**
+   * Records a fault that invalidates this attempt even if the test callback catches the error: an
+   * evidence capture failure or a `ConfigurationError`. The first fault is the attempt's diagnostic;
+   * a `ConfigurationError` also stops further trials from being scheduled, whenever it arrives.
+   * Circuit's `run` calls this itself.
+   */
+  fault(error: unknown): void;
   records: Execution[];
   findings: Finding[];
   artifacts: string[];
@@ -32,8 +42,11 @@ export interface TrialEnvironment extends Environment {
 export interface Attempt {
   trialId: string;
   verdict: Verdict;
+  /** Live dispatch was blocked by the adapter configuration. */
+  configurationError?: boolean;
   critical: boolean;
   error?: string;
+  evidenceError?: EvidenceError['diagnostic'];
   cleanupErrors: string[];
   records: Execution[];
   findings: Finding[];
@@ -53,6 +66,7 @@ export interface TrialOptions {
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
   finalize?: (result: Attempt) => MaybePromise<void>;
 }
+export { ConfigurationError };
 export class InfrastructureError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -82,6 +96,8 @@ function isTransportFailureCause(error: unknown) {
 export function classify(error: unknown): Verdict {
   if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
   if (error instanceof ExecutionError) return error.origin === 'agent' ? 'fail' : 'error';
+  // Also when an adapter or test wrapped the capture failure in its own error's `cause`.
+  if (evidenceErrorOf(error)) return 'error';
   return verdictForName(serializeError(error).name);
 }
 type Appealed = { appealed: number; overturned: number; overturnRate: number | null };
@@ -274,6 +290,7 @@ export async function runTrials(
     throw Error('Invalid trials, minPassRate, timeout, retries or concurrency.');
   const outcomes: TrialOutcome[] = [];
   let next = 1;
+  let blocked: string | undefined;
   async function execute(trial: number) {
     const attempts: Attempt[] = [];
     for (let retry = 0; retry <= retries; retry++) {
@@ -289,6 +306,8 @@ export async function runTrials(
         findings: [],
         artifacts: [],
       };
+      // First fault of this attempt; it outlives a callback that catches it (see `fault`).
+      let fault: unknown;
       const env: TrialEnvironment = {
         ...createEnvironment(),
         trialId: result.trialId,
@@ -300,6 +319,11 @@ export async function runTrials(
         onCleanup(fn) {
           signal.throwIfAborted();
           cleanups.push(fn);
+        },
+        fault(error) {
+          if (error instanceof ConfigurationError) blocked ??= error.message;
+          // After a timeout or cancellation, a late fault doesn't replace that outcome.
+          if (!signal.aborted) fault ??= error;
         },
         async critical(fn) {
           try {
@@ -329,11 +353,19 @@ export async function runTrials(
           })(),
           signal,
         );
+        if (fault !== undefined) throw fault;
         if (result.critical) result.verdict = 'fail';
-      } catch (error) {
+      } catch (thrown) {
+        const error = fault ?? thrown;
         result.verdict = classify(error);
+        if (error instanceof ConfigurationError) {
+          result.configurationError = true;
+          blocked ??= error.message;
+        }
         result.error = serializeError(error).message;
-        retryable = isInfrastructureError(error) && !result.critical;
+        const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
+        if (evidence) result.evidenceError = evidence;
+        retryable = isInfrastructureError(error) && !result.critical && !blocked;
       } finally {
         clearTimeout(timer);
         abort.abort();
@@ -355,9 +387,17 @@ export async function runTrials(
     outcomes.push({ ...attempts.at(-1)!, trial, attempts });
   }
   async function worker() {
-    while (next <= trials && !options.signal?.aborted) await execute(next++);
+    while (next <= trials && !blocked && !options.signal?.aborted) await execute(next++);
   }
   await Promise.all(Array.from({ length: Math.min(trials, concurrency) }, worker));
+  // Unscheduled trials have no environment, so they skip setup, cleanup and finalization.
+  if (blocked && !options.signal?.aborted) {
+    while (next <= trials) {
+      const attempt: Attempt = { trialId: randomUUID(), verdict: 'error', critical: false,
+        error: blocked, configurationError: true, cleanupErrors: [], records: [], findings: [], artifacts: [] };
+      outcomes.push({ ...attempt, trial: next++, attempts: [attempt] });
+    }
+  }
   return aggregate(
     outcomes.sort((a, b) => a.trial - b.trial),
     trials,

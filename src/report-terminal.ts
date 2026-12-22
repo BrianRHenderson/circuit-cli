@@ -156,11 +156,18 @@ function trialLines(report: Report, verbose: boolean): string[] {
   const single = report.planned === 1;
   for (const t of report.trials)
     for (const a of t.attempts) {
+      // A configuration error is printed once, grouped, above the trials. A trial blocked before it
+      // collected anything has nothing more to show; one blocked part way through keeps the
+      // executions, findings and evidence files it collected first.
+      const partial = a.configurationError && (a.records.length || a.findings.length || a.artifacts.length);
+      if (a.configurationError && !partial) continue;
       if (a.verdict !== 'pass') {
         const findings = a.findings.filter((f) => f.verdict !== 'pass');
         // A failed matcher's error repeats its finding, so compact mode prints only the finding.
-        const cause = verbose || !findings.length ? a.error ?? '' : '';
-        const label = single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
+        const cause = partial ? '' : verbose || a.evidenceError || !findings.length ? a.error ?? '' : '';
+        const label = partial
+          ? 'Trial ' + t.trial + ' blocked' + (a.records.length ? ' after ' + a.records.length + (a.records.length === 1 ? ' execution' : ' executions') : '')
+          : single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
         if (label || cause) lines.push((label + cause).trimEnd());
         const indent = label ? '  ' : '';
         for (const f of findings) lines.push(...findingLines(f).map((line) => indent + line));
@@ -201,6 +208,8 @@ function caseLines(c: CaseReport, options: TerminalOptions): string[] {
   // A one-trial pass stays one line; its time is on the header.
   const metrics = single && c.verdict === 'pass' ? undefined : metricsLine(report, single);
   if (metrics) body.push(metrics);
+  for (const diagnostic of report.configurationErrors ?? [])
+    body.push(diagnostic.message + ' (' + diagnostic.blockedTrials + ' blocked ' + (diagnostic.blockedTrials === 1 ? 'trial' : 'trials') + ')');
   body.push(...trialLines(report, verbose));
   return [...lines, ...body.map((line) => '  ' + line)];
 }

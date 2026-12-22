@@ -3,6 +3,24 @@ import { z } from 'zod';
 import type { Coverage, ModelResponse } from './records.js';
 import type { Verdict } from './matchers.js';
 
+export function liveCapabilityMessage(agent: { name: string } | ((...args: never[]) => unknown)) {
+  return typeof agent === 'function'
+    ? 'Live mode requires an explicit live adapter. Wrap the function in defineAdapter with capabilities.live: true.'
+    : 'Adapter "' + agent.name + '" requires capabilities.live: true for live mode.';
+}
+
+/**
+ * A deterministic setup problem, such as a live dispatch the adapter or config doesn't allow. The
+ * trial is blocked and the remaining trials are not scheduled. Lives here so `config.ts` can throw it
+ * without importing the trial scheduler.
+ */
+export class ConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigurationError';
+  }
+}
+
 /** Largest delay setTimeout accepts. */
 export const MAX_TIMER_MS = 2147483647;
 

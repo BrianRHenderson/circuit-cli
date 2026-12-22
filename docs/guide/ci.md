@@ -187,7 +187,7 @@ A version 4 baseline stores `state.ignore`. Order and duplicate paths don't matt
 
 ### Reading baseline rows in JSON reports
 
-Circuit 0.8.0 writes version 4 baselines. In each `comparison` entry, the current row (`after`) uses `stateCounts`, an object mapping fingerprints to execution counts. Only a version 4 saved row (`before`) has `stateCounts`. Version 3 has a `states` array, and versions 1 and 2 have neither field. A missing or newly added case can have only one row.
+Circuit has written version 4 baselines since 0.8.0. In each `comparison` entry, the current row (`after`) uses `stateCounts`, an object mapping fingerprints to execution counts. Only a version 4 saved row (`before`) has `stateCounts`. Version 3 has a `states` array, and versions 1 and 2 have neither field. A missing or newly added case can have only one row.
 
 If your CI script reads `after.states`, switch to `after.stateCounts`. Use `Object.keys(after?.stateCounts ?? {})` if you only need the distinct fingerprints. Check `stateIgnoreChanged` before interpreting `stateChanged`. Circuit 0.7.0 and earlier cannot read version 4 baselines.
 

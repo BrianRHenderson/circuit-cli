@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.0
+
+### Breaking changes
+
+- A capture failure now ends the run with exit 2 even if the agent catches it. Check previously passing runs for missing evidence and fix the capture at its source.
+- Strict JSON capture failures now exit 2 (evidence error) instead of 1 (agent failure). Follow the path in `EVIDENCE_SERIALIZATION` to return JSON-safe values. Update CI to treat exit 2 as an invalid evaluation.
+- A `ConfigurationError` blocks the remaining trials of that test, even when caught. Check adapter capabilities before rerunning. If `allowLive: false` is intentional, use mock mode instead of live mode.
+- Older Circuit versions reject case files containing `firstReviewDecision`. Upgrade all readers to 0.9.0 or later before saving blind reviews in shared files.
+
+### Added
+
+- `circuit compare` agent changes use only shared comparable cases (same stable ID, adapter, inputs, fixture, judge and rubric), with each case weighted equally, so adding, removing or re-weighting cases no longer looks like an improvement. Raw totals stay in `rawPassRateChangePoints`; added, removed and excluded case counts are reported. A sampled appeal no longer shows as a judge change, and changed agent inputs and fixtures are listed separately in the terminal.
+- Compare saved JSON reports offline with `circuit compare left.json right.json`. See per-case and per-agent metrics, input changes, uncertain matches and trial evidence in terminal or JSON output.
+- Use `circuit review --blind` to decide before seeing the generator's proposal. Save an optional note and revisit ambiguous cases with `--ambiguous`.
+- Case files keep the first blind review decision in `firstReviewDecision` when an ambiguous case is later resolved, while `reviewDecision` holds the latest one. Normal review never sets it and now shows a case's ambiguous status and reviewer note. Older Circuit versions reject case lines with the new field.
+
+### Fixed
+
+- A trial blocked by a live configuration error after other executions had run now shows those executions' traces, non-passing findings and evidence files in the terminal report, as `Trial N blocked after M executions`. The grouped diagnostic is still printed once, and trials blocked before collecting anything still print no trial line. JSON and JUnit reports already kept these records.
+- Strict JSON capture failures now report `EVIDENCE_SERIALIZATION` with a path, reason and remediation hint. They count as errors and stay out of conclusive verdicts.
+- Live tests now check adapter capabilities before dispatch and group blocked trials under one configuration diagnostic. Mock mode and unrelated tests continue to run.
+- A capture failure an agent catches, or wraps in its own error's `cause`, still fails the execution with origin `evidence` and its original diagnostic, and a test that catches the resulting `ExecutionError` still records the trial as an error. Runs that used to pass this way now exit 2. These faults are not retried.
+- The first fault of an execution stays its diagnostic. A capture failure before a timeout or cancellation stays primary; one after it no longer replaces the timeout or cancellation.
+- Invalid `input`, `metadata` or `history` passed to `run` is a `harness` error (message `Invalid run options:`), not an `evidence` error. The field path and hint are kept.
+- Evidence paths bracket-quote keys that aren't simple identifiers, so `$["user.name"]` and `$.user.name` no longer look the same.
+- A `ConfigurationError` that the test catches still blocks the test's remaining trials. `allowLive: false` with live mode now throws a `ConfigurationError`, so it blocks the remaining trials instead of failing each one. `TrialEnvironment` has a new `fault(error)` method that records such faults.
+
 ## [0.8.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.8.0) - 2026-12-21
 
 Baseline checks now account for how often each state occurs. Editing `state.ignore` is reported separately when comparing against a version 4 baseline.

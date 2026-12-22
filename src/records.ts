@@ -3,14 +3,52 @@ import { isDeepStrictEqual, types } from 'node:util';
 import { z } from 'zod';
 import { tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
 
+export class EvidenceError extends Error {
+  readonly diagnostic;
+
+  constructor(path: string, reason: string) {
+    const hint = reason === 'negative zero'
+      ? 'Use 0 instead of -0.'
+      : reason === 'undefined'
+        ? 'Omit undefined optional properties or use null, including for array items.'
+        : 'Use plain JSON data with finite numbers and no circular references.';
+    super('Unsupported evidence at ' + path + ': ' + reason + '. ' + hint);
+    this.name = 'EvidenceError';
+    this.diagnostic = { code: 'EVIDENCE_SERIALIZATION', path, reason, hint } as const;
+  }
+}
+
+/**
+ * The `EvidenceError` that `error` is or was caused by, following `cause` links. Stops at cycles,
+ * non-objects and throwing getters, so it never fails on malformed errors.
+ */
+export function evidenceErrorOf(error: unknown): EvidenceError | undefined {
+  const seen = new Set<unknown>();
+  for (let current = error; current && typeof current === 'object' && !seen.has(current); ) {
+    if (current instanceof EvidenceError) return current;
+    seen.add(current);
+    try {
+      current = (current as { cause?: unknown }).cause;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+// `$.name` for identifier-like keys, otherwise `$["a.b"]`, so distinct keys never share a path.
+const plainKey = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 export function snapshot<T>(value: T): T {
   const active = new WeakSet<object>();
   function copy(v: unknown, path: string): unknown {
     const invalid = (reason: string): never => {
-      throw new Error('Unsupported evidence at ' + path + ': ' + reason);
+      throw new EvidenceError(path, reason);
     };
     if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
-    if (typeof v === 'number' && Number.isFinite(v) && !Object.is(v, -0)) return v;
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return invalid('non-finite number');
+      return Object.is(v, -0) ? invalid('negative zero') : v;
+    }
     if (!v || typeof v !== 'object') return invalid(typeof v);
     if (types.isProxy(v)) return invalid('proxy');
     if (active.has(v)) return invalid('circular reference');
@@ -29,7 +67,8 @@ export function snapshot<T>(value: T): T {
       const descriptor = Object.getOwnPropertyDescriptor(v, key)!;
       if (!descriptor.enumerable || !('value' in descriptor))
         return invalid('hidden property or accessor ' + key);
-      entries.push([key, copy(descriptor.value, path + '.' + key)]);
+      const child = array || plainKey.test(key) ? path + '.' + key : path + '[' + JSON.stringify(key) + ']';
+      entries.push([key, copy(descriptor.value, child)]);
     }
     active.delete(v);
     return Object.freeze(array ? entries.map((e) => e[1]) : Object.fromEntries(entries));

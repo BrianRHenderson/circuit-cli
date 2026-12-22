@@ -58,6 +58,7 @@ Commands:
   inspect <file>             Print a saved execution, with redaction applied
   replay <file|dir> --check <module.mjs> [--reporter json]
                              Re-check saved executions without calling the agent
+  compare <left> <right> [--reporter terminal|json]  Compare saved JSON test reports offline
   diff <left> <right>        Compare two saved executions
   generate --judge <name>    Write unreviewed judge cases with a generator model
   review --judge <name>      Accept, flip, skip or delete unreviewed judge cases
@@ -92,6 +93,7 @@ Options:
   --circuit-config <path>        Config file (default circuit.config.ts)
 
 Review the new cases with circuit review --judge <name>.`;
+const compareUsage = 'Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]';
 const reviewUsage = `Usage: circuit review --judge <name> [--cases <path>]
 
 Shows each unreviewed case in a judge's case file with its proposed verdict, then asks:
@@ -104,6 +106,9 @@ Shows each unreviewed case in a judge's case file with its proposed verdict, the
 Options:
   --judge <name>   Review judges/<name>/cases.jsonl
   --cases <path>   Review another case file
+  --blind          Decide pass, fail or ambiguous before seeing the proposal (named criteria require --judge)
+                   To confirm an inconclusive proposal, use normal review without --blind.
+  --ambiguous      Review only previously ambiguous cases
 
 Answers can be piped on stdin, one per line. The end of input counts as q.`;
 const testUsage = `Usage: circuit test [files] [options]
@@ -165,7 +170,7 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage };
+    const topics: Record<string, string> = { init: initUsage, test: testUsage, generate: generateUsage, review: reviewUsage, compare: compareUsage };
     console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
@@ -176,6 +181,19 @@ async function main() {
   }
   if ((command === 'generate' || command === 'review') && (args.includes('--help') || args.includes('-h'))) {
     console.log(command === 'generate' ? generateUsage : reviewUsage);
+    return;
+  }
+  if (command === 'compare') {
+    if (args.includes('--help') || args.includes('-h')) {
+      console.log(compareUsage);
+      return;
+    }
+    const reporter = take('--reporter') ?? 'terminal';
+    const unknown = args.find(a => a.startsWith('-'));
+    if (unknown) throw Error('Unknown option ' + unknown + '. Run circuit compare --help.');
+    if (args.length !== 2) throw Error('Specify exactly two JSON test reports.');
+    const { compareCommand } = await import('./commands/compare.js');
+    await compareCommand(args[0]!, args[1]!, reporter);
     return;
   }
   loadEnvFile();
@@ -204,7 +222,7 @@ async function main() {
     return;
   }
   if (command === 'review') {
-    const options = { judge: take('--judge'), cases: take('--cases') };
+    const options = { judge: take('--judge'), cases: take('--cases'), blind: flag('--blind'), ambiguous: flag('--ambiguous'), project };
     if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit review --help.');
     const { reviewCommand } = await import('./commands/review.js');
     await reviewCommand(options);
