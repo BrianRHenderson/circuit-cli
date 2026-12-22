@@ -25,12 +25,12 @@ export {
 export {
   defineJudge,
   type AppealingJudge,
-  type AppealOptions,
+  type AppealsJudge,
   type Judge,
   type JudgeOptions,
   type Rubric,
 } from './judges.js';
-export { AppealError, type Appeal, type SampleRates } from './appeals.js';
+export { AppealError, type Appeal } from './appeals.js';
 export {
   anthropicEvaluator,
   createEvaluator,

@@ -79,7 +79,6 @@ The CLI starts a coordinator that every worker asks before each controlled model
 | `agent` | `{ modelCalls?, cost? }` ceiling for agent calls |
 | `evaluator` | `{ modelCalls?, cost? }` ceiling for evaluator calls |
 | `enforcement` | `'hard'` (default) or `'soft'`. Applies to cost limits. |
-| `maxAppeals` | The most [appeals](/guide/appeals#cost-limits) in the run. Once reached, first verdicts stand. |
 
 The `agent` and `evaluator` limits are **ceilings, not reserved shares**: in the example, agent calls can use up to 80, but if they use 80, only 20 remain for evaluators.
 
@@ -124,13 +123,12 @@ Run budget (hard)
   agent: 12 model calls, cost 0.18
 ```
 
-When there are any, it adds reserved cost, calls without a confirmed cost, how far a scope went over its cost limit (`over by`), appeals, how many calls were blocked and why, and why the budget halted (`halted:`). The JSON report's `runBudget` has the exact figures, in billionths, and every blocked operation. Its `appeals` field shows appeals admitted and refused under `maxAppeals`.
+When there are any, it adds reserved cost, calls without a confirmed cost, how far a scope went over its cost limit (`over by`), how many calls were blocked and why, and why the budget halted (`halted:`). The JSON report's `runBudget` has the exact figures, in billionths, and every blocked operation.
 
 ### Restrictions
 
 - `runBudget` must be set in the project config, not in `suiteTest` or test options.
-- Tests must run through `circuit test`. Running Vitest directly with a run budget configured, `maxAppeals` included, is an error.
-- `maxAppeals` on its own only counts appeals, so evaluators don't need `budgetAware` for it.
+- Tests must run through `circuit test`. Running Vitest directly with a run budget configured is an error.
 - If a worker loses its connection to the coordinator, later calls from that worker are blocked once the loss is detected. A call reserved just before the loss may still start.
 
 ::: warning The adapter boundary

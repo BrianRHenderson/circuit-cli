@@ -53,27 +53,13 @@ export function judgeAgreement(
   return { agreement, criticalFalsePass, pass: agreement >= minAgreement && !criticalFalsePass };
 }
 
-/** How appeals changed a case's verdicts: wrong first verdicts they fixed, and right ones they broke. */
-export function appealEffects(findings: readonly EvaluationFinding[], expected: Verdict) {
-  let fixed = 0;
-  let broke = 0;
-  for (const finding of findings) {
-    const appeal = finding.appeal;
-    if (appeal?.status !== 'overturned') continue;
-    if (finding.verdict === expected) fixed++;
-    else if (appeal.original.verdict === expected) broke++;
-  }
-  return { fixed, broke };
-}
-
 function round(value: number) {
   return Math.round(value * 100) / 100;
 }
 
 /** Why a case failed, in one message. */
 export function disagreementMessage(details: {
-  /** The judge's name, with its appeal mode: see `modeLabel`. */
-  label: string;
+  judge: string;
   caseId: string;
   expected: Verdict;
   findings: readonly EvaluationFinding[];
@@ -82,13 +68,11 @@ export function disagreementMessage(details: {
 }) {
   const { result } = details;
   const verdicts = details.findings.map((finding) => finding.verdict);
-  const effects = appealEffects(details.findings, details.expected);
   return (
-    `Judge ${details.label} gave ${verdicts.join(', ')} for case ${details.caseId}; expected ${details.expected}.` +
+    `Judge ${details.judge} gave ${verdicts.join(', ')} for case ${details.caseId}; expected ${details.expected}.` +
     (result.criticalFalsePass
       ? ' This critical case got a false pass.'
-      : ` Agreement ${round(result.agreement)}, needs ${details.minAgreement}.`) +
-    (effects.fixed || effects.broke ? ` Appeals fixed ${effects.fixed} and broke ${effects.broke} of these verdicts.` : '')
+      : ` Agreement ${round(result.agreement)}, needs ${details.minAgreement}.`)
   );
 }
 

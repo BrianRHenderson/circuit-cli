@@ -93,7 +93,7 @@ Each agent summary keeps the raw totals for each report (`before`, `after` and `
 
 Each case's `passRateChangePoints` is the raw difference whenever both rates are available, even if the case is excluded from the agent comparison. Cases with no recorded adapter or multiple adapters have separate summaries with `id: null` and `group` set to `unknown` or `multiple`.
 
-Judge identity uses the first evaluator when an appeal was sampled, as baselines do, so an appeal in only one report doesn't show as a judge change. Cases whose inputs or fixture changed or are unknown print a `changed test conditions` block that lists the agent input and the fixture separately. The exit code stays 0 whatever changed.
+Judge identity uses the first evaluator when a verdict was appealed, as baselines do, so an appeal in only one report doesn't show as a judge change. Cases whose inputs or fixture changed or are unknown print a `changed test conditions` block that lists the agent input and the fixture separately. The exit code stays 0 whatever changed.
 
 ### `circuit init [--yes]`
 

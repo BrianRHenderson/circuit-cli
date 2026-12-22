@@ -9,7 +9,6 @@ circuit-cli
   InconclusiveError
   InfrastructureError
   anthropicEvaluator
-  appealEffects
   appendJudgeCases
   capabilitySchema
   citedIn
@@ -71,9 +70,8 @@ circuit-cli
   type AgentEvent
   type AnthropicEvaluatorOptions
   type Appeal
-  type AppealMode
-  type AppealOptions
   type AppealingJudge
+  type AppealsJudge
   type Attempt
   type BaselineChecks
   type Budget
@@ -131,7 +129,6 @@ circuit-cli
   type Rubric
   type Run
   type RunOptions
-  type SampleRates
   type Schema
   type SerializedError
   type StateEntry
@@ -273,8 +270,8 @@ circuit-cli/evidence
   syntheticRecord
   type AnthropicEvaluatorOptions
   type Appeal
-  type AppealOptions
   type AppealingJudge
+  type AppealsJudge
   type CreateEvaluatorOptions
   type Criterion
   type EvaluationContext
@@ -290,7 +287,6 @@ circuit-cli/evidence
   type ProviderName
   type Redaction
   type Rubric
-  type SampleRates
   type StructuredCallOptions
   type StructuredModel
   type StructuredPrompt

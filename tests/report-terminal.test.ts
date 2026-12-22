@@ -220,7 +220,7 @@ describe('readable numbers', () => {
   });
 
   test('the run budget is a short summary', () => {
-    const ledger = new RunBudgetLedger({ modelCalls: 2, cost: 0.5, evaluator: { modelCalls: 1 }, maxAppeals: 3 });
+    const ledger = new RunBudgetLedger({ modelCalls: 2, cost: 0.5, evaluator: { modelCalls: 1 } });
     ledger.reserve('a', 'agent', 0.1);
     ledger.dispatch('a');
     ledger.settle('a', 0.1);
@@ -231,7 +231,6 @@ describe('readable numbers', () => {
       '  overall: 2 of 2 model calls, cost 0.1 of 0.5, 0.2 reserved',
       '  agent: 2 model calls, cost 0.1, 0.2 reserved',
       '  evaluator: 0 of 1 model call, cost 0',
-      '  appeals: 0 of 3',
       '  blocked 1 call: Model call budget exhausted',
     ]);
   });

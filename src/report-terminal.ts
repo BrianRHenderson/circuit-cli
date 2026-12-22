@@ -273,9 +273,6 @@ function runBudgetLines(budget: NonNullable<RunReport['runBudget']>): string[] {
     ];
     lines.push('  ' + name + ': ' + parts.join(', '));
   }
-  const { admitted, refused, limit } = budget.appeals;
-  if (admitted || refused || limit !== null)
-    lines.push('  appeals: ' + admitted + (limit === null ? '' : ' of ' + limit) + (refused ? ', ' + refused + ' refused' : ''));
   const reasons = new Map<string, number>();
   for (const { reason } of budget.blocked) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
   for (const [reason, count] of reasons) lines.push('  blocked ' + plural(count, 'call') + ': ' + reason);

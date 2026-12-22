@@ -6,7 +6,6 @@ const runBudget = budget.extend({
   enforcement: z.enum(['hard', 'soft']).optional(),
   agent: budget.optional(),
   evaluator: budget.optional(),
-  maxAppeals: z.int().nonnegative().optional(),
 });
 const baselineChecks = z
   .strictObject({

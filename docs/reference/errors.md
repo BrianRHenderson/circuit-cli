@@ -130,7 +130,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `runBudget requires the Circuit CLI coordinator.` | A run budget with Vitest run directly | Run `circuit test` |
 | `test.extend is unsupported: …` | Vitest's extended fixtures run once, without Circuit's trials, settings or report | Use `setup` and `onCleanup`, or import `test` from `vitest` |
 | `Pass the options, such as timeout, with the rows: …` | Options before the callback of `test.each` or `test.for`, or a timeout after it | `test.each(rows, options)(name, callback)` |
-| `appealSample needs a judge with an appeal.` | `appealSample` on a criterion whose evaluator has no [appeals judge](/guide/appeals) | Add `appeal` to the judge, or remove `appealSample` |
+| `The appeal of judge … must be an evaluator or a judge.` | `appeal: { judge }`, the form before 0.29.0 | Pass the appeals judge itself: `appeal: judge` |
 | `The appeals judge failed, so the first verdict (…) can't count: …` | An `AppealError`: the appeals judge threw, for example because its provider was down | Fix the cause. Outages are retried with `retries`. |
 | `Rerun flags require --rerun.` | `--include-errors`, `--include-inconclusive` or `--allow-fallback-ids` alone | Add `--rerun <report.json>` |
 | `--rerun cannot be used with --watch.` | Both flags given | Drop one |

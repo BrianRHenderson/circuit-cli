@@ -26,7 +26,7 @@ import { parseRerun, rerunSelectionMetadata, selectRerun } from './rerun.js';
 import { createVitestRunner, printVitestHelp } from './runner/vitest.js';
 import type { RunListener } from './runner/types.js';
 import { compareTraces } from './trace-diff.js';
-import { needsBudgetCoordinator } from './run-budget.js';
+import { hasRunBudgetLimits } from './run-budget.js';
 
 const args = process.argv.slice(2),
   command = args.shift() ?? 'test';
@@ -235,7 +235,7 @@ async function main() {
         })
       : undefined;
   const coordinator =
-    command === 'test' && needsBudgetCoordinator(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
+    command === 'test' && hasRunBudgetLimits(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
   // Test workers read their settings from here; rerun adds its selection before the run.
   const settings: WorkerSettings = {
     runBudgetEndpoint: coordinator?.endpoint,
