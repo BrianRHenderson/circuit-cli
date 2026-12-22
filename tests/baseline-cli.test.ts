@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -62,6 +62,24 @@ test('checks baseline names before running, and replaces one only when asked', {
   const partial = circuit(['--save-baseline', 'base', '--update-baseline', '--rerun', 'report.json']);
   expect(partial).toMatchObject({ status: 2, ran: false });
   expect(partial.stderr).toContain('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
+});
+
+test('with checks configured, a run needs a baseline to compare with or to save', { timeout: 60000 }, () => {
+  const config = join(dir, 'checked.config.mjs');
+  writeFileSync(config, 'export default { baselineChecks: { minSamples: 1, maxPassRateDrop: 0 } };');
+  const checked = (...args: string[]) => circuit(['--circuit-config', config, ...args]);
+  const neither = checked();
+  expect(neither).toMatchObject({ status: 2, ran: false });
+  expect(neither.stderr).toContain('baselineChecks needs a baseline: add --compare, or --save-baseline to save one.');
+
+  mkdirSync(join(dir, '.circuit/baselines'), { recursive: true });
+  writeFileSync(join(dir, '.circuit/baselines/base.json'), '{"version":4,"stateIgnore":[],"cases":[]}');
+  const old = checked('--compare', 'base');
+  expect(old).toMatchObject({ status: 2, ran: false });
+  expect(old.stderr).toContain('it has format 4');
+  const again = checked('--save-baseline', 'base', '--update-baseline');
+  expect(again.status, again.stderr).toBe(0);
+  expect(circuit(['--compare', 'base']).status).toBe(0);
 });
 
 test('writes the reports even when the baseline is not saved', { timeout: 60000 }, () => {

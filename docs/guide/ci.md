@@ -123,7 +123,7 @@ Comparisons match cases by ID. Use [`test.each`](/guide/datasets) with rows that
 
 To fail the build on regressions:
 
-**1. Save a baseline** with no `baselineChecks` configured:
+**1. Save a baseline:**
 
 ```sh
 npx circuit test --save-baseline main
@@ -153,7 +153,7 @@ export default defineConfig({
 npx circuit test --compare main --reporter terminal,json --outputFile reports/circuit.json
 ```
 
-Once `baselineChecks` is configured, `circuit test` requires `--compare`.
+Once `baselineChecks` is configured, every `circuit test` needs `--compare`, or `--save-baseline` to record a new baseline without checking it.
 
 ### Rules
 
@@ -198,7 +198,7 @@ Different fixtures, settings and sample sizes can move results. Use enough trial
 
 ### Baselines from another version
 
-A baseline has a format number. When Circuit needs a new format, `--compare` stops before the run and says so. Save the baseline again:
+A baseline has a format number. When an upgrade of Circuit changes the format, `--compare` stops before the run and says so. Save the baseline again:
 
 ```sh
 npx circuit test --save-baseline main --update-baseline

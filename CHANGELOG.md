@@ -9,6 +9,10 @@
 - `state.ignore` now applies to `circuit diff` only.
 - The rule reason `coverage_unavailable` is removed. Only baselines from before format 2 had it.
 
+### Changed
+
+- With `baselineChecks` configured, `--save-baseline` works without `--compare`. The rules don't run then.
+
 ## [0.31.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.31.0) - 2026-12-22
 
 ### Breaking changes

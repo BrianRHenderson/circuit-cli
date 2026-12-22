@@ -305,7 +305,7 @@ test('baselines round-trip, leave state out, and refuse other formats', async ()
       await writeFile(path, JSON.stringify({ ...saved, version }));
       await expect(compareBaseline(dir, 'main', await runOf('paid'))).rejects.toThrow(
         `Baseline main can't be used (${path}): it has format ${version}, and this version of Circuit reads format 5. ` +
-          'Save it again with --save-baseline and --update-baseline.',
+          (version > 5 ? 'Upgrade Circuit.' : 'Save it again with --save-baseline and --update-baseline.'),
       );
     }
     await writeFile(path, JSON.stringify({ ...saved, extra: true }));

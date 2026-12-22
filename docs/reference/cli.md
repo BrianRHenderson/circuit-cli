@@ -112,7 +112,7 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--outputFile <path>` | | Write the machine reporter's output to a file. Also `--output-file`. |
 | `--save-baseline <name>` | | Save this run as a [baseline](/guide/ci#baselines). Stops before the run if the name already exists. |
 | `--update-baseline` | | With `--save-baseline`, replace the baseline if it exists. Not with `--rerun`. |
-| `--compare <name>` | | Compare with a saved baseline. Stops before the run if it's missing. Required when `baselineChecks` is configured. |
+| `--compare <name>` | | Compare with a saved baseline. Stops before the run if it's missing. Required when `baselineChecks` is configured, unless the run saves a baseline. |
 | `--rerun <report.json>` | | Rerun the failed cases from an earlier JSON report. `test` only, not with `--watch`. See [Rerunning failures](/guide/ci#rerunning-failures). |
 | `--include-errors` | | With `--rerun`, also select cases whose verdict was `error` |
 | `--include-inconclusive` | | With `--rerun`, also select inconclusive cases |

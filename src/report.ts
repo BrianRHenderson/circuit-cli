@@ -286,7 +286,10 @@ export function baselineData(run: RunReport): Baseline {
 export function parseBaseline(value: unknown): Baseline {
   const version = (value as { version?: unknown } | null)?.version;
   if (typeof version === 'number' && version !== BASELINE_VERSION)
-    throw Error(`it has format ${version}, and this version of Circuit reads format ${BASELINE_VERSION}. Save it again with --save-baseline and --update-baseline.`);
+    throw Error(
+      `it has format ${version}, and this version of Circuit reads format ${BASELINE_VERSION}. ` +
+        (version > BASELINE_VERSION ? 'Upgrade Circuit.' : 'Save it again with --save-baseline and --update-baseline.'),
+    );
   const saved = baselineSchema.parse(value);
   if (new Set(saved.cases.map((row) => row.id)).size !== saved.cases.length)
     throw Error('Duplicate case ID in baseline.');

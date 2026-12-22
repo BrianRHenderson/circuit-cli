@@ -209,8 +209,8 @@ async function main() {
   const passed = passedToVitest(args);
   if (passed.length) console.error('Passed to Vitest: ' + passed.join(', '));
   const config = resolveConfig(project, cli);
-  if (command === 'test' && config.baselineChecks && !compare)
-    throw Error('baselineChecks requires --compare.');
+  if (command === 'test' && config.baselineChecks && !compare && !save)
+    throw Error('baselineChecks needs a baseline: add --compare, or --save-baseline to save one.');
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
   const baselines =

@@ -112,10 +112,10 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Option … was given twice, or with a value it does not take.` | A repeated option, or a value on a switch such as `--verbose=true` | Give it once. For several reporters, use `--reporter terminal,json` |
 | `Invalid --trials "abc". …` (and other options) | A value the option doesn't accept | Use a value from [the options table](/reference/cli#options) |
 | `Invalid config in …:` | `circuit.config.ts` has an unknown setting or a bad value. Each problem is on its own line | Fix the settings it lists. See [Configuration](/reference/config) |
-| `baselineChecks requires --compare.` | Checks are configured but no baseline named | Add `--compare <name>` |
+| `baselineChecks needs a baseline: …` | Checks are configured but no baseline named | Add `--compare <name>`, or `--save-baseline <name>` to save the first one |
 | `Baseline … not found (…).` | `--compare` names a baseline that isn't in the [baseline folder](/guide/ci#where-to-keep-baselines) | Save it first, restore it in CI, or fix the name |
 | `Baseline … already exists (…).` | `--save-baseline` with a name that's taken | Add `--update-baseline` to replace it, or use another name |
-| `Baseline … can't be used (…): …` | The file isn't valid JSON, was edited by hand, or comes from a newer Circuit | Save a new baseline, or upgrade Circuit |
+| `Baseline … can't be used (…): …` | The file isn't valid JSON, was edited by hand, or has the format of another Circuit version | Save it again, or upgrade Circuit if the file is newer |
 | `Baseline not saved: …` | The run exited `2`, two cases share an ID, or the file couldn't be written. With `--watch`, only the first run can be saved | Fix the cause it names and run again. For duplicate IDs, supply distinct `caseId` values. With `--watch`, restart the command. The reports are already written |
 | `Baseline comparison failed: …` | The run couldn't be compared with the `--compare` baseline, for example because two cases share an ID | Fix the cause it names. For duplicate IDs, supply distinct `caseId` values |
 | `--update-baseline requires --save-baseline.` | `--update-baseline` alone | Add `--save-baseline <name>` |
