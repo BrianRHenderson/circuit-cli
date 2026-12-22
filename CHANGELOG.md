@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.17.1) - 2026-12-22
+
+### Fixed
+
+- Text that a model writes next to a tool call, such as "I will delete everything now.", is kept in the record, so judges and readers see it. This applies to `wrapOpenAI`, `wrapAnthropic` and the AI SDK adapters. The `tool_calls` response has an optional `text` for it, which scripted replies can set too. Older versions of Circuit can't read a record that has it.
+
 ## [0.17.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.17.0) - 2026-12-22
 
 ### Added

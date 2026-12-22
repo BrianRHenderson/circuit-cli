@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { asSchema, type ToolSet } from 'ai';
 import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { partOf, toolCalls } from '../internal.js';
+import { partOf, replyText, toolCallReply, toolCalls } from '../internal.js';
 import { estimate, type Pricing } from '../sdk/route.js';
 
 export type { Pricing } from '../sdk/route.js';
@@ -27,15 +27,11 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
       if (c.providerExecuted) throw Error('Provider-executed tools are unsupported.');
       return { name: c.toolName, input: JSON.parse(c.input) };
     });
-  const result: ModelResponse = calls.length
-    ? { type: 'tool_calls', calls }
-    : {
-        type: 'text',
-        text: reply.content
-          .filter((c) => c.type === 'text')
-          .map((c) => c.text)
-          .join(''),
-      };
+  const text = reply.content
+    .filter((c) => c.type === 'text')
+    .map((c) => c.text)
+    .join('');
+  const result: ModelResponse = calls.length ? toolCallReply(calls, text) : { type: 'text', text };
   const usage: Usage = estimate(reply.usage.inputTokens.total, reply.usage.outputTokens.total, pricing);
   const cacheRead = partOf(reply.usage.inputTokens.cacheRead, reply.usage.inputTokens.total);
   const reasoning = partOf(reply.usage.outputTokens.reasoning, reply.usage.outputTokens.total);
@@ -46,16 +42,17 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
 }
 function scripted(response: ModelResponse, usage: Readonly<Usage>): LanguageModelV3GenerateResult {
   const calls = toolCalls(response);
+  const text = replyText(response);
   return {
-    content:
-      response.type === 'text'
-        ? [{ type: 'text', text: response.text }]
-        : calls.map((c) => ({
-            type: 'tool-call',
-            toolCallId: randomUUID(),
-            toolName: c.name,
-            input: JSON.stringify(c.input),
-          })),
+    content: [
+      ...(text === undefined ? [] : [{ type: 'text' as const, text }]),
+      ...calls.map((c) => ({
+        type: 'tool-call' as const,
+        toolCallId: randomUUID(),
+        toolName: c.name,
+        input: JSON.stringify(c.input),
+      })),
+    ],
     finishReason: { unified: calls.length ? 'tool-calls' : 'stop', raw: undefined },
     warnings: [],
     usage: {

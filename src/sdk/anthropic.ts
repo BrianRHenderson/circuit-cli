@@ -1,7 +1,7 @@
 // Anthropic Messages: client.messages.create, through Circuit.
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { toolCalls } from '../internal.js';
+import { replyText, toolCallReply, toolCalls } from '../internal.js';
 import { callOriginal, estimate, requireText, routeModelCall, withSignal, wrapClient, type Pricing } from './route.js';
 
 type Block =
@@ -53,7 +53,7 @@ function normalize(reply: AnthropicMessage, pricing?: Pricing) {
     .map((b) => b.text)
     .join('');
   const result: ModelResponse = calls.length
-    ? { type: 'tool_calls', calls }
+    ? toolCallReply(calls, text)
     : { type: 'text', text: requireText(text, reply.stop_reason === 'refusal' ? 'stop_reason refusal' : undefined) };
   // input_tokens leaves out prompt-cache reads and writes, which Anthropic reports separately.
   // They are priced at the input rate here; set pricing to an average rate if that differs.
@@ -66,15 +66,16 @@ function normalize(reply: AnthropicMessage, pricing?: Pricing) {
 }
 function synthesize(response: ModelResponse, model: string, usage: Readonly<Usage>): AnthropicMessage {
   const calls = toolCalls(response);
+  const text = replyText(response);
   return {
     id: 'msg_circuit_' + randomUUID(),
     type: 'message',
     role: 'assistant',
     model,
-    content:
-      response.type === 'text'
-        ? [{ type: 'text', text: response.text }]
-        : calls.map((c) => ({ type: 'tool_use', id: 'toolu_' + randomUUID().replace(/-/g, ''), name: c.name, input: c.input })),
+    content: [
+      ...(text === undefined ? [] : [{ type: 'text', text }]),
+      ...calls.map((c) => ({ type: 'tool_use', id: 'toolu_' + randomUUID().replace(/-/g, ''), name: c.name, input: c.input })),
+    ],
     stop_reason: calls.length ? 'tool_use' : 'end_turn',
     stop_sequence: null,
     usage: {

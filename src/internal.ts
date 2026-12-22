@@ -65,6 +65,16 @@ export function toolCalls(response: ModelResponse) {
   return response.type === 'tool_calls' ? response.calls : response.type === 'tool_call' ? [response] : [];
 }
 
+/** A reply with tool calls, and the text the model wrote next to them unless it is blank. */
+export function toolCallReply(calls: ReturnType<typeof toolCalls>, text: string): ModelResponse {
+  return { type: 'tool_calls', ...(text.trim() && { text }), calls };
+}
+
+/** The reply's text, alone or next to tool calls. */
+export function replyText(response: ModelResponse) {
+  return response.type === 'tool_call' ? undefined : response.text;
+}
+
 export function verdictForName(name?: string): Verdict {
   if (name === 'InconclusiveError') return 'inconclusive';
   if (name === 'AssertionError' || name === 'CircuitFailure' || name === 'JestExtendError') return 'fail';
