@@ -15,13 +15,13 @@ The entry point for test files. Importing it registers Circuit's matchers on Vit
 ```ts
 test(name: string, fn: (ctx) => void | Promise<void>, timeout?: number): void
 test(name: string, options: CircuitTestOptions, fn: (ctx) => void | Promise<void>): void
-test.each(rows | selection)(name, (row, ctx) => void | Promise<void>): void
+test.each(rows | selection, options?: CircuitEachOptions)(name, (row, ctx) => void | Promise<void>): void
 test.judge(judge, options?): void
 ```
 
-A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials](/guide/trials). Also has `skip`, `only`, `concurrent`, `todo`, `extend` and `for`.
+A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials](/guide/trials). Also has `skip`, `only`, `concurrent`, `todo` and `for`, which is the same as `each`. Vitest's `extend` is [not available](/guide/fixtures#vitest-fixtures).
 
-`options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`.
+`options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`. `test.each` takes the same options for all its rows, except `caseId` and `fixture`, which come from each row.
 
 `test.judge(judge, { cases?, repeats?, minAgreement?, appeal?, calibrationReport?, evaluatorVersion? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
 

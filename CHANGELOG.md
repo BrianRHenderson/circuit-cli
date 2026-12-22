@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.20.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.20.0) - 2026-12-22
+
+### Breaking changes
+
+- `test.extend` throws an error that names the alternatives. It ran a plain Vitest test, without trials, settings, evidence or a report. Use `setup` and `onCleanup`, or import `test` from `vitest`.
+- `test.for` registers Circuit tests, as `test.each` does. Trials and suite settings that it used to ignore now apply. Options go with the rows: `test.for(rows, options)(name, callback)`.
+
+### Added
+
+- `test.each(rows, options)` accepts the options of `test`, such as `trials`, `task`, `evaluator`, `setup` and `metadata`.
+
 ## [0.19.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.19.0) - 2026-12-22
 
 ### Breaking changes

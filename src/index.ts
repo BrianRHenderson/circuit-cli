@@ -2,14 +2,13 @@ import { redactRecord } from './redaction.js';
 import type { WorkerSettings } from './worker-settings.js';
 import { startBudgetSession } from './run-budget-ipc.js';
 import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
-import { afterAll, describe, test as base, type TestContext, type TestAPI } from 'vitest';
+import { afterAll, describe, test as base, type TestContext } from 'vitest';
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { stableId } from './identity.js';
 import { registrationMeta, taskPath } from './runner/vitest-task.js';
 import {
   BudgetLedger,
-  createEnvironment,
   ExecutionError,
   fingerprint,
   runAgent,
@@ -80,18 +79,22 @@ export interface TestReport extends TrialReport {
   configHash: string;
   datasetSelection?: DatasetSelectionManifest;
 }
+/** Options for every row. A row is its own fixture, and its case ID comes from the name and the row's `id`. */
+export type CircuitEachOptions = Omit<CircuitTestOptions, 'caseId' | 'fixture'>;
+type RegisterRows<Row> = (
+  name: string,
+  callback: (row: Row, ctx: CircuitFixtures & TestContext) => MaybePromise<void>,
+) => void;
+export interface CircuitEach {
+  <T>(rows: DatasetSelection<T>, options?: CircuitEachOptions): RegisterRows<DatasetCase<T>>;
+  <T>(rows: readonly T[], options?: CircuitEachOptions): RegisterRows<T>;
+}
 export interface CircuitTest {
   (name: string, callback: Callback, timeout?: number): void;
   (name: string, options: CircuitTestOptions, callback: Callback): void;
-  each<T>(
-    rows: DatasetSelection<T>,
-  ): (
-    name: string,
-    callback: (row: DatasetCase<T>, ctx: CircuitFixtures & TestContext) => MaybePromise<void>,
-  ) => void;
-  each<T>(
-    rows: readonly T[],
-  ): (name: string, callback: (row: T, ctx: CircuitFixtures & TestContext) => MaybePromise<void>) => void;
+  each: CircuitEach;
+  /** The same as `each`. Vitest has both; here neither spreads an array row over the arguments. */
+  for: CircuitEach;
   /**
    * Turns each reviewed case in the judge's case file (default `judges/<name>/cases.jsonl`) into a
    * test that passes when the judge gives the expected verdict. Unreviewed cases are skipped.
@@ -370,16 +373,17 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     );
     return register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) => execute(ctx, fn));
   };
-  function each<T>(input: readonly T[] | DatasetSelection<T>) {
+  function each<T>(input: readonly T[] | DatasetSelection<T>, options: CircuitEachOptions = {}) {
     const selection = Array.isArray(input) ? undefined : (input as DatasetSelection<T>);
     const rows = (selection ? selection.rows : input) as readonly T[];
     return (name: string, fn: (row: T, context: CircuitFixtures & TestContext) => MaybePromise<void>) => {
+      if (typeof fn !== 'function') throw Error('Pass the options with the rows: test.each(rows, options)(name, callback).');
       rows.forEach((row, index) => {
         const caseId =
           row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
             ? name + ' ' + row.id
             : undefined;
-        const { timeout, execute, registration } = prepare({ fixture: row, caseId }, selection?.manifest);
+        const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId }, selection?.manifest);
         // Vitest formats all other placeholders; preserve the original row index.
         const title = name.replace(/%%/g, '__vitest_escaped_%__').replaceAll('%#', String(index))
           .replaceAll('%$', String(index + 1)).replaceAll('__vitest_escaped_%__', '%%');
@@ -408,47 +412,29 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       options,
     );
   }
-  return Object.assign(api, { each, judge });
+  return Object.assign(api, { each, for: each, judge });
 }
-type NativeFixtures = Pick<CircuitFixtures, 'tools' | 'model' | 'run' | 'conversation'>;
-// Created on first use: Vitest can only extend `test` during a test run, and scripts import this file too.
-let native: TestAPI<NativeFixtures> | undefined;
-const createNative = () => base.extend<NativeFixtures>({
-  tools: async ({}, use) => use(createEnvironment().tools),
-  model: async ({}, use) => use(createEnvironment().model),
-  run: async ({ tools, model, task }, use) =>
-    use((agent, opts) => runAgent(agent, { ...opts, testId: task.id }, { tools, model })),
-  conversation: async ({ run }, use) => use(conversations(run)),
-});
-/** Vitest's own `test.extend` or `test.for`, which Circuit's run budget can't cover. */
-function nativeMethod<K extends 'extend' | 'for'>(name: K) {
-  return ((...args: never[]) => {
-    const { runBudgetEndpoint, project } = settings();
-    if (runBudgetEndpoint && hasRunBudgetLimits(project?.runBudget ?? {}))
-      throw Error('test.' + name + ' is unsupported with runBudget; use Circuit tests.');
-    native ??= createNative();
-    return Reflect.apply(native[name], native, args);
-  }) as TestAPI<NativeFixtures>[K];
+/**
+ * Vitest's fixtures run once around a plain test, so trials, evidence and reports would be skipped
+ * without a word. The types leave `extend` out; this is for JavaScript and older tests.
+ */
+function extend(): never {
+  throw Error("test.extend is unsupported: Vitest runs those tests once, without Circuit's trials, settings or report. Use the setup option and onCleanup, or import test from vitest for a plain test.");
 }
-const nativeExtend = nativeMethod('extend');
-const nativeFor = nativeMethod('for');
 export type TestRegistration = CircuitTest & {
   skip: CircuitTest;
   only: CircuitTest;
   concurrent: CircuitTest;
-  extend: TestAPI<NativeFixtures>['extend'];
-  for: TestAPI<NativeFixtures>['for'];
   todo: typeof base.todo;
 };
 export function suiteTest(options: CircuitConfig = {}): TestRegistration {
   const api = configured(options, base);
-  return Object.assign(api, {
+  const registration = Object.assign(api, {
     skip: configured(options, base.skip),
     only: configured(options, base.only),
     concurrent: configured(options, base.concurrent),
-    extend: nativeExtend,
-    for: nativeFor,
     todo: base.todo,
   });
+  return Object.assign(registration, { extend });
 }
 export const test = suiteTest();

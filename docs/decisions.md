@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Every form of `test` runs through Circuit (0.20.0)
+
+- **`test.for` is `test.each`.** A test written with it ran once per row whatever `trials` said, and it was missing from the report. **Rejected:** removing it, because people who know Vitest reach for it.
+- **`test.extend` is an error.** Its fixtures belong to one Vitest test, not to a trial, so they can't be fresh for each one. **Rejected:** a warning, which is easy to miss in CI, and our own fixture system, which `setup` and `onCleanup` already cover.
+- **Options go with the rows.** They apply to every row. **Rejected:** Vitest's place for them, between the name and the callback, as a second way to do the same thing. That form throws and says where they go.
+
 ## 2026-12-22: Conformance has an unverified status (0.19.0)
 
 - **A declaration the helper can't check is `unverified`.** It used to be `fail`, so a correct adapter could never pass, and people learned to ignore failures. **Rejected:** `unsupported`, because that means the adapter doesn't declare the capability.
