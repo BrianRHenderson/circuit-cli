@@ -219,6 +219,29 @@ describe('readable numbers', () => {
     expect(text[3]).toBe('    PASS maxCostIncrease: baseline ?, observed 1.2e-7, threshold 0.1 cost');
   });
 
+  test('without checks a comparison says what moved in each case', () => {
+    const row = {
+      id: 'a', name: 'a', fixture: null, config: null, evaluators: [], sample: 10, passRate: 0.9, median: 12.34, p95: 20, cost: null, modelCalls: 30, critical: 0,
+    };
+    const entry = { id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false, stateChanged: false, stateIgnoreChanged: false };
+    const text = lines({
+      comparison: [
+        { ...entry, evaluatorChanged: true, before: row, after: { ...row, passRate: 1, median: 11, cost: 0.1 + 0.2 } },
+        { ...entry, id: 'b', before: row, after: { ...row, median: 12.341 } },
+        { ...entry, id: 'c', state: 'added', after: row },
+      ],
+    });
+    expect(text).toEqual([
+      'Baseline comparison',
+      '  a: matched',
+      '    pass rate 90.0% to 100.0%, median ms 12.3 to 11.0, cost ? to 0.3',
+      '    WARNING judge or criterion changed',
+      '  b: matched',
+      '    no measured change',
+      '  c: added',
+    ]);
+  });
+
   test('the run budget is a short summary', () => {
     const budget = new RunBudgetCounter({ modelCalls: 2, cost: 0.5 });
     budget.start();

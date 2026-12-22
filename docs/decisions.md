@@ -4,8 +4,9 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-22: `circuit compare` is removed (0.31.0)
 
-- **Baselines are the one way to compare runs.** `compare` answered the same question from two JSON reports, with its own schema, its own rules for which cases count and two kinds of pass-rate change. Baselines also have checks that can fail a build. **Rejected:** letting `compare` read two baselines, because `--compare` already shows the same table for the run that matters.
-- **What is lost:** comparing two old reports, and the summary for each adapter. A report is plain JSON, so a script can do both.
+- **Baselines are the one way to compare runs.** `compare` answered the same question from two JSON reports, with its own schema, its own rules for which cases count and two kinds of pass-rate change. Baselines also have checks that can fail a build. **Rejected:** letting `compare` read two baselines, which keeps a second command and a second output for them.
+- **`--compare` prints a line for each case.** Without checks it printed raw JSON, which was no substitute for the table of the removed command.
+- **What is lost:** comparing two old reports, the summary for each adapter, and the warning when a case has the same ID but another input. A baseline sees that only through `fixture`. A report is plain JSON, so a script can do the first two.
 
 ## 2026-12-22: The run budget is a shared counter (0.30.0)
 

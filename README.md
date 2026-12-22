@@ -73,7 +73,7 @@ npx circuit test --save-baseline before
 npx circuit test --compare before
 ```
 
-The second run shows what changed since the first: pass rates, times, cost, and the agent, judge and configuration. [Baseline checks](https://brianrhenderson.github.io/circuit-cli/guide/ci) can fail a build on a regression.
+For each case, the second run prints what moved since the first: pass rate, times, model calls and cost. It also warns when the agent, judge or configuration changed. To fail a build on a regression, add [baseline checks](https://brianrhenderson.github.io/circuit-cli/guide/ci#regression-checks).
 
 ## What's included
 
