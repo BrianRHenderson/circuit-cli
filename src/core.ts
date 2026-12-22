@@ -244,6 +244,8 @@ export async function runAgent<I, O>(
   // and evidence faults and for budget stops; others are classified like agent errors.
   // `afterAbort` marks a fault that arrived once a timeout or cancellation had already ended the run.
   let fatal: { error: Error; origin?: FaultOrigin; afterAbort: boolean } | undefined;
+  // A limit passed by a failed call's cost. That call's own error comes first, so this waits.
+  let overrun: unknown;
   let executing = false,
     returned = false,
     outage = false;
@@ -523,7 +525,9 @@ export async function runAgent<I, O>(
         if (!charged && reportedCost !== undefined)
           try {
             chargeAll(ledgers, reportedCost);
-          } catch {}
+          } catch (stop) {
+            overrun ??= stop;
+          }
         if (!closed && !responded) failed(error);
         throw error;
       } finally {
@@ -584,6 +588,7 @@ export async function runAgent<I, O>(
     const result = await raceAbort(work, signal);
     returned = true;
     signal.throwIfAborted();
+    if (overrun) latch(overrun, 'budget');
     if (fatal) throw fatal.error;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
     if (result !== undefined)

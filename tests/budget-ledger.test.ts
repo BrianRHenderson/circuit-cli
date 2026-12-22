@@ -157,6 +157,30 @@ describe('failed calls', () => {
     expect(env.budgets[0]!.cost).toBe(0.4);
   });
 
+  const unusable = async () => ({ result: { type: 'nonsense' }, usage: { cost: 5, source: 'provider' } }) as never;
+
+  test('a failed call that passed the limit fails a run whose agent caught its error', async () => {
+    const forgiving = agent(async (context) => context.callModel(null, unusable).catch(() => 'fine'));
+    const error = await failure(run(forgiving, { cost: 1 }));
+    expect(error).toMatchObject({ origin: 'budget', message: 'Agent failed: budget.cost 1 exceeded: 5 spent.' });
+  });
+
+  test("a failed call that passed the limit keeps its own error when it ends the run", async () => {
+    const outage = async () => {
+      throw new InfrastructureError('provider down');
+    };
+    const paidThenDown = agent(async (context) => {
+      await context.callModel(null, unusable).catch(() => {});
+      await outage();
+    });
+    expect(await failure(run(paidThenDown, { cost: 1 }))).toMatchObject({
+      origin: 'infrastructure',
+      message: 'Agent failed: provider down',
+    });
+    const direct = agent(async (context) => context.callModel(null, unusable));
+    expect((await failure(run(direct, { cost: 1 }))).origin).toBe('agent');
+  });
+
   test('a provider that ignores a timeout does not hold up the next execution', async () => {
     const env = { ...createEnvironment(), budgets: [new BudgetLedger({ cost: 1 })] };
     const hung = agent(async (context) => context.callModel(null, () => new Promise<never>(() => {})));

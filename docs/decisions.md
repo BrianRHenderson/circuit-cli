@@ -5,7 +5,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 ## 2026-12-22: Cost limits don't fail valid runs (0.16.0)
 
 - **A call waits instead of failing.** Under a `cost` limit, calls overlap while their declared maximums fit, and otherwise take turns. **Rejected:** refusing a call whose maximum doesn't fit, as hard run budgets do, because `budget` and `testBudget` have always allowed a call that may turn out cheap.
-- **A failed call costs what it reported, or nothing.** Most outages aren't billed, and a retry must be able to run. **Rejected:** charging the declared maximum, which would let one outage use up a small budget.
+- **A failed call costs what it reported, or nothing.** Most outages aren't billed, and a retry must be able to run. If that cost passes the limit, the call's own error is reported when it ends the run. If the agent catches it, the run fails with origin `'budget'`. **Rejected:** charging the declared maximum, which would let one outage use up a small budget.
 - **A successful call without a cost still stops the run.** Circuit can't enforce a limit on spending it can't see.
 - **A budget stop has its own origin and still fails the trial.** The origin tells a limit from a crash. The verdict stays `fail`, because a budget is an expectation about the agent. **Rejected:** an error, which would hide a runaway agent from the pass rate.
 - **The run budget keeps its own ledger.** It works across processes, and a later release replaces it with a simpler counter. The two share the exact cost arithmetic. Reported costs are rounded to the nearest billionth here, so floating-point noise can't pass a limit.
