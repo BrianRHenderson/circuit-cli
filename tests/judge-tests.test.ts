@@ -8,6 +8,7 @@ import {
   evaluate,
   isBudgetBlockedFinding,
   judgeAgreement,
+  parseJudgeCase,
   parseJudgeCases,
   readJudgeCases,
   runAgent,
@@ -57,6 +58,9 @@ const deskOptions = {
 const returnsDesk = defineJudge({ ...deskOptions, evaluator: windowChecker() });
 const countedDesk = defineJudge({ ...deskOptions, evaluator: windowChecker('judgeRun') });
 
+const base = { id: 'a', criterion: 'window', input: 'q', output: 'a', expected: 'pass' };
+const line = (value: Record<string, unknown>) => JSON.stringify(value);
+
 describe('syntheticRecord', () => {
   it('builds the same valid record every time', () => {
     const options = {
@@ -102,9 +106,6 @@ describe('syntheticRecord', () => {
 });
 
 describe('judge case files', () => {
-  const line = (value: Record<string, unknown>) => JSON.stringify(value);
-  const base = { id: 'a', criterion: 'window', input: 'q', output: 'a', expected: 'pass' };
-
   it('names the file and line of a bad case', () => {
     expect(() =>
       parseJudgeCases(line(base) + '\n\n' + line({ ...base, id: 'b', expected: 'maybe' }), 'cases.jsonl'),
@@ -176,6 +177,45 @@ describe('judge case files', () => {
     expect(parseJudgeCases(line({ ...base, ...review, reviewed: true }))).toEqual([
       { ...base, ...review, reviewed: true },
     ]);
+  });
+});
+
+describe('review decisions', () => {
+  const decided = (fields: object) => ({ ...base, id: 'example', ...fields });
+
+  it('refuses a reviewed case that is still ambiguous', () => {
+    const item = decided({ expected: 'pass', reviewed: true, reviewDecision: 'ambiguous' });
+    expect(() => parseJudgeCase(item)).toThrow(/ambiguous.*conflicts with reviewed true in case example/);
+    expect(() => parseJudgeCases('\n' + line(item), 'cases.jsonl')).toThrow(
+      'cases.jsonl line 2: reviewDecision "ambiguous" conflicts with reviewed true in case example.',
+    );
+    // An expected inconclusive verdict is a decision, and ambiguous means that there is none yet.
+    expect(() => parseJudgeCase({ ...item, expected: 'inconclusive' })).toThrow(/ambiguous/);
+  });
+
+  it.each([
+    ['pass', 'fail'],
+    ['fail', 'pass'],
+    ['pass', 'inconclusive'],
+    ['fail', 'inconclusive'],
+  ])('refuses a reviewed case decided %s that expects %s', (reviewDecision, expected) => {
+    const item = decided({ expected, reviewed: true, reviewDecision });
+    expect(() => parseJudgeCases(line(item), 'cases.jsonl')).toThrow(
+      `cases.jsonl line 1: reviewDecision "${reviewDecision}" conflicts with expected "${expected}" in reviewed case example.`,
+    );
+  });
+
+  it.each([
+    ['an unreviewed ambiguous case', { reviewed: false, reviewDecision: 'ambiguous' }],
+    ['an ambiguous case without the reviewed flag', { reviewDecision: 'ambiguous' }],
+    ['an unreviewed case with another decision', { reviewDecision: 'fail' }],
+    ['a resolved case', { reviewed: true, firstReviewDecision: 'ambiguous', reviewDecision: 'pass' }],
+    ['a changed decision', { reviewed: true, firstReviewDecision: 'fail', reviewDecision: 'pass' }],
+    ['a history without a current decision', { reviewed: true, firstReviewDecision: 'ambiguous' }],
+    ['a reviewed case without a decision', { reviewed: true }],
+  ])('accepts %s', (_, fields) => {
+    const item = decided({ expected: 'pass', ...fields });
+    expect(parseJudgeCase(item)).toEqual(item);
   });
 });
 
