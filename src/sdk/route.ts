@@ -61,12 +61,17 @@ function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrappe
 }
 
 /**
- * The SDK clients' methods that every request of their own goes through; `post` and `getAPIList`, for
- * example, call these. They read private fields, which a proxy as `this` doesn't have, so they run on
- * the client. Every other method keeps the proxy, so a subclass's calls to the replaced method still
- * go through Circuit.
+ * The SDK clients' public methods that read private fields, which a proxy as `this` doesn't have, so
+ * they run on the client. `post`, `getAPIList` and the like call these. Every other method keeps the
+ * proxy, so a subclass's calls to the replaced method still go through Circuit.
  */
-const requestMethods: ReadonlySet<string | symbol> = new Set(['request', 'requestAPIList', 'fetchWithTimeout']);
+const privateFieldMethods: ReadonlySet<string | symbol> = new Set([
+  'request',
+  'requestAPIList',
+  'fetchWithTimeout',
+  'buildRequest',
+  'buildURL',
+]);
 
 /**
  * `client` with the method at `path` replaced for one execution. In mock mode every other method is
@@ -87,7 +92,7 @@ export function wrapClient<T extends object>(
         return (options: Record<string, unknown>) =>
           wrapClient(base.withOptions(options) as T, ctx, wrapper, path, replacement);
       const value = Reflect.get(target, key, receiver);
-      return requestMethods.has(key) && typeof value === 'function' ? value.bind(base) : value;
+      return privateFieldMethods.has(key) && typeof value === 'function' ? value.bind(base) : value;
     },
   });
 }

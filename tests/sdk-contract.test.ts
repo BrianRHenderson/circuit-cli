@@ -278,17 +278,28 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
       async ask() {
         return (await this.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
       }
-      // An override of one of the client's own methods.
-      override post(): any {
+      // An override of one of the client's own methods, one that `create` doesn't use itself.
+      override put(): any {
         return this.ask();
       }
     }
     const env = createEnvironment();
     env.model.respondWithText('reply');
-    const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).post());
+    const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).put());
     const record = await runAgent(agent, { input: 'x', mode }, env);
     expect(record.output).toBe('reply');
     expect(record.metrics).toMatchObject({ modelCalls: 1 });
+  });
+
+  test.each(['openai', 'anthropic'] as const)('%s builds URLs and requests through a wrapped client', async (name) => {
+    const { fetch } = fakeFetch({});
+    const agent = adapter(async (ctx) => {
+      const client = wrap(clients[name](fetch), ctx);
+      const { url } = await client.buildRequest({ method: 'get', path: '/built' });
+      return [client.buildURL('/built', null), url];
+    });
+    const record = await runAgent(agent, { input: 'x' }, createEnvironment());
+    expect(record.output).toEqual([expect.stringMatching(/\/built$/), expect.stringMatching(/\/built$/)]);
   });
 
   test('live mode still sends through withOptions', async () => {
