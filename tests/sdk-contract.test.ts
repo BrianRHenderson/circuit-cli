@@ -17,8 +17,6 @@ function fakeFetch(body: unknown) {
   };
   return { fetch, requests };
 }
-/** The client's own methods that send a request. Its other top-level methods don't. */
-const requestMethods = ['get', 'post', 'patch', 'put', 'delete', 'request', 'getAPIList', 'requestAPIList'];
 /** Resource methods take different arguments; an ID or a body first gets most of them to send. */
 const resourceArguments = {
   idFirst: ['id', { model: 'm', messages: [], stream: false }, {}],
@@ -26,12 +24,17 @@ const resourceArguments = {
 };
 /** Stands in for the page class the list methods build their reply with. */
 class Page {}
-/** `post` and its siblings take a path; `request` takes it inside its options; the lists take a page class. */
-const requestArguments = {
-  pathFirst: ['/things', {}],
-  optionsOnly: [{ method: 'get', path: '/things' }],
-  pathAndPage: ['/list', Page, {}],
-  pageAndOptions: [Page, { method: 'get', path: '/request-list' }],
+/** The client's own methods that send a request, each with its own URL, so one can't stand in for another. */
+const requestArguments: Record<string, unknown[]> = {
+  get: ['/get', {}],
+  post: ['/post', {}],
+  patch: ['/patch', {}],
+  put: ['/put', {}],
+  delete: ['/delete', {}],
+  request: [{ method: 'get', path: '/request' }],
+  getAPIList: ['/getAPIList', Page, {}],
+  requestAPIList: [Page, { method: 'get', path: '/requestAPIList' }],
+  fetchWithTimeout: ['https://sdk.test/fetchWithTimeout', { method: 'get' }, 1000, new AbortController()],
 };
 /** Every method of the client and its resources, such as `chat.completions.parse`, with its owner. */
 function publicMethods(root: object) {
@@ -44,8 +47,8 @@ function publicMethods(root: object) {
       for (const key of Object.getOwnPropertyNames(proto)) {
         const method = Object.getOwnPropertyDescriptor(proto, key)!.value;
         if (typeof method !== 'function' || key === 'constructor' || key.startsWith('_')) continue;
-        if (!path.length && !requestMethods.includes(key)) continue;
-        for (const args of Object.values(path.length ? resourceArguments : requestArguments))
+        const own = requestArguments[key];
+        for (const args of path.length ? Object.values(resourceArguments) : own ? [own] : [])
           methods.push({ name: [...path, key].join('.'), call: () => owner[key](...args) });
       }
     for (const [key, value] of Object.entries(owner))
@@ -176,6 +179,7 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     const sent = control.requests
       .filter((r) => !r.url.startsWith('data:'))
       .map((r) => r.method.toUpperCase() + ' ' + r.url.split('?')[0]);
+    for (const method of Object.keys(requestArguments)) expect(sent.join('\n')).toContain('/' + method);
     expect(sent.filter((request) => !blocked.has(request))).toEqual([]);
   });
 
@@ -274,10 +278,14 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
       async ask() {
         return (await this.chat.completions.create({ model: 'm', messages: [] })).choices[0]!.message.content;
       }
+      // An override of one of the client's own methods.
+      override post(): any {
+        return this.ask();
+      }
     }
     const env = createEnvironment();
     env.model.respondWithText('reply');
-    const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).ask());
+    const agent = adapter((ctx) => wrapOpenAI(new TeamClient({ apiKey: 'test', fetch, maxRetries: 0 }), ctx).post());
     const record = await runAgent(agent, { input: 'x', mode }, env);
     expect(record.output).toBe('reply');
     expect(record.metrics).toMatchObject({ modelCalls: 1 });
