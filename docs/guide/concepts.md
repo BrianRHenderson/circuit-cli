@@ -16,7 +16,7 @@ const record = await run(agent, { input: 'ORD-1' });
 record.status;          // 'completed' | 'failed' | 'cancelled' | 'timed_out'
 record.output;          // what the agent returned
 record.events;          // tool, model, message, memory and output events
-record.metrics;         // durationMs, toolCalls, modelCalls, steps, tokens, cost
+record.metrics;         // durationMs, toolCalls, modelCalls, tokens, cost
 record.coverage;        // how much of each kind of activity was observable
 record.state;           // values the test read after the run, if run() was given `state`
 ```

@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: One name for each limit (0.28.0)
+
+- **`modelCalls` is the count of model requests.** `steps` was computed from the same events and was never different. **Rejected:** keeping `steps` for agent loops that take several turns, because Circuit sees requests, not turns.
+- **Matchers are named after their metric.** That is why `toHaveTokensAtMost` and `toHaveCostAtMost` stay. **Rejected:** keeping the other names as aliases, which puts two names for one check in every editor list.
+- **Older records still load.** `steps` is optional in the schema and must equal `modelCalls`. The record version stays the same, because the metric was a copy.
+- **Overlapping live files get a line in the docs, not a note in the report.** The note needed its own detection and a rule for each way to set Vitest's file limit.
+
 ## 2026-12-22: `processAgent` and `isolation` are removed (0.27.0)
 
 - **Hard termination is a documented adapter, not an export.** `processAgent` could not record tool or model calls, so a test through it could check only the output. The adapter is ten lines, and an author can choose the arguments and environment. A test runs the documented code. **Rejected:** making `processAgent` record calls over IPC, which is a second adapter protocol for a rare need.

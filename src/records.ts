@@ -251,7 +251,8 @@ export const executionSchema = z.strictObject({
     durationMs: amount,
     modelCalls: count.nullable(),
     toolCalls: count.nullable(),
-    steps: count.nullable(),
+    /** The same number as `modelCalls`. Only in records written before 0.28.0. */
+    steps: count.nullable().optional(),
     ...tokenShape,
     tokens: count.nullable(),
     cost: amount.nullable(),
@@ -323,7 +324,6 @@ export function metrics(events: readonly AgentEvent[], caps: Capabilities, durat
     durationMs,
     modelCalls: caps.models === 'complete' ? models : null,
     toolCalls: caps.tools === 'complete' ? events.filter((e) => e.type === 'tool.requested').length : null,
-    steps: caps.models === 'complete' ? models : null,
     tokens: sum('tokens'),
     cost: sum('cost'),
   };
@@ -444,7 +444,12 @@ export function validateExecution(raw: unknown): Execution {
   }
   for (const key of ['tools', 'models', 'messages', 'memory'] as const)
     check(r.coverage[key] === (cap[key] ?? 'unavailable'), 'coverage ' + key);
-  check(isDeepStrictEqual(metrics(r.events, cap, r.metrics.durationMs), r.metrics), 'metrics');
+  const { steps, ...stored } = r.metrics;
+  check(
+    isDeepStrictEqual(metrics(r.events, cap, stored.durationMs), stored) &&
+      (steps === undefined || steps === stored.modelCalls),
+    'metrics',
+  );
   check(r.coverage.usage === usageCoverage(r.metrics), 'usage coverage');
   return r;
 }

@@ -130,7 +130,6 @@ test('separates estimated model usage and latency from evaluation costs', async 
     tokens: 200,
     averageCost: 0.01,
     cost: 0.02,
-    steps: 2,
     toolCalls: 0,
     modelCalls: 2,
     evaluator: { calls: 0, cost: null },

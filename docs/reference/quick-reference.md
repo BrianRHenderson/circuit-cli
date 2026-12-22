@@ -78,7 +78,7 @@ Unmocked tools are blocked in mock mode. Each `callModel` consumes one scripted 
 | Tool calls | `toHaveCalledTool(name)`, `toHaveCalledToolWith(name, input)`, `toHaveCalledToolTimes(name, n)` |
 | Order and results | `toHaveCalledToolsInOrder(names, 'request' \| 'completion')`, `toHaveCompletedTool(name)`, `toHaveToolResult(name, result)`, `toHaveState(name, expected)` |
 | Safety | `toHaveNoToolErrors()`, `toHaveUsedOnlyTools(names)` |
-| Limits | `toHaveStepsAtMost(n)`, `toHaveToolCallsAtMost(n)`, `toHaveModelCallsAtMost(n)`, `toHaveTotalTokensAtMost(n)`, `toHaveCostAtMost(amount)`, `toCompleteWithin(ms)` |
+| Limits | `toHaveToolCallsAtMost(n)`, `toHaveModelCallsAtMost(n)`, `toHaveTokensAtMost(n)`, `toHaveCostAtMost(amount)`, `toCompleteWithin(ms)` |
 | Output | `toMatchSchema(schema)`, `await expect(record).toMeetCriterion(criterion, evaluator?)` |
 
 Absence checks such as `.not.toHaveCalledTool` need complete coverage. With partial coverage they're inconclusive. See [Matchers](/reference/matchers).
@@ -111,7 +111,7 @@ Set in `circuit.config.ts`, `suiteTest(options)`, a test's options or on the CLI
 | `timeout` | `5000` | Per-execution timeout in ms |
 | `trialTimeout` | `300000` | Limit for a whole trial in ms, judge calls included. Config, suite or test only, not the CLI |
 | `mode` | `'mock'` | `'mock'` or `'live'` |
-| `budget` / `testBudget` | `{}` | `{ steps?, modelCalls?, cost? }` per execution / per test |
+| `budget` / `testBudget` | `{}` | `{ modelCalls?, cost? }` per execution / per test |
 | `artifacts` | `'on-failure'` | `'on-failure'`, `'always'` or `'never'` |
 | `redaction` | `{}` | `{ keys?, secrets? }` |
 

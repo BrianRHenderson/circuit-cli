@@ -13,7 +13,7 @@ export default defineConfig({
   include: ['tests/**/*.circuit.test.ts'],
   allowLive: false,
   trials: 3,
-  budget: { steps: 8 },
+  budget: { modelCalls: 8 },
   redaction: { keys: ['customerEmail'] },
 });
 ```
@@ -53,8 +53,8 @@ export default defineConfig({
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `budget` | `{ steps?, modelCalls?, cost? }` | `{}` | Limits for each execution |
-| `testBudget` | `{ steps?, modelCalls?, cost? }` | `{}` | Limits across all trials and retries of a test |
+| `budget` | `{ modelCalls?, cost? }` | `{}` | Limits for each execution |
+| `testBudget` | `{ modelCalls?, cost? }` | `{}` | Limits across all trials and retries of a test |
 | `runBudget` | `{ modelCalls?, cost?, agent?, evaluator?, enforcement?, maxAppeals? }` | `{}` | Limits across the whole CLI run, every worker included. Project config only. See [Run budgets](/guide/budgets#run-budgets). |
 
 See [Budgets and timeouts](/guide/budgets).

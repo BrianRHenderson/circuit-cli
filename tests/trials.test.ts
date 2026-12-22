@@ -298,17 +298,17 @@ unit('limits concurrency, retries only infrastructure and retains the denominato
 });
 unit('resolves layers and refuses weaker spending or dependency controls', () => {
   const result = resolveConfig(
-    { timeout: 1, budget: { steps: 5 }, allowLive: false },
+    { timeout: 1, budget: { modelCalls: 5 }, allowLive: false },
     { timeout: 2, budget: { cost: 2 } },
-    { timeout: 3, budget: { steps: 8 }, allowLive: true },
+    { timeout: 3, budget: { modelCalls: 8 }, allowLive: true },
     { timeout: 4 },
   );
-  expect(result).toMatchObject({ timeout: 4, budget: { steps: 5, cost: 2 }, allowLive: false });
+  expect(result).toMatchObject({ timeout: 4, budget: { modelCalls: 5, cost: 2 }, allowLive: false });
   expect(() => resolveConfig({ allowLive: false }, { mode: 'live' })).toThrow('disabled');
   expect(() => resolveConfig({ trials: 0 })).toThrow();
 });
 const modelAgent = defineAdapter<number, string>({
-  name: 'steps',
+  name: 'model-calls',
   capabilities: { tools: 'unavailable', models: 'complete' },
   async execute(n, ctx) {
     for (let i = 0; i < n; i++) await ctx.callModel();
@@ -316,7 +316,7 @@ const modelAgent = defineAdapter<number, string>({
   },
 });
 unit('enforces budgets before dispatch, includes attempted calls and rejects unknown spend', async () => {
-  for (const budget of [{ modelCalls: 1 }, { steps: 1 }, { cost: 1 }]) {
+  for (const budget of [{ modelCalls: 1 }, { cost: 1 }]) {
     const env = createEnvironment();
     env.model.respondWithText('first', { cost: 1, source: 'provider' }).respondWithText('second');
     await expect(runAgent(modelAgent, { input: 2, budget }, env)).rejects.toMatchObject({

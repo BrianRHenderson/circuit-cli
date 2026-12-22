@@ -12,7 +12,7 @@ const record = await run(agent, { input: 'Refund ORD-1' });
 expect(record).toHaveCalledToolsInOrder(['getOrder', 'checkEligibility', 'issueRefund']);
 expect(record).toHaveCalledToolTimes('issueRefund', 1);
 expect(record).toHaveNoToolErrors();
-expect(record).toHaveStepsAtMost(4);
+expect(record).toHaveModelCallsAtMost(4);
 expect(record.output).toContain('refund');
 ```
 
@@ -79,15 +79,14 @@ expect(record).toHaveUsedOnlyTools(['getOrder', 'search']);
 ## Limits
 
 ```ts
-expect(record).toHaveStepsAtMost(5);
 expect(record).toHaveToolCallsAtMost(10);
 expect(record).toHaveModelCallsAtMost(3);
-expect(record).toHaveTotalTokensAtMost(4_000);
+expect(record).toHaveTokensAtMost(4_000);
 expect(record).toHaveCostAtMost(0.01);
 expect(record).toCompleteWithin(2_000); // ms
 ```
 
-A **step** is one model request, including a request that a [budget](/guide/budgets) blocked. If a metric is unknown, for example because a model call reported no token usage, the matcher is inconclusive rather than passing.
+`toHaveModelCallsAtMost` counts model requests, including a request that a [budget](/guide/budgets) blocked. If a metric is unknown, for example because a model call reported no token usage, the matcher is inconclusive rather than passing.
 
 ## Output shape
 
@@ -132,7 +131,7 @@ test('reports everything', async ({ run, soft }) => {
   const record = await run(agent, { input: 'ORD-1' });
 
   await soft(() => expect(record).toHaveNoToolErrors());
-  await soft(() => expect(record).toHaveStepsAtMost(3));
+  await soft(() => expect(record).toHaveModelCallsAtMost(3));
   expect(record.output).toContain('ORD-1');
 });
 ```

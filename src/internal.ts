@@ -92,7 +92,6 @@ export class TrialFailure extends Error {
 /** Per-run and per-test budget limits: counts are integers, cost is a decimal. */
 export const budgetSchema = z.strictObject({
   modelCalls: z.int().nonnegative().optional(),
-  steps: z.int().nonnegative().optional(),
   cost: z.number().nonnegative().optional(),
 });
 

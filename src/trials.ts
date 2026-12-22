@@ -186,7 +186,6 @@ export function summarizeMetrics(attempts: Attempt[]) {
     p95: durations[Math.ceil(n * 0.95) - 1] ?? null,
     modelCalls: sum(records.map((r) => r.metrics.modelCalls)),
     toolCalls: sum(records.map((r) => r.metrics.toolCalls)),
-    steps: sum(records.map((r) => r.metrics.steps)),
     tokens,
     cost,
     ...(partialTokens !== undefined && { partialTokens }),

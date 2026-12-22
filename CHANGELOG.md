@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.28.0) - 2026-12-22
+
+### Breaking changes
+
+- `steps` is removed, because it was always the same number as `modelCalls`. Use `modelCalls` in `budget` and `testBudget`, and `toHaveModelCallsAtMost` in place of `toHaveStepsAtMost`. Records and reports no longer have a `steps` metric. This version still reads older records that have it, but older versions can't read new records.
+- Two matchers with duplicate names are removed. Use `toHaveTokensAtMost` in place of `toHaveTotalTokensAtMost`, and `toHaveCostAtMost` in place of `toCostAtMost`.
+- The terminal report no longer notes that live test files ran at the same time. For latency numbers, [run files one at a time](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#running-against-one-local-model).
+
 ## [0.27.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.27.0) - 2026-12-22
 
 ### Breaking changes
