@@ -5,8 +5,8 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 ## 2026-12-22: Judges explain first and cite short IDs (0.17.0)
 
 - **The reply is explanation, IDs, verdict.** Models write a structured reply in the order of its schema. With the verdict first, a small model committed to `fail` and then reasoned its way to a pass. **Rejected:** a second call to check the verdict, which doubles the cost.
-- **Judges get short IDs, listed in the schema.** A small model can't copy a UUID reliably, and it cited the record's own ID. The IDs are mapped back, so records and findings don't change. Above 250 IDs the schema doesn't list them, because providers limit its size. **Rejected:** putting short IDs in the records, which would change the file format for one reader.
-- **Accepted cost.** Each number of events needs its own schema, and a provider that compiles schemas does so once for each. The IDs always count from `e1`, so records of the same length share one.
+- **Judges get short IDs, listed in the schema.** A small model can't copy a UUID reliably, and it cited the record's own ID. The IDs are mapped back, so records and findings don't change. Above 250 IDs the schema doesn't list them, because providers limit its size. An invented ID is then caught when the reply is read. It is an error, not an inconclusive verdict, as before. **Rejected:** putting short IDs in the records, which would change the file format for one reader.
+- **Accepted cost.** Each combination of event and state counts needs its own schema, and a provider that compiles schemas does so once for each. The IDs always count from `e1` and `s1`, so records with the same counts share one.
 - **Judges don't see provenance.** Commit and file hashes, tool definitions and framework versions say nothing about what the agent did. Coverage stays, because it tells a judge when evidence is missing.
 - **`effort` is plain text for OpenAI and Ollama.** The accepted values depend on the model. **Rejected:** a fixed list, which would refuse values that a new model accepts.
 

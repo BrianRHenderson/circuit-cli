@@ -9,7 +9,7 @@
 ### Changed
 
 - The built-in judges explain and cite before they give a verdict. They used to give the verdict first and could then argue themselves out of it. Verdicts may change, mostly with small models, so run your [judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests) or calibration again and save new baselines.
-- Judges see short evidence IDs, such as `e3` for the third event and `s1` for the first state entry, and can only choose from those. The evidence they get leaves out the record's own IDs, provenance and event timestamps. Findings still hold the record's IDs.
+- The built-in judges see short evidence IDs, such as `e3` for the third event and `s1` for the first state entry. The reply schema lists them, up to 250. The evidence these judges get leaves out the record's own IDs, provenance and event timestamps. Findings still hold the record's IDs, and custom evaluators still get the full record.
 
 ### Fixed
 

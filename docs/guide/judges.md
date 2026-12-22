@@ -106,11 +106,11 @@ Every built-in provider sends the same prompt:
 | Part | Contains |
 | --- | --- |
 | System prompt | Circuit's rules, then your instructions under `## Judge instructions`, then the task under `## Task under test` |
-| User message | JSON with `requirement`, the criterion with all its fields, and `evidence`: the redacted input, output, events, metrics and coverage, and any [state](/guide/fixtures#checking-the-record-not-just-the-trace) the test read after the run |
+| User message | JSON with `requirement`, the criterion with all its fields, and `evidence`: the redacted input, output, error, events, metrics and coverage, the mode, status, start and finish times, and any [state](/guide/fixtures#checking-the-record-not-just-the-trace) the test read after the run |
 
 The evidence uses short IDs: `e3` is the third event and `s1` the first state entry. An explanation may mention them. The finding holds the record's own IDs. Provenance, event timestamps and the record's own ID are left out.
 
-The model answers with structured output, in this order: an explanation, the IDs of the events and state entries it relied on, and then the verdict. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
+The model answers with structured output, in this order: an explanation, the IDs of the events and state entries it relied on, and then the verdict. The model can only choose from the evidence's IDs, up to 250 of them. In a longer record it could invent one. That is an error that names the ID, not an inconclusive verdict. Circuit then [validates](/guide/evaluation#validation) the answer, so a judge can't pass a requirement without citing real evidence.
 
 ## Providers
 

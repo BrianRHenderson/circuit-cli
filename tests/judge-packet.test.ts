@@ -61,21 +61,27 @@ describe('the reply', () => {
     });
   });
 
-  test('does not list the IDs of a very long record', async () => {
-    const record = await runAgent(
-      defineAdapter({
+  test('lists at most 250 IDs, and still checks the reply above that', async () => {
+    /** `agent.started` and `agent.completed` make two of the events. */
+    const promptFor = async (events: number) => {
+      const agent = defineAdapter({
         name: 'chatty',
         capabilities: { tools: 'unavailable', models: 'unavailable' },
-        execute(_, context) {
-          for (let i = 0; i < 300; i++) context.observe({ type: 'output', result: i });
+        execute(_: null, context: ExecutionContext) {
+          for (let i = 0; i < events - 2; i++) context.observe({ type: 'output', result: i });
         },
-      }),
-      { input: null },
-    );
-    const prompt = judgePrompt(record, { criterion: 'x' });
-    expect(prompt.schema).toMatchObject({ properties: { ids: { items: { type: 'string' } } } });
-    expect(JSON.stringify(prompt.schema)).not.toContain('e1');
-    expect(prompt.parse(reply({ ids: ['e300'] })).ids).toEqual([record.events[299]!.id]);
+      });
+      const record = await runAgent(agent, { input: null });
+      expect(record.events).toHaveLength(events);
+      return { record, prompt: judgePrompt(record, { criterion: 'x' }) };
+    };
+    const { prompt: listed } = await promptFor(250);
+    expect(listed.schema).toHaveProperty('properties.ids.items.enum.length', 250);
+
+    const { record, prompt } = await promptFor(251);
+    expect(prompt.schema).toHaveProperty('properties.ids.items', { type: 'string' });
+    expect(prompt.parse(reply({ ids: ['e251'] })).ids).toEqual([record.events[250]!.id]);
+    expect(() => prompt.parse(reply({ ids: ['e252'] }))).toThrow('The judge cited "e252"');
   });
 
   test('gets the record’s own IDs back', async () => {
