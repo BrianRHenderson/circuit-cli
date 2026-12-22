@@ -1,7 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, utimes } from 'node:fs/promises';
+import { readFile, utimes } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -20,6 +19,7 @@ import { costUnits } from '../src/cost-units.js';
 import { junit } from '../src/report.js';
 import { connectRunBudget, serveRunBudget } from '../src/run-budget-ipc.js';
 import { BudgetBlockedError, hasRunBudgetLimits, RunBudgetCounter, type RunBudget } from '../src/run-budget.js';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 const repo = resolve(import.meta.dirname, '..');
 
@@ -272,26 +272,19 @@ describe('a judge under a run budget', () => {
 
 describe('circuit test', () => {
   const config = ['test', '--circuit-config', 'tests/run-budget-fixtures/config.ts'];
-  let directory: string;
-  beforeAll(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'circuit-run-budget-'));
-    await new Promise<void>((done, reject) =>
-      execFile(
-        process.execPath,
-        [resolve(repo, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'],
-        { cwd: repo },
-        (error, stdout) => (error ? reject(Error(stdout)) : done()),
-      ),
-    );
+  // Only the CLI comes from the sandbox. It runs in the repo, where the fixtures are.
+  let sandbox: CliSandbox;
+  beforeAll(() => {
+    sandbox = createCliSandbox('circuit-run-budget-');
   }, 60000);
-  afterAll(() => rm(directory, { recursive: true, force: true }));
+  afterAll(() => sandbox?.remove());
 
   it('allows one call across two test files, and reports the refused one', async () => {
-    const calls = join(directory, 'once.txt');
+    const calls = join(sandbox.dir, 'once.txt');
     const { code, stdout } = await new Promise<{ code: unknown; stdout: string }>((done) =>
       execFile(
         process.execPath,
-        [resolve(repo, 'dist/cli.js'), ...config],
+        [sandbox.cli, ...config],
         { cwd: repo, env: { ...process.env, BUDGET_RACE_FILE: calls }, timeout: 20000, maxBuffer: 2_000_000 },
         (error, stdout) => done({ code: error?.code ?? 0, stdout }),
       ),
@@ -310,8 +303,8 @@ describe('circuit test', () => {
   }, 30000);
 
   it('starts from zero for each run in watch mode', async () => {
-    const calls = join(directory, 'watch.txt');
-    const child = spawn(process.execPath, [resolve(repo, 'dist/cli.js'), ...config, '--watch'], {
+    const calls = join(sandbox.dir, 'watch.txt');
+    const child = spawn(process.execPath, [sandbox.cli, ...config, '--watch'], {
       cwd: repo,
       env: { ...process.env, BUDGET_RACE_FILE: calls },
       stdio: ['pipe', 'pipe', 'pipe'],
