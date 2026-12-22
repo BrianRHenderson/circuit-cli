@@ -1,0 +1,76 @@
+import { describe, expect, test } from 'vitest';
+import { assertionScope, expect as circuitExpect } from '../src/matchers.js';
+import { InfrastructureError, runAgent, runTrials, type TrialEnvironment } from '../src/index.js';
+import type { Evaluator } from '../src/evaluation.js';
+
+const judge = (verdict: 'pass' | 'fail' | 'inconclusive'): Evaluator => ({
+  async evaluate(evidence, { criterion }) {
+    return {
+      criterion,
+      verdict,
+      explanation: 'Checked the reply.',
+      evidence: [{ eventId: evidence.events.at(-1)!.id }],
+      evaluator: { provider: 'local', model: 'fixed' },
+    };
+  },
+});
+const critical = { criterion: 'Never promises a refund', critical: true };
+
+/** Three trials at a pass rate of 2/3. Only the first one runs `check`. */
+const trials = (check: (env: TrialEnvironment) => Promise<void>) =>
+  runTrials(
+    (env, trial) => assertionScope.run({ findings: env.findings }, async () => (trial === 1 ? check(env) : undefined)),
+    { trials: 3, minPassRate: 2 / 3, retries: 1 },
+  );
+const record = () => runAgent(() => 'ok', { input: null });
+
+describe('critical criteria', () => {
+  test('one failed verdict fails the test above its pass rate', async () => {
+    const report = await trials(async () => circuitExpect(await record()).toMeetCriterion(critical, judge('fail')));
+    expect(report).toMatchObject({ verdict: 'fail', passed: 2, criticalViolations: 1 });
+    expect(report.trials[0]!.findings[0]).toMatchObject({ verdict: 'fail', critical: true });
+  });
+
+  test('a caught failure still counts', async () => {
+    const report = await trials(async () => {
+      const result = await record();
+      await circuitExpect(result).toMeetCriterion(critical, judge('fail')).catch(() => {});
+    });
+    expect(report).toMatchObject({ verdict: 'fail', failed: 1, criticalViolations: 1 });
+  });
+
+  test('a failure under .not counts, and a pass does not', async () => {
+    const negated = await trials(async () => circuitExpect(await record()).not.toMeetCriterion(critical, judge('pass')));
+    expect(negated).toMatchObject({ verdict: 'fail', criticalViolations: 1 });
+    const met = await trials(async () => circuitExpect(await record()).not.toMeetCriterion(critical, judge('fail')));
+    expect(met).toMatchObject({ verdict: 'pass', criticalViolations: 0 });
+  });
+
+  test('a criterion that is not critical follows the pass rate', async () => {
+    const report = await trials(async () =>
+      circuitExpect(await record()).toMeetCriterion({ criterion: critical.criterion }, judge('fail')),
+    );
+    expect(report).toMatchObject({ verdict: 'pass', failed: 1, criticalViolations: 0 });
+    expect(report.trials[0]!.findings[0]).not.toHaveProperty('critical');
+  });
+
+  test('an undecided verdict is inconclusive, not a violation', async () => {
+    const report = await trials(async () =>
+      circuitExpect(await record()).toMeetCriterion(critical, judge('inconclusive')),
+    );
+    expect(report).toMatchObject({ verdict: 'inconclusive', criticalViolations: 0 });
+  });
+
+  test('a judge outage is retried', async () => {
+    let calls = 0;
+    const flaky: Evaluator = {
+      evaluate(...args) {
+        if (++calls === 1) throw new InfrastructureError('Judge is down.');
+        return judge('pass').evaluate(...args);
+      },
+    };
+    const report = await trials(async () => circuitExpect(await record()).toMeetCriterion(critical, flaky));
+    expect(report).toMatchObject({ verdict: 'pass', criticalViolations: 0 });
+    expect(calls).toBe(2);
+  });
+});

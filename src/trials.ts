@@ -341,6 +341,10 @@ export async function runTrials(
         result.verdict = 'error';
         retryable = false;
       };
+      // A failed critical criterion counts even if the test caught the error, like `critical` itself.
+      const markCritical = () => {
+        result.critical ||= result.findings.some((f) => f.critical && f.verdict === 'fail');
+      };
       try {
         signal.throwIfAborted();
         if (options.timeout)
@@ -354,9 +358,11 @@ export async function runTrials(
           signal,
         );
         if (fault !== undefined) throw fault;
+        markCritical();
         if (result.critical) result.verdict = 'fail';
       } catch (thrown) {
         const error = fault ?? thrown;
+        markCritical();
         result.verdict = classify(error);
         if (error instanceof ConfigurationError) {
           result.configurationError = true;

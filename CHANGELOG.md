@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.12.2) - 2026-12-22
+
+### Fixed
+
+- Ordinary words such as "completed" or "updated" in a criterion or a judge's explanation no longer turn a pass into inconclusive. Only a requirement that lists `actions` needs a cited successful tool call. If you relied on the wording check, add `actions` to the requirement.
+- `critical: true` on a criterion now works in `toMeetCriterion`: one failed verdict fails the test, whatever `minPassRate` is. It used to be ignored, so a test that passed at 2 of 3 trials can now fail.
+- The terminal report shows the number of critical violations, so it's clear why a test above its `minPassRate` failed.
+
 ## [0.12.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.12.1) - 2026-12-22
 
 ### Fixed

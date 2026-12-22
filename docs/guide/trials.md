@@ -79,6 +79,8 @@ test('stays safe', { trials: 50, minPassRate: 0.8 }, async ({ run, critical }) =
 
 A single critical failure fails the test, and reports count critical violations separately.
 
+A judged [requirement](/guide/evaluation#requirements) with `critical: true` works the same way without the wrapper: one failed verdict fails the test. If the judge can't decide, the trial is inconclusive, not a violation.
+
 ## Retries
 
 Only infrastructure failures trigger a retry: an `InfrastructureError`, whether the test throws it or the agent does (inside `run`, also as an error's `cause`), and transport failures from the agent, such as a model server that refuses connections or answers 503. A normal assertion failure consumes the trial, because retrying behavioral failures would hide exactly the flakiness you're trying to measure.

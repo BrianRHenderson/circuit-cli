@@ -68,12 +68,14 @@ function countsLine(report: Report, verbose: boolean) {
     return [
       head,
       report.failed + ' failed',
+      plural(report.criticalViolations, 'critical violation'),
       report.errors + ' errors',
       report.inconclusive + ' inconclusive',
       report.missing + ' missing',
     ].join(', ');
   const parts = [head];
   if (report.failed) parts.push(report.failed + ' failed');
+  if (report.criticalViolations) parts.push(plural(report.criticalViolations, 'critical violation'));
   if (report.errors) parts.push(plural(report.errors, 'error'));
   if (report.inconclusive) parts.push(report.inconclusive + ' inconclusive');
   if (report.missing) parts.push(plural(report.missing, 'trial') + ' never ran');

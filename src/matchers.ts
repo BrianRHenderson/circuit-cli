@@ -36,6 +36,8 @@ export interface Finding {
   evidenceIds: string[];
   durationMs: number;
   evaluation?: EvaluationFinding;
+  /** Set when the check was marked critical: a `fail` then fails the test, whatever `minPassRate` is. */
+  critical?: true;
 }
 export interface AssertionScope {
   findings: Finding[];
@@ -160,6 +162,8 @@ export interface MatchResult {
   evaluation?: EvaluationFinding;
   /** Why the evidence couldn't decide, when `pass` is null. Shapes the inconclusive message. */
   gap?: Gap;
+  /** The requirement that was checked is marked critical. */
+  critical?: boolean;
 }
 function outcome(
   pass: boolean,
@@ -357,6 +361,7 @@ const builtins = {
       explanation: result.explanation,
       evidenceIds: result.evidence.map((e) => e.eventId),
       evaluation: result,
+      critical: typeof criterion !== 'string' && !!criterion.critical,
     };
   },
 };
@@ -379,6 +384,7 @@ function wrap(matcher: string, check: Check) {
             evidenceIds: result.evidenceIds ?? [],
             durationMs: performance.now() - start,
             ...(result.evaluation ? { evaluation: result.evaluation } : {}),
+            ...(result.critical ? { critical: true } : {}),
           },
           scope?.redaction,
         ) as Finding,
