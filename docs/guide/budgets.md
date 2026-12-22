@@ -46,6 +46,10 @@ Budgets gate controlled model requests through `context.callModel`.
 
 A run that a budget stops fails its trial. The message names the limit and where it was set, such as `testBudget.modelCalls 8 reached (set in the project config).`, and the [`ExecutionError`](/reference/errors#executionerror) has the origin `'budget'`.
 
+::: warning Model calls inside a provider function
+Under a `cost` limit, don't call `callModel` from inside another request's provider function, and don't run another agent there on the same `testBudget`, unless the declared maximums fit together. The outer request holds its turn until it ends, so the inner one can wait for it until `timeout`, or forever in a `runAgent` without one.
+:::
+
 ::: warning The adapter boundary
 Circuit can only police calls that go through the context. A direct SDK call in your agent is invisible to budgets.
 :::
