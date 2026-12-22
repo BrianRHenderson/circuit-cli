@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Vitest hands over the worker settings (0.39.1)
+
+- **Settings travel with `provide` and `inject`.** Only the test worker can read them. **Rejected:** deleting the environment variable once a worker has read it, because workers are reused and a rerun changes the settings.
+- **The runner has `setWorkerSettings`.** How a worker gets its settings depends on the engine, so it belongs behind the runner interface.
+
 ## 2026-12-22: Report files name their format (0.39.0)
 
 - **`--output format=path`, repeated for each file.** One run can then feed both a CI dashboard and a script. **Rejected:** guessing the format from the file's extension, because a typo would silently write the wrong one.

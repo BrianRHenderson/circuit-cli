@@ -1,5 +1,6 @@
 import type { CasePath, Registration } from '../identity.js';
 import type { TestReport } from '../index.js';
+import type { WorkerSettings } from '../worker-settings.js';
 
 /**
  * Runner-neutral view of one test. Reporting, rerun selection and identity read
@@ -61,6 +62,8 @@ export interface TestRunner {
   readonly watch: boolean;
   /** The user's test-name filter, if any. */
   readonly namePattern?: string | RegExp;
+  /** Sets what test workers are told, for the test files that start from now on. */
+  setWorkerSettings(settings: WorkerSettings): void;
   /** Discovers the selected tests, which can then be run with `runCases`. */
   collect(scope: 'selected'): Promise<RunnerSelection>;
   /** Discovers every test. `all` ignores file, name and project filters. */

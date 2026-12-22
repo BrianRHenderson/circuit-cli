@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.39.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.1) - 2026-12-22
+
+### Fixed
+
+- A process that an agent starts no longer inherits the project's settings. They were in the environment variable `CIRCUIT_SETTINGS`, with the values of `redaction.secrets`.
+
 ## [0.39.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.39.0) - 2026-12-22
 
 ### Breaking changes

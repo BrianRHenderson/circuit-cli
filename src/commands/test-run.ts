@@ -7,17 +7,6 @@ import { projectProvenance } from '../provenance.js';
 import type { WorkerSettings } from '../worker-settings.js';
 import { cliSettings, type TestInput } from './test-flags.js';
 
-/** Gives test workers their settings. A worker reads them when it loads a test file. */
-function shareSettings(initial: WorkerSettings) {
-  let settings = initial;
-  const share = () => void (process.env.CIRCUIT_SETTINGS = JSON.stringify(settings));
-  share();
-  return (changes: Partial<WorkerSettings>) => {
-    settings = { ...settings, ...changes };
-    share();
-  };
-}
-
 export async function prepareRun({ args, flags, project }: TestInput) {
   const cli = cliSettings(flags);
   const passed = passedToVitest(args);
@@ -25,7 +14,6 @@ export async function prepareRun({ args, flags, project }: TestInput) {
   const config = resolveConfig(project, cli);
   const root = projectRoot(flags.value('--circuit-config'));
   const readProvenance = () => projectProvenance(process.cwd(), resolve(config.directory));
-  const updateSettings = shareSettings({ project, cli, root, metadata: await readProvenance() });
   // Loaded here, so that the other commands start without Vitest.
   const { createVitestRunner } = await import('../runner/vitest.js');
   const runner = createVitestRunner({
@@ -34,6 +22,12 @@ export async function prepareRun({ args, flags, project }: TestInput) {
     exclude: config.exclude,
     fileConcurrency: config.fileConcurrency,
   });
+  let settings: WorkerSettings = { project, cli, root, metadata: await readProvenance() };
+  const updateSettings = (changes: Partial<WorkerSettings>) => {
+    settings = { ...settings, ...changes };
+    runner.setWorkerSettings(settings);
+  };
+  updateSettings({});
   return {
     config,
     root,
