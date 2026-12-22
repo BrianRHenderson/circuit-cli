@@ -75,11 +75,20 @@ export function wrapClient<T extends object>(
   const base = ctx.mode === 'mock' ? blockNetwork(client, ctx, wrapper, path) : client;
   return new Proxy(replaceMethod(base, path, replacement(base)), {
     get(target, key, receiver) {
-      if (key !== 'withOptions' || !isConfigurable(base)) return Reflect.get(target, key, receiver);
-      return (options: Record<string, unknown>) =>
-        wrapClient(base.withOptions(options) as T, ctx, wrapper, path, replacement);
+      if (key === 'withOptions' && isConfigurable(base))
+        return (options: Record<string, unknown>) =>
+          wrapClient(base.withOptions(options) as T, ctx, wrapper, path, replacement);
+      return boundTo(base, key, Reflect.get(target, key, receiver));
     },
   });
+}
+
+/**
+ * A method of the client itself, such as `post`, bound to it: the SDKs read private fields, which a
+ * proxy as `this` doesn't have. `constructor` stays the class.
+ */
+function boundTo(client: object, key: string | symbol, value: unknown): unknown {
+  return typeof value === 'function' && key !== 'constructor' ? value.bind(client) : value;
 }
 
 /** Calls the method at `path` on the real client, with `this` set to its owner. */

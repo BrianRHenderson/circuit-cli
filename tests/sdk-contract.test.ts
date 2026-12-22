@@ -166,6 +166,23 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     expect(requests).toHaveLength(0);
   });
 
+  test.each(['openai', 'anthropic'] as const)('%s client.post is blocked in mock mode and sends in live mode', async (name) => {
+    const { fetch, requests } = fakeFetch({ ok: true });
+    const post = (ctx: ExecutionContext) => wrap(clients[name](fetch), ctx).post('/things', { body: {} });
+    const recovering = adapter((ctx) => post(ctx).then(() => 'sent', () => 'recovered'));
+    await expect(runAgent(recovering, { input: 'x' }, createEnvironment())).rejects.toMatchObject({
+      origin: 'harness',
+      message: expect.stringMatching(/blocked POST .*\/things in mock mode/),
+    });
+    expect(requests).toHaveLength(0);
+
+    // The SDK's reply carries a hidden request ID, which a record can't hold, so keep a plain copy.
+    const plain = adapter(async (ctx) => ({ ...(await post(ctx) as object) }));
+    const record = await runAgent(plain, { input: 'x', mode: 'live' }, createEnvironment());
+    expect(record.output).toMatchObject({ ok: true });
+    expect(requests.map((r) => r.url)).toEqual([expect.stringMatching(/\/things$/)]);
+  });
+
   const file = () => new File(['x'], 'notes.txt');
   test.each([
     [

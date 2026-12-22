@@ -6,6 +6,7 @@
 
 - `wrapOpenAI` and `wrapAnthropic` no longer let other SDK methods reach the network in mock mode. Calls such as `chat.completions.parse`, `responses.create`, `embeddings.create` or `beta.messages.create` used to send real, paid requests that the record didn't show. They now fail the execution with a `harness` error (exit 2) that names the blocked request, even if the agent catches the SDK's connection error. Live mode is unchanged.
 - `withOptions()` on a wrapped client returns another wrapped client instead of crashing with "Cannot read private member".
+- `client.post()` and the other request methods on the client itself no longer crash with the same error on a wrapped client. In mock mode they are blocked like any other method.
 
 ### Added
 
