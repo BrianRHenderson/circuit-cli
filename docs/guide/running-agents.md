@@ -23,6 +23,8 @@ test('uppercases', async ({ run }) => {
 });
 ```
 
+The agent gets its own copy of the input on every run, so changing it doesn't affect a later trial or the object your test holds.
+
 Circuit sees the input, output, errors and elapsed time. It sees nothing inside the function, so tool and model matchers return [inconclusive](/guide/concepts#verdicts) for anything they can't prove.
 
 ## Adapters

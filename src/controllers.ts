@@ -41,6 +41,17 @@ export class ForbiddenToolError extends Error {
     this.name = 'ForbiddenToolError';
   }
 }
+/**
+ * A copy the agent may change without affecting later calls. A value that isn't plain JSON is
+ * returned as it is: recording the result reports it with its path.
+ */
+function ownCopy(value: unknown) {
+  try {
+    return structuredClone(snapshot(value));
+  } catch {
+    return value;
+  }
+}
 export class ToolController {
   private entries = new Map<string, Entry>();
   private forbidden = new Set<string>();
@@ -90,7 +101,7 @@ export class ToolController {
       });
     signal.throwIfAborted();
     if (action.kind === 'reject') throw action.value;
-    return action.kind === 'dynamic' ? action.value(input, signal) : action.value;
+    return action.kind === 'dynamic' ? action.value(input, signal) : ownCopy(action.value);
   }
 }
 export { responseSchema, type ModelResponse } from './records.js';
