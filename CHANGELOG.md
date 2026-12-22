@@ -2,6 +2,13 @@
 
 ## 0.9.0
 
+### Breaking changes
+
+- A capture failure now ends the run with exit 2 even if the agent catches it. Check previously passing runs for missing evidence and fix the capture at its source.
+- Strict JSON capture failures now exit 2 (evidence error) instead of 1 (agent failure). Follow the path in `EVIDENCE_SERIALIZATION` to return JSON-safe values. Update CI to treat exit 2 as an invalid evaluation.
+- A `ConfigurationError` blocks the remaining trials of that test, even when caught. Check adapter capabilities before rerunning. If `allowLive: false` is intentional, use mock mode instead of live mode.
+- Older Circuit versions reject case files containing `firstReviewDecision`. Upgrade all readers to 0.9.0 or later before saving blind reviews in shared files.
+
 ### Added
 
 - `circuit compare` agent changes use only shared comparable cases (same stable ID, adapter, inputs, fixture, judge and rubric), with each case weighted equally, so adding, removing or re-weighting cases no longer looks like an improvement. Raw totals stay in `rawPassRateChangePoints`; added, removed and excluded case counts are reported. A sampled appeal no longer shows as a judge change, and changed agent inputs and fixtures are listed separately in the terminal.

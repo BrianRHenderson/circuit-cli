@@ -2,6 +2,14 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-21: Evidence, comparison and review (0.9.0)
+
+- **Evidence failures.** Missing mandatory evidence prevents a conclusive verdict. Capture failures have origin `evidence` and exit 2, since counting them as agent failures (exit 1) would distort pass rates.
+- **First fault.** Keep the first fault per execution even if the agent catches it. Later errors could obscure the original cause. A local budget refusal retains agent origin, and a capture failure after cancellation or timeout cannot replace that outcome.
+- **Configuration errors.** Block the affected test's remaining trials because repeating the same invalid configuration cannot produce a verdict. Keep partial evidence and continue unrelated tests.
+- **Comparisons.** Weight shared cases equally so changes in trial counts or case selection cannot move the comparable rate by themselves. Require stable IDs, the same single adapter, matching known inputs and fixture, unchanged judges and rubrics, and complete counts. Exclude configuration-blocked cases. Keep raw totals separately.
+- **Blind review.** Hide the proposal until the reviewer decides. Preserve `firstReviewDecision` separately from the latest `reviewDecision` so resolving ambiguity does not erase the original judgment.
+
 ## 2026-12-21: `stateChanged` compares state frequencies (0.8.0)
 
 Context: KNOWN_ISSUES had two `stateChanged` problems. Comparing the set of distinct state fingerprints flapped on agents whose state varies between trials, and editing `state.ignore` flagged every case. The maintainer approved the design.
