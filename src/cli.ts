@@ -1,343 +1,57 @@
 #!/usr/bin/env node
-import { redactRecord } from './redaction.js';
-import type { WorkerSettings } from './worker-settings.js';
-import { serveRunBudget } from './run-budget-ipc.js';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { z } from 'zod';
-import { defineConfig, resolveConfig, type CircuitConfig, type Config } from './config.js';
-import { passedToVitest } from './cli-flags.js';
+import { commandFlags, refuseFlags, refuseLookalikes, takeFlags, type projectFlags, type TakenFlags } from './cli-flags.js';
+import { commandHelp, overview } from './cli-help.js';
+import { commands, findCommand } from './commands/index.js';
+import type { Command } from './commands/types.js';
+import { loadProjectConfig } from './config-file.js';
 import { readableError } from './readable-error.js';
-import { loadProjectConfig, projectRoot } from './config-file.js';
-import { projectProvenance } from './provenance.js';
-import { loadExecutions, safeEvidence } from './artifacts.js';
 import { redact, type Redaction } from './redaction.js';
-import {
-  collectReport,
-  exitCode,
-  junit,
-  REPORT_VERSION,
-  terminal,
-  type RunReport,
-} from './report.js';
-import { openBaselines } from './baseline-files.js';
-import { replayCommand } from './commands/replay.js';
-import { parseRerun, rerunSelectionMetadata, selectRerun } from './rerun.js';
-import { createVitestRunner, printVitestHelp } from './runner/vitest.js';
-import type { RunListener } from './runner/types.js';
-import { compareTraces } from './trace-diff.js';
-import { hasRunBudgetLimits } from './run-budget.js';
 
-const args = process.argv.slice(2),
-  command = args.shift() ?? 'test';
+/** Applies to error messages too, once the config is loaded. */
 let redaction: Redaction = {};
-function take(name: string) {
-  const i = args.findIndex((a) => a === name || a.startsWith(name + '='));
-  if (i < 0) return;
-  const flag = args.splice(i, 1)[0]!;
-  const value = flag === name ? args.splice(i, 1)[0] : flag.slice(name.length + 1);
-  if (!value || value.startsWith('--')) throw Error('Missing value for ' + name);
-  return value;
+
+const asksForHelp = (args: readonly string[]) => args.includes('--help') || args.includes('-h');
+
+async function help(name: string | undefined, args: readonly string[]) {
+  if (name === undefined) return console.log(overview(commands));
+  const command = findCommand(name);
+  if (command.engineHelp && args.includes('--vitest')) return command.engineHelp();
+  console.log(commandHelp(command));
 }
-function flag(name: string) {
-  const i = args.indexOf(name);
-  if (i < 0) return false;
-  args.splice(i, 1);
-  return true;
+
+/** Loads the config, after the variables in `--env-file`, because the config can read them. */
+async function loadProject(flags: TakenFlags<(typeof projectFlags)[number]['name']>) {
+  const file = flags.value('--env-file');
+  if (file !== undefined) {
+    if (!existsSync(file)) throw Error('Missing ' + file);
+    process.loadEnvFile(file);
+  }
+  return loadProjectConfig(flags.value('--circuit-config'));
 }
-const usage = `Usage: circuit <command> [options]
 
-Commands:
-  init                       Create circuit.config.ts
-  test [files] [options]     Run Circuit tests (the default command)
-  list [files]               List tests without running them
-  inspect <file>             Print a saved execution, with redaction applied
-  replay <file|dir> --check <module.mjs> [--reporter json]
-                             Re-check saved executions without calling the agent
-  diff <left> <right>        Compare two saved executions
-
-Run circuit help <command> for a command's options.`;
-const initUsage = `Usage: circuit init
-
-Creates circuit.config.ts, adds the evidence folder to .gitignore, and prints the --exclude to
-add to a script that runs plain vitest. It doesn't change package.json.`;
-const testUsage = `Usage: circuit test [files] [options]
-
-Circuit options:
-  --mode mock|live           Run mode for every test
-  --trials <n>               Trials per test (overrides test options)
-  --min-pass-rate <0-1>      Pass rate a test needs
-  --concurrency <n>          Trials of one test running at once
-  --file-concurrency <n>     Test files running at once (use 1 for one local model)
-  --timeout <ms>             Per-execution timeout
-  --retries <n>              Extra attempts for infrastructure errors
-  --reporter <list>          terminal, json, junit (comma-separated)
-  --outputFile <path>        Write the machine reporter to a file
-  --save-baseline <name>     Save results as a baseline
-    --update-baseline        Replace that baseline if it exists
-  --compare <name>           Compare with a saved baseline
-  --rerun <report.json>      Rerun failed cases from a JSON report
-    --include-errors, --include-inconclusive, --allow-fallback-ids
-  --env-file <path>          Load environment variables before the run
-  --circuit-config <path>    Config file (default circuit.config.ts)
-  --verbose                  Print every count and passing trials' evidence
-
-Other options pass through to Vitest, for example -t <pattern>, --watch, --project <name>
-and --no-file-parallelism. Run circuit test --help --vitest to list them. An option that looks
-like a mistyped Circuit option stops the run.`;
-/** Loads a dotenv file into process.env before config and test files are evaluated. */
-function loadEnvFile() {
-  const file = take('--env-file');
-  if (file === undefined) return;
-  if (!existsSync(file)) throw Error('Missing ' + file);
-  process.loadEnvFile(file);
-}
-/** Checks a setting given as a flag, so the error names the flag and its value. */
-function setting(name: string, text: string, value: CircuitConfig): CircuitConfig {
-  try {
-    return defineConfig(value);
-  } catch (error) {
-    if (!(error instanceof z.ZodError)) throw error;
-    const problems = error.issues.map((issue) => issue.message).join('. ');
-    throw Error('Invalid ' + name + ' ' + JSON.stringify(text) + '. ' + problems, { cause: error });
-  }
-}
-async function main() {
-  if (command === 'init') {
-    if (args.includes('--help') || args.includes('-h')) return console.log(initUsage);
-    if (args.length) throw Error('Unknown option ' + args[0] + '. Run circuit help init.');
-    const { init } = await import('./commands/init.js');
-    await init();
-    return;
-  }
-  if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { init: initUsage, test: testUsage };
-    console.log(topics[args[0] ?? ''] ?? usage);
-    return;
-  }
-  if ((command === 'test' || command === 'list') && (args.includes('--help') || args.includes('-h'))) {
-    if (args.includes('--vitest')) printVitestHelp();
-    else console.log(testUsage);
-    return;
-  }
-  loadEnvFile();
-  const configPath = take('--circuit-config');
-  const project = await loadProjectConfig(configPath);
+async function run(command: Command, args: readonly string[]) {
+  const flags = commandFlags(command);
+  const { taken, rest } = takeFlags(args, flags);
+  if (command.passesFlags) refuseLookalikes(rest, flags);
+  else refuseFlags(rest, command);
+  const project = command.project ? await loadProject(taken) : {};
   redaction = project.redaction ?? {};
-  if (command === 'diff') {
-    const [left, right] = args;
-    if (!left || !right || args.length !== 2) throw Error('Specify exactly two execution artifacts.');
-    const [a, b] = await Promise.all([loadExecutions(left), loadExecutions(right)]);
-    if (a.length !== 1 || b.length !== 1) throw Error('Expected one execution per artifact.');
-    const result = compareTraces(a[0]!, b[0]!, { ...redaction, ignoreState: project.state?.ignore });
-    console.log(JSON.stringify(redactRecord(result, redaction), null, 2));
-    process.exitCode = exitCode([result.verdict]);
-    return;
-  }
-  if (command === 'inspect' || command === 'replay') {
-    const check = take('--check'),
-      reporter = command === 'replay' ? take('--reporter') : undefined,
-      file = args.shift();
-    if (!file || args.length) throw Error('Specify an execution artifact.');
-    if (command === 'replay') return replayCommand(file, check, reporter, redaction);
-    await lstat(file);
-    for (const raw of await loadExecutions(file))
-      console.log(JSON.stringify(safeEvidence(raw, redaction), null, 2));
-    return;
-  }
-  if (command !== 'test' && command !== 'list')
-    throw Error('Unknown command ' + command + '. Run circuit --help.');
-  const rerun = take('--rerun');
-  const includeErrors = flag('--include-errors');
-  const verbose = flag('--verbose');
-  const includeInconclusive = flag('--include-inconclusive');
-  const allowFallback = flag('--allow-fallback-ids');
-  if ((includeErrors || includeInconclusive || allowFallback) && !rerun)
-    throw Error('Rerun flags require --rerun.');
-  if (rerun && command !== 'test') throw Error('--rerun requires the test command.');
-  const cli: CircuitConfig = {};
-  for (const [key, flag] of [
-    ['trials', '--trials'],
-    ['minPassRate', '--min-pass-rate'],
-    ['timeout', '--timeout'],
-    ['retries', '--retries'],
-    ['concurrency', '--concurrency'],
-    ['fileConcurrency', '--file-concurrency'],
-  ] as const) {
-    const value = take(flag);
-    if (value !== undefined) Object.assign(cli, setting(flag, value, { [key]: Number(value) }));
-  }
-  const mode = take('--mode');
-  if (mode) Object.assign(cli, setting('--mode', mode, { mode: mode as Config['mode'] }));
-  const format = take('--reporter');
-  if (format)
-    Object.assign(cli, setting('--reporter', format, { reporters: format.split(',') as Config['reporters'] }));
-  const target = take('--outputFile') ?? take('--output-file'),
-    save = take('--save-baseline'),
-    update = flag('--update-baseline'),
-    compare = take('--compare');
-  if (update && !save) throw Error('--update-baseline requires --save-baseline.');
-  // A rerun would replace a full baseline with a partial one.
-  if (update && rerun) throw Error('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
-  const passed = passedToVitest(args);
-  if (passed.length) console.error('Passed to Vitest: ' + passed.join(', '));
-  const config = resolveConfig(project, cli);
-  if (command === 'test' && config.baselineChecks && !compare && !save)
-    throw Error('baselineChecks needs a baseline: add --compare, or --save-baseline to save one.');
-  if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
-    throw Error('Select one machine reporter for --outputFile.');
-  const baselines =
-    command === 'test'
-      ? await openBaselines({
-          directory: config.directory, save, update, compare, checks: config.baselineChecks,
-        })
-      : undefined;
-  const runBudget =
-    command === 'test' && hasRunBudgetLimits(config.runBudget) ? await serveRunBudget(config.runBudget) : undefined;
-  // Test workers read their settings from here; rerun adds its selection before the run.
-  const readProvenance = () => projectProvenance(process.cwd(), resolve(config.directory));
-  const settings: WorkerSettings = {
-    runBudgetEndpoint: runBudget?.endpoint,
-    project,
-    cli,
-    root: projectRoot(configPath),
-    metadata: await readProvenance(),
-  };
-  process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
-  const runner = createVitestRunner({
-    args,
-    include: config.include,
-    exclude: config.exclude,
-    fileConcurrency: config.fileConcurrency,
-  });
-  if (rerun && runner.watch) throw Error('--rerun cannot be used with --watch.');
-  if (command === 'list') {
-    try {
-      const result = await runner.collect('selected');
-      const cases = result.cases.filter((t) => t.mode !== 'skip');
-      if (!cases.length || result.errors.length) process.exitCode = 2;
-      const safeCases = cases.map((c) => ({
-        file: redact(c.file, redaction),
-        name: redact(c.fullName, redaction),
-      }));
-      console.log(
-        config.reporters.includes('json')
-          ? JSON.stringify(safeCases)
-          : safeCases.map((c) => c.file + ' > ' + c.name).join('\n'),
-      );
-    } finally {
-      await runner.close();
-    }
-    return;
-  }
-  let code = 2;
-  let rerunInfo: { selectedIds: string[]; warnings: string[] } | undefined;
-  const writeOutput = async (content: string) => {
-    if (!target) return console.log(content);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, content);
-  };
-  let startedAt = performance.now();
-  let runs = 0;
-  const listener: RunListener = {
-    async onRunStart() {
-      // With --watch, a rerun starts because files changed.
-      if (runs++) {
-        settings.metadata = await readProvenance();
-        process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
-      }
-      startedAt = performance.now();
-      runBudget?.reset();
-    },
-    async onRunEnd(result, interrupted) {
-      const report: RunReport = { ...collectReport(result, redaction), durationMs: performance.now() - startedAt };
-      if (runBudget) report.runBudget = runBudget.snapshot();
-      if (rerunInfo) Object.assign(report, { rerun: rerunInfo });
-      const pattern = runner.namePattern;
-      if (
-        pattern &&
-        report.cases.every((c) => c.verdict === 'skip') &&
-        !report.cases.some((c) => new RegExp(pattern, 'i').test(c.name))
-      ) {
-        report.errors.push('No tests selected.');
-        report.exitCode = 2;
-      }
-      if (interrupted) report.exitCode = 2;
-      baselines?.compare(report);
-      const pending = baselines?.prepare(report, interrupted);
-      for (const format of config.reporters) {
-        if (format === 'terminal')
-          console.log(terminal(report, { verbose, durationMs: report.durationMs }));
-        else await writeOutput(format === 'json' ? JSON.stringify(report) : junit(report));
-      }
-      code = report.exitCode;
-      if (baselines && pending) {
-        const { message, failed } = await baselines.write(pending);
-        // Later watch reruns are never saved, so say how to get another chance.
-        const retry = runner.watch && ('reason' in pending || failed) ? ' Restart the command to try again.' : '';
-        // On stderr, so a machine report on stdout stays parseable.
-        console.error(redact(message + retry, redaction));
-        if (failed) code = 2;
-      }
-      process.exitCode = code;
-    },
-  };
-  if (rerun) {
-    let warnings: string[] = [];
-    try {
-      const rows = parseRerun(JSON.parse(await readFile(rerun, 'utf8')), includeErrors, includeInconclusive);
-      // Collect the unfiltered universe to distinguish excluded cases from missing cases.
-      const all = await runner.collect('all');
-      if (all.errors.length) throw Error('Failed to collect current tests for rerun preflight.');
-      const selection = await runner.collect('selected');
-      if (selection.errors.length) throw Error('Failed to collect filtered tests for rerun preflight.');
-      const filtered = selection.cases.filter((t) => t.state !== 'skipped');
-      const result = selectRerun(rows, all.cases, filtered, allowFallback, settings.root);
-      warnings = result.warnings;
-      for (const warning of result.warnings) console.error(redact('WARNING ' + warning, redaction));
-      if (result.diagnostics.length) throw Error(result.diagnostics.join('\n'));
-      rerunInfo = redactRecord({ selectedIds: result.selected.map((s) => s.row.id), warnings: result.warnings }, redaction) as typeof rerunInfo;
-      settings.selection = rerunSelectionMetadata(result.selected, settings.root);
-      process.env.CIRCUIT_SETTINGS = JSON.stringify(settings);
-      await selection.runCases(result.selected.map((s) => s.test), listener);
-    } catch (error) {
-      const message = redact(readableError(error), redaction);
-      console.error(message);
-      if (config.reporters.includes('json'))
-        await writeOutput(JSON.stringify(redactRecord({ version: REPORT_VERSION, cases: [], errors: [message], exitCode: 2,
-          rerun: { selectedIds: [], warnings } }, redaction)));
-      code = 2;
-    } finally {
-      await runner.close();
-    }
-    process.exitCode = code;
-    return;
-  }
-  const handle = await runner.run(listener);
-  if (!runner.watch) {
-    await runBudget?.close();
-    process.exitCode = code;
-    return;
-  }
-  let closing = false;
-  const stop = async () => {
-    if (closing) return;
-    closing = true;
-    await handle.close();
-    await runBudget?.close();
-    process.exitCode = code;
-    process.stdin.pause();
-  };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
-  if (!process.stdin.isTTY) {
-    process.stdin.on('data', (chunk) => {
-      if (String(chunk).trim() === 'q') void stop();
-    });
-  }
+  await command.run({ args: rest, flags: taken, project, redaction });
 }
-main().catch((error) => {
+
+async function main([name = 'test', ...args]: string[]) {
+  if (name === '--help' || name === '-h') return help(undefined, args);
+  if (name === 'help') {
+    // `circuit help --help` and `circuit help help` ask about help itself.
+    const topic = args.find((arg) => !arg.startsWith('-') && arg !== 'help');
+    return help(topic, args);
+  }
+  if (asksForHelp(args)) return help(name, args);
+  return run(findCommand(name), args);
+}
+
+main(process.argv.slice(2)).catch((error) => {
   console.error(redact(readableError(error), redaction));
   process.exitCode = 2;
 });

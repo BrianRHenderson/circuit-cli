@@ -84,11 +84,11 @@ Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. 
 
 ### `circuit help`
 
-Prints a usage summary. `circuit help <command>`, or `--help` after `init` or `test`, lists that command's options.
+Prints a usage summary. `circuit help <command>`, or `--help` after any command, lists that command's options.
 
 ## Options
 
-These apply to `test` and `list`. CLI flags take precedence over every config layer.
+These apply to `test` and `list`, and `--env-file` and `--circuit-config` also to `inspect`, `replay` and `diff`. Those three and `init` refuse any option that isn't theirs. CLI flags take precedence over every config layer.
 
 | Flag | Config key | Description |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--include-inconclusive` | | With `--rerun`, also select inconclusive cases |
 | `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
-| `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. Any command. |
+| `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. |
 | `--verbose` | | Terminal reporter: print every count, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line. |
 
 Other Vitest CLI options are passed through to Vitest. Run `circuit test --help --vitest` to list them. It prints the help of the Vitest that Circuit runs, which may not be on your `PATH`.

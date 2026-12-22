@@ -8,6 +8,7 @@ import { serializeError, type Execution } from '../records.js';
 import { redactRecord } from '../redaction.js';
 import { exitCode } from '../report.js';
 import { classify } from '../trials.js';
+import { defineCommand } from './types.js';
 
 type Check = (record: Execution) => unknown;
 
@@ -33,19 +34,6 @@ function printReplayReport(results: ReplayResult[], code: number) {
   const counts = { pass: 0, fail: 0, inconclusive: 0, error: 0 };
   for (const result of results) counts[result.verdict]++;
   console.log(JSON.stringify({ results, counts, exitCode: code }));
-}
-
-export async function replayCommand(file: string, check: string | undefined, reporter: string | undefined, redaction: Redaction) {
-  if (reporter && reporter !== 'json') throw Error('Replay supports only --reporter json.');
-  const callback = check ? (await import(pathToFileURL(resolve(check)).href)).default : undefined;
-  if (typeof callback !== 'function')
-    throw Error('Replay needs --check module.mjs exporting a default assertion or evaluator function.');
-  const info = await lstat(file);
-  if (info.isSymbolicLink() && (await stat(file)).isDirectory())
-    throw Error('Replay does not follow symbolic links to directories.');
-  const json = reporter === 'json';
-  if (info.isDirectory()) return replayDirectory(file, callback, json, redaction);
-  return replayFile(file, callback, json, redaction);
 }
 
 // Directory discovery retains malformed rows alongside valid records.
@@ -145,3 +133,32 @@ async function replayFile(file: string, callback: Check, json: boolean, redactio
   if (json) printReplayReport(results, code);
   process.exitCode = code;
 }
+
+async function replay(file: string, check: string | undefined, reporter: string | undefined, redaction: Redaction) {
+  if (reporter && reporter !== 'json') throw Error('Replay supports only --reporter json.');
+  const callback = check ? (await import(pathToFileURL(resolve(check)).href)).default : undefined;
+  if (typeof callback !== 'function')
+    throw Error('Replay needs --check module.mjs exporting a default assertion or evaluator function.');
+  const info = await lstat(file);
+  if (info.isSymbolicLink() && (await stat(file)).isDirectory())
+    throw Error('Replay does not follow symbolic links to directories.');
+  const json = reporter === 'json';
+  if (info.isDirectory()) return replayDirectory(file, callback, json, redaction);
+  return replayFile(file, callback, json, redaction);
+}
+
+export const replayCommand = defineCommand({
+  name: 'replay',
+  usage: '<file|dir> --check <module.mjs>',
+  summary: 'Re-check saved executions without calling the agent',
+  flags: [
+    { name: '--check', value: '<module.mjs>', help: 'Module whose default export checks one execution' },
+    { name: '--reporter', value: 'json', help: 'Print one JSON object with every result' },
+  ],
+  project: true,
+  async run({ args, flags, redaction }) {
+    const [file] = args;
+    if (!file || args.length > 1) throw Error('Specify an execution artifact.');
+    await replay(file, flags.value('--check'), flags.value('--reporter'), redaction);
+  },
+});

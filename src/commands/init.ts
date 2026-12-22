@@ -7,6 +7,7 @@ import { findConfigFile } from '../config-file.js';
 import { resolveConfig } from '../config.js';
 import { manifest } from '../package.js';
 import { circuitExclude, circuitInclude } from '../test-files.js';
+import { defineCommand } from './types.js';
 
 export const starterConfig =
   "import { defineConfig } from '" +
@@ -55,3 +56,16 @@ export async function init(cwd = process.cwd(), log: (line: string) => void = (l
   log("If a script in package.json runs plain vitest, add this to its command, so it doesn't load Circuit's test files:");
   log('  ' + excludeFlag);
 }
+
+export const initCommand = defineCommand({
+  name: 'init',
+  summary: 'Create circuit.config.ts',
+  details: `Creates circuit.config.ts, adds the evidence folder to .gitignore, and prints the --exclude to
+add to a script that runs plain vitest. It doesn't change package.json.`,
+  flags: [],
+  project: false,
+  async run({ args }) {
+    if (args.length) throw Error('circuit init takes no arguments.');
+    await init();
+  },
+});

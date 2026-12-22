@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: One table of commands (0.38.1)
+
+- **A command is one object: name, usage, flags and handler.** Help, values and checks for unknown flags come from it, so a new flag can't miss one of them. **Rejected:** a CLI library, because Circuit has to pass unknown flags on to Vitest and still catch typos of its own, which the libraries' parsers don't offer together.
+- **`list` accepts the flags of `test`.** Swapping the command's name then shows what a run would do. Its help shows only the flags that change the list.
+
 ## 2026-12-22: Evidence has its own folder, and `attach` (0.38.0)
 
 - **Records, attachments and baselines each have a folder.** Replay can tell records from other files by where they are, and a project can commit baselines without the rest. **Rejected:** skipping files by their shape, because a damaged record would then be skipped as well.
