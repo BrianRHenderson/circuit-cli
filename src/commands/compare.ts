@@ -13,7 +13,19 @@ const attemptSchema = z.object({
   records: z.array(z.object({ input: z.unknown().optional(), metrics: z.object({ durationMs: z.number().nonnegative() }), provenance: z.object({ redacted: z.boolean(), agentHash: z.string().nullable(), requestedModel: z.string().nullable(), modelVersion: z.string().nullable(), adapter: z.string() }) })),
 });
 const trialSchema = z.object({ trial: z.number(), verdict: z.string(), configurationError: z.boolean().optional(), attempts: z.array(attemptSchema) });
-const caseSchema = z.object({ id: z.string().min(1), name: z.string(), verdict: z.string(), idSource: z.string().optional(), report: z.object({ planned: z.number().positive(), passed: z.number().nonnegative(), errors: z.number().nonnegative(), fixtureHash: z.string().nullable().optional(), configHash: z.string().optional(), trials: z.array(trialSchema), metrics: z.object({ median: z.number().nullable() }) }).optional() });
+const countsSchema = z.object({
+  planned: z.number().int().positive(),
+  passed: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+  fixtureHash: z.string().nullable().optional(),
+  configHash: z.string().optional(),
+  trials: z.array(trialSchema),
+  metrics: z.object({ median: z.number().nullable() }),
+}).refine(r => r.passed + r.errors <= r.planned, 'Passed and error counts together cannot exceed planned trials.');
+const caseSchema = z.object({
+  id: z.string().min(1), name: z.string(), verdict: z.string(), idSource: z.string().optional(),
+  report: countsSchema.optional(),
+});
 const reportSchema = z.object({ version: z.literal(1), cases: z.array(caseSchema), errors: z.array(z.string()), exitCode: z.number() });
 export type ComparisonReport = z.infer<typeof reportSchema>;
 type CaseReport = z.infer<typeof caseSchema>;
@@ -89,11 +101,11 @@ function caseState(left: CaseReport | undefined, right: CaseReport | undefined, 
   return 'uncertain inputs';
 }
 
-export function compareReports(left: ComparisonReport, right: ComparisonReport) {
+export function compareReports(left: ComparisonReport, right: ComparisonReport, paths?: { left: string; right: string }) {
   const index = (run: ComparisonReport, side: 'left' | 'right') => {
     const m = new Map<string, CaseReport>();
     for (const c of run.cases) {
-      if (m.has(c.id)) throw Error('Duplicate case ID: ' + c.id + ' in ' + side + ' report');
+      if (m.has(c.id)) throw Error((paths ? paths[side] + ': ' : '') + 'Duplicate case ID: ' + c.id + ' in ' + side + ' report');
       m.set(c.id, c);
     }
     return m;
@@ -113,12 +125,16 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
     return { id, name: l?.name ?? r?.name, state: caseState(l, r, changes), before, after, changes,
       passRateChangePoints: before && after && before.denominator && after.denominator && before.passed != null && after.passed != null ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null };
   });
+  const unknown = { group: 'unknown' } as const;
+  const multiple = { group: 'multiple' } as const;
+  const agentOf = (d: ReturnType<typeof data>) =>
+    !d.agent ? unknown : d.agent.length > 1 ? multiple : d.agent[0]!;
   const summarize = (side: 'before' | 'after') => {
-    const groups = new Map<string, { passed: number; denominator: number; errors: number; cases: number; durations: number[]; incomplete: boolean }>();
+    const groups = new Map<ReturnType<typeof agentOf>, { passed: number; denominator: number; errors: number; cases: number; durations: number[]; incomplete: boolean }>();
     for (const row of cases) {
       const d = row[side];
       if (!d) continue;
-      const key = d.agent?.length === 1 ? d.agent[0]! : 'unknown or multiple agents';
+      const key = agentOf(d);
       const g = groups.get(key) ?? { passed: 0, denominator: 0, errors: 0, cases: 0, durations: [], incomplete: false };
       g.cases++;
       g.errors += d.errors;
@@ -127,27 +143,33 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
       g.durations.push(...d.durations);
       groups.set(key, g);
     }
-    return Object.fromEntries([...groups].map(([key, g]) => {
+    return new Map([...groups].map(([key, g]) => {
       const durations = g.durations.sort((x, y) => x - y), n = durations.length;
       const { durations: _, ...counts } = g;
-      return [key, { ...counts, medianMs: n ? (durations[Math.floor((n - 1) / 2)]! + durations[Math.floor(n / 2)]!) / 2 : null }];
+      return [key, { ...counts, medianMs: n ? (durations[Math.floor((n - 1) / 2)]! + durations[Math.floor(n / 2)]!) / 2 : null }] as const;
     }));
   };
   const leftAgents = summarize('before'), rightAgents = summarize('after');
-  const agentOf = (d: ReturnType<typeof data> | undefined) => d?.agent?.length === 1 ? d.agent[0]! : undefined;
   const rate = (d: ReturnType<typeof data>) => d.passed != null && d.denominator ? d.passed / d.denominator : null;
   /**
-   * A case counts toward an agent's comparable pass rate only when it is the same test, run the same way,
-   * on both sides: stable ID, same single adapter, matching known inputs and fixture, unchanged judges
-   * and rubrics, and a complete pass count. The model may differ; comparing models is the point.
+   * Require a stable pair with matching inputs, fixture, single adapter, judges and rubrics,
+   * complete counts and no configuration blocks. Model and config differences are reported
+   * separately. Trial counts may differ because each case has equal weight.
    */
-  const comparableCase = (row: typeof cases[number]) => row.state === 'paired' && row.changes?.judges === 'match' && row.changes.rubrics === 'match'
-    && !row.before?.blocked && !row.after?.blocked
-    && agentOf(row.before) !== undefined && agentOf(row.before) === agentOf(row.after) && rate(row.before!) != null && rate(row.after!) != null;
+  const comparableCase = ({ state, changes, before, after }: typeof cases[number]) => {
+    if (!before || !after || before.blocked || after.blocked) return false;
+    const adapter = agentOf(before);
+    return state === 'paired' && changes?.judges === 'match' && changes.rubrics === 'match'
+      && typeof adapter === 'string' && adapter === agentOf(after)
+      && rate(before) != null && rate(after) != null;
+  };
   const mean = (xs: number[]) => xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null;
-  const agents = [...new Set([...Object.keys(leftAgents), ...Object.keys(rightAgents)])].sort().map(id => {
-    const before = leftAgents[id], after = rightAgents[id];
-    const shared = cases.filter(row => comparableCase(row) && agentOf(row.before) === id);
+  const keys = new Set([...leftAgents.keys(), ...rightAgents.keys()]);
+  const adapters = [...keys].filter(key => typeof key === 'string').sort();
+  const groups = [unknown, multiple].filter(key => keys.has(key));
+  const agents = [...adapters, ...groups].map(id => {
+    const before = leftAgents.get(id), after = rightAgents.get(id);
+    const shared = cases.filter(row => row.before && comparableCase(row) && agentOf(row.before) === id);
     const mine = (d: ReturnType<typeof data> | undefined) => d !== undefined && agentOf(d) === id;
     const comparable = {
       cases: shared.length,
@@ -158,8 +180,8 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
       removedCases: cases.filter(row => row.state === 'left-only' && mine(row.before)).length,
       excludedCases: cases.filter(row => row.before && row.after && !comparableCase(row) && (mine(row.before) || mine(row.after))).length,
     };
-    const raw = id !== 'unknown or multiple agents' && before && after && !before.incomplete && !after.incomplete && before.denominator && after.denominator ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null;
-    return { id, before, after, comparable,
+    const raw = typeof id === 'string' && before && after && !before.incomplete && !after.incomplete && before.denominator && after.denominator ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null;
+    return { ...(typeof id === 'string' ? { id } : { id: null, group: id.group }), before, after, comparable,
       passRateChangePoints: comparable.before != null && comparable.after != null ? 100 * (comparable.after - comparable.before) : null,
       rawPassRateChangePoints: raw };
   });
@@ -167,7 +189,7 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
 }
 export async function compareCommand(left: string, right: string, format: string) {
   if (!['terminal', 'json'].includes(format)) throw Error('Use --reporter terminal or json.');
-  const result = compareReports(await read(left), await read(right));
+  const result = compareReports(await read(left), await read(right), { left, right });
   if (format === 'json') return console.log(JSON.stringify(result, null, 2));
   const metric = (d: typeof result.cases[number]['before']) => d
     ? `${d.passed ?? '?'}/${d.denominator ?? '?'} passed, ${d.errors} errors, median ${d.medianMs ?? '?'} ms, model ${d.model?.join(', ') ?? 'unknown'}` : 'absent';
@@ -177,7 +199,7 @@ export async function compareCommand(left: string, right: string, format: string
     const points = (v: number | null) => v == null ? 'unavailable' : v.toFixed(2) + ' percentage points';
     const percent = (v: number | null) => v == null ? '?' : (100 * v).toFixed(2) + '%';
     const c = agent.comparable;
-    console.log(`  ${agent.id}: left ${summary(agent.before)}; right ${summary(agent.after)}; raw change ${points(agent.rawPassRateChangePoints)}`);
+    console.log(`  ${agent.id ?? '[' + agent.group + ' agents]'}: left ${summary(agent.before)}; right ${summary(agent.after)}; raw change ${points(agent.rawPassRateChangePoints)}`);
     console.log(`    shared comparable cases: ${c.cases}, mean case pass rate left ${percent(c.before)}, right ${percent(c.after)}; change ${points(agent.passRateChangePoints)}`);
     console.log(`    added ${c.addedCases}, removed ${c.removedCases}, excluded ${c.excludedCases} (changed or uncertain conditions)`);
   }
@@ -188,7 +210,7 @@ export async function compareCommand(left: string, right: string, format: string
     console.log('  right: ' + metric(row.after));
     if (row.changes && (row.state === 'changed inputs' || row.state === 'uncertain inputs'))
       console.log(`  changed test conditions\n    agent input: ${condition(row.changes.inputs)}\n    fixture: ${condition(row.changes.fixture)}`);
-    if (row.changes) console.log('  comparison: ' + Object.entries(row.changes).map(([key, value]) => key + ': ' + value).join(', ') + `; pass rate change: ${row.passRateChangePoints == null ? 'unknown' : row.passRateChangePoints.toFixed(2) + ' percentage points'}`);
+    if (row.changes) console.log('  comparison: ' + Object.entries(row.changes).map(([key, value]) => key + ': ' + value).join(', ') + `; ${row.state === 'paired' ? 'pass rate change' : 'raw pass rate change (not comparable)'}: ${row.passRateChangePoints == null ? 'unknown' : row.passRateChangePoints.toFixed(2) + ' percentage points'}`);
     for (const [label, d] of [['left', row.before], ['right', row.after]] as const)
       for (const trial of d?.evidence ?? []) console.log(`  ${label} trial ${trial.trial} (${trial.verdict}): ${trial.artifacts.join(', ') || 'no artifact'}`);
   }

@@ -75,7 +75,7 @@ export async function reviewCommand(command: ReviewCommand) {
     });
     await writeJudgeCaseLines(path, updated);
     io.print(
-      `\nSaved ${path}: ${summary.accepted} accepted, ${summary.flipped} flipped, ${summary.deleted} deleted, ` +
+      `\nSaved ${path}: ${summary.accepted} accepted, ${summary.flipped} flipped, ${summary.resolved ? summary.resolved + ' inconclusive resolved, ' : ''}${summary.deleted} deleted, ` +
         `${summary.remaining} still unreviewed.`,
     );
     return summary;

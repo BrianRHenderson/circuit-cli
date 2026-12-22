@@ -114,7 +114,7 @@ The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examp
 
 ## Review generated cases
 
-Run `npx circuit review --judge support --blind` to label a case before seeing the generator’s verdict or rationale. Replace `support` with your judge’s name. Choose pass, fail or ambiguous, then optionally add a note. Circuit saves the proposal and your decision separately.
+Run `npx circuit review --judge support --blind` to label a case before seeing the generator's verdict or rationale. Replace `support` with your judge's name. Choose pass, fail or ambiguous, then optionally add a note. Circuit saves the proposal and your decision separately.
 
 Ambiguous cases stay out of scoring until resolved. Resume just those cases with `npx circuit review --judge support --blind --ambiguous`. When using `--cases` with named rubric entries, also supply `--judge`.
 

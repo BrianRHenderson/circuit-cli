@@ -16,6 +16,7 @@ export interface ReviewIO {
 export interface ReviewSummary {
   accepted: number;
   flipped: number;
+  resolved?: number;
   deleted: number;
   skipped: number;
   /** Unreviewed cases left after the session, including skipped ones and any after a quit. */
@@ -148,6 +149,9 @@ export async function reviewCases(
       }
       const proposal = line.case.proposal ?? line.case.expected;
       io.print(`Proposed verdict: ${proposal}`);
+      if (proposal === 'inconclusive' && decision !== 'ambiguous') {
+        io.print(`Your ${decision} replaces the inconclusive proposal. To keep one inconclusive, mark it ambiguous and confirm it in normal review.`);
+      }
       if (line.case.note) io.print(`Change: ${line.case.note}`);
       if (line.case.reviewNote) io.print(`Previous reviewer note: ${line.case.reviewNote}`);
       const note = (await io.ask('Reviewer note (optional): ', true)).trim();
@@ -164,6 +168,7 @@ export async function reviewCases(
       });
       if (decision === 'ambiguous') summary.skipped++;
       else if (decision === proposal) summary.accepted++;
+      else if (proposal === 'inconclusive') summary.resolved = (summary.resolved ?? 0) + 1;
       else summary.flipped++;
       continue;
     }

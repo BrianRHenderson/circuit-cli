@@ -166,7 +166,7 @@ function trialLines(report: Report, verbose: boolean): string[] {
         // A failed matcher's error repeats its finding, so compact mode prints only the finding.
         const cause = partial ? '' : verbose || a.evidenceError || !findings.length ? a.error ?? '' : '';
         const label = partial
-          ? 'Trial ' + t.trial + ' blocked after ' + a.records.length + (a.records.length === 1 ? ' execution ' : ' executions ')
+          ? 'Trial ' + t.trial + ' blocked' + (a.records.length ? ' after ' + a.records.length + (a.records.length === 1 ? ' execution' : ' executions') : '')
           : single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
         if (label || cause) lines.push((label + cause).trimEnd());
         const indent = label ? '  ' : '';

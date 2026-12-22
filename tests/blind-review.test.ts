@@ -185,6 +185,18 @@ describe('first independent review decision', () => {
     expect(decided).toBe(true);
   });
 
+  it('counts a conclusive blind verdict on an inconclusive proposal separately', async () => {
+    const printed: string[] = [];
+    const result = await reviewCases(
+      parseJudgeCaseLines(caseLine({ expected: 'inconclusive' })),
+      scripted(['p', ''], printed),
+      { blind: true },
+    );
+    expect(result.summary).toMatchObject({ resolved: 1, flipped: 0, accepted: 0 });
+    expect(result.lines[0]!.case).toMatchObject({ proposal: 'inconclusive', expected: 'pass', reviewed: true });
+    expect(printed[printed.indexOf('Proposed verdict: inconclusive') + 1]).toContain('normal review');
+  });
+
   it('keeps the first decision when normal review confirms an inconclusive proposal', async () => {
     const first = await reviewCases(
       parseJudgeCaseLines(caseLine({ expected: 'inconclusive' })),

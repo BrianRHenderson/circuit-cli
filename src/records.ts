@@ -7,9 +7,11 @@ export class EvidenceError extends Error {
   readonly diagnostic;
 
   constructor(path: string, reason: string) {
-    const hint = reason === 'undefined'
-      ? 'Omit undefined optional properties or use null.'
-      : 'Use plain JSON data with finite numbers and no circular references.';
+    const hint = reason === 'negative zero'
+      ? 'Use 0 instead of -0.'
+      : reason === 'undefined'
+        ? 'Omit undefined optional properties or use null, including for array items.'
+        : 'Use plain JSON data with finite numbers and no circular references.';
     super('Unsupported evidence at ' + path + ': ' + reason + '. ' + hint);
     this.name = 'EvidenceError';
     this.diagnostic = { code: 'EVIDENCE_SERIALIZATION', path, reason, hint } as const;
@@ -45,7 +47,7 @@ export function snapshot<T>(value: T): T {
     if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
     if (typeof v === 'number') {
       if (!Number.isFinite(v)) return invalid('non-finite number');
-      if (!Object.is(v, -0)) return v;
+      return Object.is(v, -0) ? invalid('negative zero') : v;
     }
     if (!v || typeof v !== 'object') return invalid(typeof v);
     if (types.isProxy(v)) return invalid('proxy');

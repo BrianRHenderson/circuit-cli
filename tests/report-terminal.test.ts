@@ -169,6 +169,20 @@ describe('partially executed blocked trials', () => {
     expect(text).not.toContain('Trial 2');
   });
 
+  test('a findings-only blocked trial shows the finding without an execution count', async () => {
+    const c = await partialCase(1);
+    const trial = c.report!.trials[0]!;
+    trial.records = [];
+    const attempt = trial.attempts[0]!;
+    attempt.records = [];
+    attempt.findings = [{
+      matcher: 'toEqual', verdict: 'fail', negated: false, expected: 'a', actual: 'b', explanation: 'Fixture mismatch', evidenceIds: [], durationMs: 0,
+    }];
+    const text = terminal(run([c]), { verbose: true });
+    expect(text).toContain('Trial 1 blocked\n');
+    expect(text).toContain('toEqual');
+  });
+
   test('a blocked trial with no evidence prints no trial line', async () => {
     const c = await partialCase(1);
     c.report!.trials[0]!.records = [];

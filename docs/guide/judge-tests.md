@@ -224,7 +224,7 @@ npx circuit review --judge refund-tone --blind
 npx circuit review --judge refund-tone --blind --ambiguous
 ```
 
-In blind mode, choose `p` (pass), `f` (fail), `a` (ambiguous) or `q` (quit). Circuit reveals the proposal after your decision, then asks for an optional note. Leave the note blank to keep an existing one. To confirm an inconclusive proposal, use normal review. Supply `--judge` for named rubric criteria even when using `--cases`.
+In blind mode, choose `p` (pass), `f` (fail), `a` (ambiguous) or `q` (quit). Circuit reveals the proposal after your decision, then asks for an optional note. Leave the note blank to keep an existing one. A pass or fail replaces an inconclusive proposal and counts as resolved instead of flipped. To keep an inconclusive proposal, mark it ambiguous and confirm it in normal review. Supply `--judge` for named rubric criteria even when using `--cases`.
 
 Circuit stores the original verdict in `proposal`, your decision in `reviewDecision` and your note in `reviewNote`. A pass or fail updates `expected` and marks the case reviewed. Ambiguous cases remain unreviewed and excluded from scoring. The second command revisits only those cases.
 

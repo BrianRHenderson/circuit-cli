@@ -17,6 +17,10 @@ describe('compare CLI', () => {
     await writeFile(join(dir, 'circuit.config.ts'), 'throw new Error("configuration was loaded")');
     const output = execFileSync(process.execPath, [cli, 'compare', left, right, '--reporter', 'json'], { cwd: dir, encoding: 'utf8' });
     expect(JSON.parse(output)).toMatchObject({ version: 1, cases: [] });
+    const duplicate = { id: 'same', name: 'case', verdict: 'pass' };
+    await writeFile(right, JSON.stringify({ ...report, cases: [duplicate, duplicate] }));
+    const invalid = spawnSync(process.execPath, [cli, 'compare', left, right], { cwd: dir, encoding: 'utf8' });
+    expect(invalid.stderr).toContain(`${right}: Duplicate case ID: same`);
     await writeFile(right, JSON.stringify({ ...report, version: 2 }));
     expect(() => execFileSync(process.execPath, [cli, 'compare', left, right], { cwd: dir, encoding: 'utf8', stdio: 'pipe' })).toThrow(/incompatible report version/);
   });
@@ -77,6 +81,7 @@ describe('compare CLI output', () => {
     expect(terminal.stdout).toContain('shared comparable cases: 1, mean case pass rate left 100.00%, right 100.00%; change 0.00 percentage points');
     expect(terminal.stdout).toContain('added 1, removed 1, excluded 1');
     expect(terminal.stdout).toMatch(/f \(f\): changed inputs\n.*\n.*\n  changed test conditions\n    agent input: unchanged\n    fixture: changed/);
+    expect(terminal.stdout).toContain('raw pass rate change (not comparable): 0.00 percentage points');
     expect(terminal.stdout).toContain('right trial 1 (pass): f.json');
     const json = JSON.parse(spawnSync(process.execPath, [cli, 'compare', 'l.json', 'r.json', '--reporter', 'json'], { cwd: dir, encoding: 'utf8' }).stdout);
     expect(json.agents[0]).toMatchObject({ id: 'agent', passRateChangePoints: 0, comparable: { cases: 1, addedCases: 1, removedCases: 1, excludedCases: 1 } });

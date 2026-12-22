@@ -15,6 +15,11 @@ import {
 const observing = (execute: Parameters<typeof defineAdapter>[0]['execute']) =>
   defineAdapter({ name: 'observer', capabilities: { tools: 'unavailable', models: 'complete' }, execute });
 
+test('capture hints distinguish negative zero and undefined array items', () => {
+  expect(() => snapshot({ a: -0 })).toThrow('$.a: negative zero. Use 0 instead of -0.');
+  expect(() => snapshot([undefined])).toThrow('use null, including for array items');
+});
+
 // 34-1: an evidence error wrapped by the adapter keeps its diagnostic and is an error, not a fail.
 test('a wrapped evidence error is still an evidence error', async () => {
   const agent = observing((_, ctx) => {

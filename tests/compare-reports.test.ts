@@ -54,7 +54,7 @@ describe('offline report comparison', () => {
     expect(changed.cases[0]).toMatchObject({
       state: 'uncertain inputs', changes: { inputs: 'unknown', judges: 'changed', rubrics: 'changed' },
     });
-    expect(changed.agents.map(a => a.id)).toContain('unknown or multiple agents');
+    expect(changed.agents).toContainEqual(expect.objectContaining({ id: null, group: 'multiple' }));
   });
 });
 
@@ -73,6 +73,27 @@ describe('comparable-case agent pass rates', () => {
       trials: Array.from({ length: planned }, (_, i) => trial(i + 1, i < passed ? 'pass' : 'fail', opts)) },
   });
   const agent = (r: ReturnType<typeof compareReports>, id = 'agent') => r.agents.find(a => a.id === id)!;
+
+  it('keeps real adapter names separate from missing and mixed adapter groups', () => {
+    const adapter = 'unknown or multiple agents';
+    const mixed = kase('mixed', 1, 2);
+    mixed.report.trials[1] = trial(2, 'fail', { adapter });
+    const report = (passed: number) => run([row('missing', 0), mixed, kase('real', passed, 1, { adapter })]);
+    const result = compareReports(report(0), report(1));
+    expect(result.agents).toMatchObject([
+      { id: adapter, rawPassRateChangePoints: 100 },
+      { id: null, group: 'unknown', rawPassRateChangePoints: null },
+      { id: null, group: 'multiple', rawPassRateChangePoints: null },
+    ]);
+  });
+
+  it.each([{ passed: 2 }, { errors: 2 }, { passed: 0.5 }, { planned: 1.5 }, { errors: 0.5 }, { errors: 1 }])(
+    'rejects impossible trial counts %j', counts => {
+      const item = kase('a', 1);
+      Object.assign(item.report, counts);
+      expect(() => parseComparisonReport(run([item]))).toThrow('invalid Circuit JSON test report');
+    },
+  );
 
   it('distinguishes additions and removals from unrecorded metadata', () => {
     const bare = run([kase('a', 1)]);
