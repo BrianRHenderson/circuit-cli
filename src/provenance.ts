@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { fingerprint, type Metadata } from './records.js';
 
@@ -18,19 +18,25 @@ async function git(cwd: string, ...args: string[]) {
   }
 }
 
-/** The path from `folder` to `path`, or undefined when `path` isn't below it. */
-function below(folder: string, path: string) {
-  const found = relative(folder, path);
-  return found === '' || found === '..' || found.startsWith('..' + sep) || isAbsolute(found) ? undefined : found;
+/**
+ * The evidence folder's path from the top of the repository, given `cwd`'s own as Git prints it.
+ * Undefined when it is outside the repository, or holds the project itself. Comparing absolute paths
+ * instead would fail where one folder has two names, such as a short one on Windows.
+ */
+function evidenceInRepository(prefix: string, cwd: string, evidence: string) {
+  const fromProject = relative(cwd, evidence).replaceAll(sep, '/');
+  const isParent = fromProject.split('/').every((part) => part === '' || part === '..');
+  if (isParent || isAbsolute(fromProject)) return undefined;
+  const path = posix.join(prefix, fromProject);
+  return path.startsWith('../') ? undefined : path;
 }
 
 /** Changed or new files anywhere in the repository. Circuit's own evidence folder doesn't count. */
 async function isDirty(cwd: string, evidence: string) {
-  const top = await git(cwd, 'rev-parse', '--show-toplevel');
-  if (!top) return undefined;
-  // A folder that holds the project itself can't be left out.
-  const own = evidence === cwd || below(evidence, cwd) ? undefined : below(top, evidence);
-  const exclude = own ? [`:(top,exclude,literal)${own.replaceAll('\\', '/')}`] : [];
+  const prefix = await git(cwd, 'rev-parse', '--show-prefix');
+  if (prefix === null) return undefined;
+  const own = evidenceInRepository(prefix, cwd, evidence);
+  const exclude = own ? [`:(top,exclude,literal)${own}`] : [];
   // The option wins over the user's own status.showUntrackedFiles. `:/` is the whole repository.
   const changes = await git(cwd, 'status', '--porcelain', '--untracked-files=normal', '--', ':/', ...exclude);
   return changes === null ? undefined : changes !== '';
