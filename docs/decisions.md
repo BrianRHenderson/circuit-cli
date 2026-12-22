@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Baselines drop state and old formats (0.32.0)
+
+- **State is asserted, not compared statistically.** `stateChanged` guessed whether a mix of end states had changed. At three trials it warned by chance in about one case in five, and it missed shifts smaller than half. `toHaveState` decides each execution. This replaces the decisions on `stateChanged` for 0.7.0 and 0.8.0. **Rejected:** comparing only the most common state, which still warns by chance when two states are about as common.
+- **One baseline format at a time.** An older baseline gets a clear error and one command to fix it. Reading four formats meant optional fields and rules that applied to some files only. **Rejected:** reading format 4 without its state fields, because a baseline is cheap to save again and most releases before 1.0 change the settings it was measured with.
+
 ## 2026-12-22: `circuit compare` is removed (0.31.0)
 
 - **Baselines are the one way to compare runs.** `compare` answered the same question from two JSON reports, with its own schema, its own rules for which cases count and two kinds of pass-rate change. Baselines also have checks that can fail a build. **Rejected:** letting `compare` read two baselines, which keeps a second command and a second output for them.

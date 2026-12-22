@@ -42,7 +42,7 @@ const schema = z.strictObject({
   testBudget: budget,
   runBudget: budget,
   evaluation: z.boolean(),
-  /** How state is compared in `circuit diff` and baselines. */
+  /** How `circuit diff` compares state. */
   state: z.strictObject({
     /** State paths to leave out, such as `order.updatedAt` or `order.items.*.id`. */
     ignore: z.array(z.string().regex(/^[^.]+(\.[^.]+)*$/, 'a dot path such as order.updatedAt')).optional(),

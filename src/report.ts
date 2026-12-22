@@ -10,8 +10,6 @@ import type { Attempt } from './trials.js';
 import { fingerprint, type Execution } from './records.js';
 import type { Redaction } from './redaction.js';
 import { ENGINE_ID_SOURCE, type RunnerResult } from './runner/types.js';
-import { type StateIgnore } from './state-compare.js';
-import { compareStates, countStates, normalizeStateIgnore, stateIgnoreDiffers } from './baseline-state.js';
 
 type Outcome = Verdict | 'skip';
 export interface CaseReport {
@@ -161,63 +159,30 @@ export function junit(run: RunReport) {
     '</testsuite>'
   );
 }
+const metric = z.enum(['passRate', 'median', 'p95', 'cost', 'modelCalls', 'critical']);
+type Metric = z.infer<typeof metric>;
 const row = z.strictObject({
   id: z.string().min(1),
   name: z.string(),
   fixture: z.string().nullable(),
   config: z.string().nullable(),
   evaluators: z.array(z.string()),
+  agents: z.array(z.string()),
   sample: z.int().nonnegative(),
+  completed: z.int().nonnegative(),
   passRate: z.number().min(0).max(1).nullable(),
   median: z.number().nullable(),
   p95: z.number().nullable(),
   cost: z.number().nullable(),
   modelCalls: z.number().nullable(),
   critical: z.int().nonnegative(),
-});
-const metric = z.enum(['passRate', 'median', 'p95', 'cost', 'modelCalls', 'critical']);
-type Metric = z.infer<typeof metric>;
-const rowV2 = row.extend({
-  completed: z.int().nonnegative(),
   coverage: z.record(metric, z.boolean()),
-  agents: z.array(z.string()),
 });
-/** Version 3 adds `states`: fingerprints of the state each execution left, without ignored paths. */
-const rowV3 = rowV2.extend({ states: z.array(z.string()) });
-/** A state fingerprint: a sha256 hex digest from `fingerprint()`. Rejects `__proto__` and other non-fingerprint keys. */
-const stateKey = z.string().regex(/^[0-9a-f]{64}$/);
-/** Checks the raw keys first: zod's `record` silently drops an own `__proto__` key instead of rejecting it. */
-const stateCountsSchema = z
-  .custom<Record<string, unknown>>(
-    (value) =>
-      typeof value === 'object' && value !== null && !Array.isArray(value) &&
-      Object.keys(value).every((key) => stateKey.safeParse(key).success),
-    'stateCounts keys must be state fingerprints',
-  )
-  .pipe(z.record(stateKey, z.int().positive()));
-/**
- * Version 4 counts how many executions left each state, so `stateChanged` can compare how often
- * each state appears, and stores `state.ignore` (sorted, deduplicated) so editing it is reported, not flagged.
- */
-const rowV4 = rowV2.extend({ stateCounts: stateCountsSchema });
-const baselineV4 = z.strictObject({
-  version: z.literal(4),
-  stateIgnore: z.array(z.string()),
-  cases: z.array(rowV4),
-});
-const baseline = z.discriminatedUnion('version', [
-  z.strictObject({ version: z.literal(1), cases: z.array(row) }),
-  z.strictObject({ version: z.literal(2), cases: z.array(rowV2) }),
-  z.strictObject({ version: z.literal(3), cases: z.array(rowV3) }),
-  baselineV4,
-]);
-/** A saved baseline of any version. */
-export type Baseline = z.infer<typeof baseline>;
-/** What a new baseline holds. */
-export type BaselineData = z.infer<typeof baselineV4>;
-type BaselineRow = z.infer<typeof row> &
-  Partial<Pick<z.infer<typeof rowV3>, 'completed' | 'coverage' | 'agents' | 'states'>> &
-  Partial<Pick<z.infer<typeof rowV4>, 'stateCounts'>>;
+type BaselineRow = z.infer<typeof row>;
+/** The one format this version reads and writes. A change to it needs a new number. */
+const BASELINE_VERSION = 5;
+const baselineSchema = z.strictObject({ version: z.literal(BASELINE_VERSION), cases: z.array(row) });
+export type Baseline = z.infer<typeof baselineSchema>;
 export interface RuleDecision {
   rule: string;
   baseline: number | null;
@@ -233,15 +198,6 @@ export interface Comparison {
   configChanged: boolean;
   agentChanged: boolean;
   evaluatorChanged: boolean;
-  /**
-   * How often each state appears changed: total variation distance >= 0.5 when both sides have at
-   * least `minSamples` executions with state; otherwise only when they share no state. A version 3
-   * baseline uses the set of distinct states. False when either side has no state. When
-   * `stateIgnoreChanged` is true, the current run is counted with the baseline's `state.ignore`.
-   */
-  stateChanged: boolean;
-  /** The case is in both runs and the baseline was saved with a different `state.ignore`. */
-  stateIgnoreChanged: boolean;
   before?: BaselineRow;
   after?: BaselineRow;
   rules?: RuleDecision[];
@@ -283,7 +239,7 @@ function agentFingerprints(records: Execution[]) {
 
 const caseAttempts = (c: RunReport['cases'][number]) => c.report?.trials.flatMap((t) => t.attempts) ?? [];
 
-export function baselineData(run: RunReport, ignoreState?: StateIgnore): BaselineData {
+export function baselineData(run: RunReport): Baseline {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
     .map((c) => {
@@ -304,7 +260,6 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore): Baselin
         config: r?.configHash ?? null,
         evaluators: evaluatorFingerprints(attempts),
         agents: agentFingerprints(records),
-        stateCounts: countStates(records, ignoreState),
         sample: r?.planned ?? 1,
         completed: r?.trials.length ?? 0,
         passRate: r?.passRate ?? (c.verdict === 'pass' ? 1 : 0),
@@ -325,11 +280,17 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore): Baselin
     });
   if (new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error('Duplicate case ID. Supply distinct caseId values.');
-  return baselineV4.parse({ version: 4, stateIgnore: normalizeStateIgnore(ignoreState), cases: rows });
+  return baselineSchema.parse({ version: BASELINE_VERSION, cases: rows });
 }
 /** Checks a baseline's stored JSON. */
 export function parseBaseline(value: unknown): Baseline {
-  const saved = baseline.parse(value);
+  const version = (value as { version?: unknown } | null)?.version;
+  if (typeof version === 'number' && version !== BASELINE_VERSION)
+    throw Error(
+      `it has format ${version}, and this version of Circuit reads format ${BASELINE_VERSION}. ` +
+        (version > BASELINE_VERSION ? 'Upgrade Circuit.' : 'Save it again with --save-baseline and --update-baseline.'),
+    );
+  const saved = baselineSchema.parse(value);
   if (new Set(saved.cases.map((row) => row.id)).size !== saved.cases.length)
     throw Error('Duplicate case ID in baseline.');
   return saved;
@@ -389,17 +350,10 @@ export function compareBaseline(
   prior: Baseline,
   run: RunReport,
   checks?: BaselineChecks,
-  ignoreState?: StateIgnore,
 ): Comparison[] {
-  const current = baselineData(run, ignoreState);
-  const beforeById = new Map<string, BaselineRow>(prior.cases.map((row) => [row.id, row]));
-  const afterById = new Map<string, BaselineRow>(current.cases.map((row) => [row.id, row]));
-  // After a state.ignore edit, count the current run's state again with the baseline's list, so
-  // both sides ignore the same paths and a real change in the same run still warns.
-  const priorIgnore = prior.version === 4 ? prior.stateIgnore : undefined;
-  const stateById = stateIgnoreDiffers(priorIgnore, current.stateIgnore)
-    ? new Map(run.cases.map((c) => [c.id, { stateCounts: countStates(caseAttempts(c).flatMap((a) => a.records), priorIgnore) }]))
-    : afterById;
+  const current = baselineData(run);
+  const beforeById = new Map(prior.cases.map((row) => [row.id, row]));
+  const afterById = new Map(current.cases.map((row) => [row.id, row]));
   const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
   return [...ids].map((id) => {
     const before = beforeById.get(id),
@@ -413,14 +367,9 @@ export function compareBaseline(
           : 'matched';
     const configChanged = !!before && !!after && before.config !== after.config;
     const agentChanged =
-      !!before?.agents && !!after?.agents && !isDeepStrictEqual(before.agents, after.agents);
+      !!before && !!after && !isDeepStrictEqual(before.agents, after.agents);
     const evaluatorChanged =
       !!before && !!after && !isDeepStrictEqual(before.evaluators, after.evaluators);
-    // Unlike the other rules, `minSamples` here counts executions with state (retries included), not completed trials.
-    const { stateChanged, stateIgnoreChanged } = compareStates(before, after && stateById.get(id), {
-      minSamples: checks?.minSamples,
-      ignore: { before: priorIgnore, after: current.stateIgnore },
-    });
     const decisions =
       checks &&
       rules.flatMap((spec): RuleDecision[] => {
@@ -433,8 +382,6 @@ export function compareBaseline(
         else if (!after) reason = 'missing';
         else if (!before.fixture || !after.fixture) reason = 'fixture_unavailable';
         else if (before.fixture !== after.fixture) reason = 'fixture_changed';
-        else if (before.completed === undefined || after.completed === undefined)
-          reason = 'coverage_unavailable';
         else if (before.completed < checks.minSamples || after.completed < checks.minSamples)
           reason = 'insufficient_samples';
         else if (before.completed !== before.sample || after.completed !== after.sample)
@@ -442,8 +389,8 @@ export function compareBaseline(
         else if (spec.total && before.sample !== after.sample) reason = 'exposure_changed';
         else if (spec.evaluator && evaluatorChanged) reason = 'evaluator_changed';
         else if (
-          !before.coverage?.[spec.metric] ||
-          !after.coverage?.[spec.metric] ||
+          !before.coverage[spec.metric] ||
+          !after.coverage[spec.metric] ||
           baselineValue === null ||
           observed === null
         )
@@ -475,8 +422,6 @@ export function compareBaseline(
       configChanged,
       agentChanged,
       evaluatorChanged,
-      stateChanged,
-      stateIgnoreChanged,
       before,
       after,
       ...(decisions ? { rules: decisions } : {}),

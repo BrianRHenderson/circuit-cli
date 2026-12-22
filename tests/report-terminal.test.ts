@@ -208,7 +208,6 @@ describe('readable numbers', () => {
     const text = lines({
       comparison: [{
         id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false,
-        stateChanged: false, stateIgnoreChanged: false,
         rules: [
           { ...rule, baseline: 0.1 + 0.2, observed: 23.674999999999955 },
           { ...rule, baseline: null, observed: 0.00000012 },
@@ -221,9 +220,10 @@ describe('readable numbers', () => {
 
   test('without checks a comparison says what moved in each case', () => {
     const row = {
-      id: 'a', name: 'a', fixture: null, config: null, evaluators: [], sample: 10, passRate: 0.9, median: 12.34, p95: 20, cost: null, modelCalls: 30, critical: 0,
+      id: 'a', name: 'a', fixture: null, config: null, evaluators: [], agents: [], sample: 10, completed: 10, passRate: 0.9, median: 12.34, p95: 20, cost: null, modelCalls: 30, critical: 0,
+      coverage: { passRate: true, median: true, p95: true, cost: true, modelCalls: true, critical: true },
     };
-    const entry = { id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false, stateChanged: false, stateIgnoreChanged: false };
+    const entry = { id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false };
     const text = lines({
       comparison: [
         { ...entry, evaluatorChanged: true, before: row, after: { ...row, passRate: 1, median: 11, cost: 0.1 + 0.2 } },
