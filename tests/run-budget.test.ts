@@ -12,6 +12,9 @@ describe('run budget ledger', () => {
     expect(costUnits(0.000000001, 'up')).toBe(1n);
     expect(costUnits(0.1000000001, 'down')).toBe(100000000n);
     expect(costUnits(0.1000000001, 'up')).toBe(100000001n);
+    expect(costUnits(3 * 0.1, 'nearest')).toBe(300000000n);
+    expect(costUnits(4e-10, 'nearest')).toBe(0n);
+    expect(costUnits(5e-10, 'nearest')).toBe(1n);
   });
   it('serializes shared and category limits and retains uncertain reservations', () => {
     const ledger = new RunBudgetLedger({

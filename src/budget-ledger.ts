@@ -96,7 +96,8 @@ export class BudgetLedger {
   /** Adds what a call cost. Leave `cost` out when the call succeeded and its cost is unknown. */
   charge(cost?: number) {
     if (cost === undefined) this.unknown = true;
-    else this.spent += costUnits(cost, 'up');
+    // To the nearest, so floating-point noise such as 3 * 0.1 can't pass a limit.
+    else this.spent += costUnits(cost, 'nearest');
     if (this.cap === undefined) return;
     this.assertKnown();
     if (this.spent > this.cap) this.stop('cost', 'exceeded', this.spentText());

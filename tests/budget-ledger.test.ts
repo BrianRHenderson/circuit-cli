@@ -56,6 +56,12 @@ describe('cost limits', () => {
     expect(ledger.cost).toBe(0.3);
   });
 
+  test('floating-point noise in a reported cost does not pass the limit', () => {
+    const ledger = new BudgetLedger({ cost: 0.3 });
+    ledger.charge(3 * 0.1);
+    expect(ledger.cost).toBe(0.3);
+  });
+
   test('parallel calls without a declared maximum take turns', async () => {
     const { call, seen } = meter(0.01);
     await run(agent(parallel(3, call)), { cost: 100 });

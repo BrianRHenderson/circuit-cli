@@ -8,7 +8,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **A failed call costs what it reported, or nothing.** Most outages aren't billed, and a retry must be able to run. **Rejected:** charging the declared maximum, which would let one outage use up a small budget.
 - **A successful call without a cost still stops the run.** Circuit can't enforce a limit on spending it can't see.
 - **A budget stop has its own origin and still fails the trial.** The origin tells a limit from a crash. The verdict stays `fail`, because a budget is an expectation about the agent. **Rejected:** an error, which would hide a runaway agent from the pass rate.
-- **The run budget keeps its own ledger.** It works across processes, and a later release replaces it with a simpler counter. The two share the exact cost arithmetic.
+- **The run budget keeps its own ledger.** It works across processes, and a later release replaces it with a simpler counter. The two share the exact cost arithmetic. Reported costs are rounded to the nearest billionth here, so floating-point noise can't pass a limit.
 
 ## 2026-12-22: A trial has its own limit (0.15.0)
 
