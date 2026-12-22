@@ -3,6 +3,7 @@
 // reports with every other test. Unreviewed cases show as skipped. The rules for one case live in
 // judge-case-run.ts; this module registers.
 import { resolve } from 'node:path';
+import { checkConcurrency, DEFAULT_JUDGE_CONCURRENCY } from './concurrency.js';
 import type { EvaluationFinding } from './evaluation.js';
 import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase, unusableMessage } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
@@ -25,6 +26,10 @@ export interface JudgeTestOptions {
    * fails on any false pass whatever this is.
    */
   minAgreement?: number;
+  /** How many repeats of a case are judged at once. Default 4. */
+  concurrency?: number;
+  /** Let the run pass while no case has been reviewed yet. Without it, such a judge fails. Default false. */
+  allowUnreviewed?: boolean;
 }
 
 /** The parts of a Circuit test that judge tests need. index.ts supplies them. */
@@ -43,7 +48,8 @@ export interface JudgeTestHost {
   evaluationEnabled: boolean;
 }
 
-class JudgeDisagreement extends Error {
+/** A failed check, not a broken one: the test fails instead of being an error. */
+class JudgeTestFailure extends Error {
   override name = 'AssertionError';
 }
 
@@ -52,12 +58,13 @@ function checkOptions(options: JudgeTestOptions) {
   const minAgreement = options.minAgreement ?? 1;
   if (!Number.isSafeInteger(repeats) || repeats < 1) throw Error('repeats must be a positive whole number.');
   if (!(minAgreement >= 0 && minAgreement <= 1)) throw Error('minAgreement must be from 0 to 1.');
-  return { repeats, minAgreement };
+  const concurrency = checkConcurrency(options.concurrency ?? DEFAULT_JUDGE_CONCURRENCY);
+  return { repeats, minAgreement, concurrency };
 }
 
 export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options: JudgeTestOptions = {}) {
   if (!looksLikeJudge(judge)) throw Error('test.judge needs a judge from defineJudge.');
-  const { repeats, minAgreement } = checkOptions(options);
+  const { repeats, minAgreement, concurrency } = checkOptions(options);
   const caseFile = resolve(options.cases ?? defaultCaseFile(judge.name));
   const cases = readJudgeCases(caseFile);
   if (!cases.length)
@@ -66,6 +73,13 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
     );
   const group = `judge ${judge.name}`;
   host.group(group, () => {
+    // Skipped tests alone would leave the run green, with a judge that nobody has checked.
+    if (host.evaluationEnabled && !options.allowUnreviewed && !cases.some((item) => item.reviewed))
+      host.test('has a reviewed case', { caseId: `${group} has a reviewed case`, fixture: null }, async () => {
+        throw new JudgeTestFailure(
+          `Judge ${judge.name}: 0 of ${cases.length} cases reviewed in ${caseFile}. Check each expected verdict and set "reviewed": true, or pass allowUnreviewed: true for now.`,
+        );
+      });
     for (const item of cases) {
       if (!item.reviewed || !host.evaluationEnabled) {
         host.skip(item.reviewed ? item.id : `${item.id} (unreviewed)`);
@@ -80,6 +94,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
           budget: scope?.runBudget,
           signal: scope?.signal,
           redaction: scope?.redaction,
+          concurrency,
         });
         for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
         for (const finding of [...run.blocked, ...run.unusable]) publish(env, scope?.redaction, item, finding, 'inconclusive');
@@ -89,7 +104,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         const verdicts = run.findings.map((finding) => finding.verdict);
         const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
         if (result.pass) return;
-        throw new JudgeDisagreement(
+        throw new JudgeTestFailure(
           disagreementMessage({ judge: judge.name, caseId: item.id, expected: item.expected, findings: run.findings, minAgreement, result }),
         );
       });

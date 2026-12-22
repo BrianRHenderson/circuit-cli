@@ -23,7 +23,7 @@ A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials]
 
 `options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`. `test.each` takes the same options for all its rows, except `caseId` and `fixture`, which come from each row.
 
-`test.judge(judge, { cases?, repeats?, minAgreement? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
+`test.judge(judge, { cases?, repeats?, minAgreement?, concurrency?, allowUnreviewed? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
 
 #### Test context
 
@@ -193,7 +193,7 @@ Checks a whole execution record that you have as a value and returns it, or thro
 | `redact(value, redaction?)` | Redact any JSON value |
 | `evaluate(record, criterion, evaluator, redaction?, { task, signal }?)` | Run one [evaluation](/guide/evaluation). `signal` is passed to the evaluator. The built-in judges stop on it, and a custom one has to use it. `task` is the [task under test](/guide/judges#the-task-under-test). |
 | `isBudgetBlockedFinding(finding)` | True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's. Pass the finding `evaluate` returned, not a copy. |
-| `evaluateRequirements(record, criteria, evaluator, redaction?, { task, signal }?)` | Run several |
+| `evaluateRequirements(record, criteria, evaluator, redaction?, { task, signal, concurrency }?)` | Run several |
 | `defineJudge({ name, evaluator, instructions?, rubric?, appeal? })` | Define an [AI judge](/guide/judges) for one agent, optionally with an [appeals judge](/guide/appeals) |
 | `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |

@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: A limit on judge calls, and a judge needs a reviewed case (0.35.0)
+
+- **Four judge calls at once by default.** Fifty repeats at the same moment meet a provider's rate limit, or a local model that answers one at a time. **Rejected:** the test's `concurrency` setting, because it counts trials, and a project setting, because each judge has its own model behind it.
+- **No reviewed case is a failure, in a test of its own.** The other judges in the file still run, and the failure has a name in every report. **Rejected:** throwing when the file loads, as for an empty case file, because that hides those other judges.
+- **No extra summary line for unreviewed cases.** Each one already shows as skipped, with `(unreviewed)` in its name.
+
 ## 2026-12-22: A judge gets one try to repair its reply (0.34.1)
 
 - **One more try, then inconclusive.** The requirement is still undecided when a judge can't produce a usable reply, and deciding such a requirement is what an appeal is for. **Rejected:** an error, because `retries` covers only outages, so one malformed reply ended a paid run without an appeal.

@@ -69,6 +69,8 @@ test.judge(judge, options?)
 | `cases` | `judges/<name>/cases.jsonl` | Another case file |
 | `repeats` | `1` | Times each case is judged, to catch verdicts that change between runs |
 | `minAgreement` | `1` | Share of repeats that must give `expected`, from `0` to `1` |
+| `concurrency` | `4` | How many repeats of a case are judged at once |
+| `allowUnreviewed` | `false` | Let the run pass while the judge has no reviewed case |
 
 Each case runs once, whatever `trials` and `minPassRate` are set to in the config, the suite or on the command line. `repeats` is how you judge a case more than once, and `minAgreement` decides it.
 
@@ -77,6 +79,8 @@ A case passes when at least `minAgreement` of its repeats give the expected verd
 Judge tests are Circuit tests. Each verdict is a finding with matcher `judge` in the JSON report, evaluator cost counts against [run budgets](/guide/budgets#run-budgets), and records are [redacted](/guide/redaction). With `evaluation: false`, every case is skipped and no judge is called. `test.skip.judge` and `test.only.judge` work too.
 
 A missing or empty case file is an error when the test file loads, so a typo in `cases` can't pass silently.
+
+Cases that nobody has [reviewed](#reviewing-cases) are skipped. When none is reviewed, the judge gets a failing test named `has a reviewed case`, so an unchecked judge can't look healthy in CI. Pass `allowUnreviewed: true` while you're still collecting cases.
 
 ### Testing with appeals
 

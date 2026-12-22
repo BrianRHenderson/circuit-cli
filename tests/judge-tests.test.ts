@@ -452,3 +452,44 @@ it('a judge without a usable reply is an error, not a match for an expected inco
   });
   expect(target.findings.map((finding) => finding.verdict)).toEqual(['inconclusive', 'inconclusive']);
 });
+
+const unreviewedFile = join(dir, 'unreviewed.jsonl');
+writeFileSync(
+  unreviewedFile,
+  ['a', 'b']
+    .map((id) => JSON.stringify({ id, criterion: 'window', input: 'q', output: id, expected: 'pass' }))
+    .join('\n'),
+);
+describe('a judge with no reviewed case', () => {
+  const registered = (options: object, evaluationEnabled = true) => {
+    const tests = new Map<string, (env: TrialEnvironment) => Promise<void>>();
+    const skipped: string[] = [];
+    registerJudgeTests(
+      {
+        evaluationEnabled,
+        group: (_name, define) => define(),
+        skip: (name) => skipped.push(name),
+        test: (name, _options, callback) => void tests.set(name, callback),
+      },
+      returnsDesk,
+      { cases: unreviewedFile, ...options },
+    );
+    expect(skipped).toEqual(['a (unreviewed)', 'b (unreviewed)']);
+    return tests;
+  };
+  it('fails', async () => {
+    const tests = registered({});
+    expect([...tests.keys()]).toEqual(['has a reviewed case']);
+    await expect(tests.get('has a reviewed case')!({} as TrialEnvironment)).rejects.toMatchObject({
+      name: 'AssertionError',
+      message: expect.stringContaining('Judge returns-desk: 0 of 2 cases reviewed in'),
+    });
+  });
+  it('passes with allowUnreviewed, or when evaluation is off', () => {
+    expect(registered({ allowUnreviewed: true }).size).toBe(0);
+    expect(registered({}, false).size).toBe(0);
+  });
+  it('refuses a concurrency that would judge nothing', () => {
+    expect(() => registered({ concurrency: 0 })).toThrow('concurrency must be a positive whole number.');
+  });
+});

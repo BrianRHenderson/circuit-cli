@@ -1,6 +1,7 @@
 // One judge-test case, without Vitest: judge it `repeats` times, sort the outcomes, and decide.
 // judge-tests.ts registers the tests; this module holds the rules, so they can be tested directly.
 import { evaluate, isBudgetBlockedFinding, type Criterion, type EvaluationFinding, type EvaluationScope, type Evaluator } from './evaluation.js';
+import { DEFAULT_JUDGE_CONCURRENCY, mapConcurrently } from './concurrency.js';
 import { isNoVerdictFinding } from './unusable-reply.js';
 import type { Redaction } from './redaction.js';
 import type { Execution } from './records.js';
@@ -18,21 +19,19 @@ export interface JudgeCaseRun {
   errors: unknown[];
 }
 
-/** Judges one case `repeats` times at once. Never throws for a single repeat; see `errors`. */
+/** Judges one case `repeats` times, `concurrency` at once. Never throws for a single repeat; see `errors`. */
 export async function judgeCase(
   record: Execution,
   requirement: Criterion,
   evaluator: Evaluator,
   repeats: number,
-  scope: EvaluationScope & { redaction?: Redaction } = {},
+  scope: EvaluationScope & { redaction?: Redaction; concurrency?: number } = {},
 ): Promise<JudgeCaseRun> {
-  const { redaction, ...evaluationScope } = scope;
-  const outcomes = await Promise.all(
-    Array.from({ length: repeats }, () =>
-      evaluate(record, requirement, evaluator, redaction, evaluationScope).then(
-        (finding) => ({ finding }),
-        (error: unknown) => ({ error }),
-      ),
+  const { redaction, concurrency = DEFAULT_JUDGE_CONCURRENCY, ...evaluationScope } = scope;
+  const outcomes = await mapConcurrently(Array.from({ length: repeats }), concurrency, () =>
+    evaluate(record, requirement, evaluator, redaction, evaluationScope).then(
+      (finding) => ({ finding }),
+      (error: unknown) => ({ error }),
     ),
   );
   const run: JudgeCaseRun = { findings: [], blocked: [], unusable: [], errors: [] };

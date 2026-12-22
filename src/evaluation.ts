@@ -9,6 +9,7 @@ import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './
 import { AppealError, decided, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
 import { briefWithInstructions } from './judge-protocol.js';
+import { DEFAULT_JUDGE_CONCURRENCY, mapConcurrently } from './concurrency.js';
 import { isNoVerdictFinding, markNoVerdict, NoVerdictError, UnusableReplyError } from './unusable-reply.js';
 export type Criterion = z.infer<typeof criterionSchema>;
 export type EvaluationFinding = z.infer<typeof findingSchema>;
@@ -279,12 +280,13 @@ function checked(
   }
   return snapshot(result);
 }
+/** Evaluates each requirement on its own, `concurrency` at a time. Rejects with the first failure. */
 export async function evaluateRequirements(
   record: Execution,
   requirements: (string | Criterion)[],
   evaluator: Evaluator,
   options?: Redaction,
-  scope: EvaluationScope = {},
+  { concurrency = DEFAULT_JUDGE_CONCURRENCY, ...scope }: EvaluationScope & { concurrency?: number } = {},
 ) {
-  return Promise.all(requirements.map((c) => evaluate(record, c, evaluator, options, scope)));
+  return mapConcurrently(requirements, concurrency, (c) => evaluate(record, c, evaluator, options, scope));
 }
