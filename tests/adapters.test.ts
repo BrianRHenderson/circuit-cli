@@ -8,11 +8,11 @@ import {
   defineAdapter,
   runAgent,
   functionAdapter,
-  validateExecution,
   ExecutionError,
   type Environment,
   type Adapter,
 } from '../src/core.js';
+import { validateExecution } from '../src/records.js';
 import { processAgent } from '../src/isolation.js';
 import { fileURLToPath } from 'node:url';
 

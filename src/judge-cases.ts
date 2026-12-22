@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { Criterion } from './evaluation.js';
 import { criterionSchema, text, verdictSchema } from './evaluation-schema.js';
-import { loadExecution } from './evidence.js';
+import { loadExecution } from './artifacts.js';
 import type { AnyJudge } from './judge-shape.js';
 import { providerSchema } from './providers/names.js';
 import { errorMessage, fingerprint, type Execution } from './records.js';

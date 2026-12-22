@@ -1,12 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import {
-  snapshot,
-  validateExecution,
-  type Agent,
-  type CompletedExecution,
-  type Message,
-  type RunOptions,
-} from './core.js';
+import type { Agent, RunOptions } from './core.js';
+import { snapshot, validateExecution, type CompletedExecution, type Message } from './records.js';
 export type Run = <I, O>(agent: Agent<I, O>, options: RunOptions<I>) => Promise<CompletedExecution<I, O>>;
 export interface ChatOptions<I, O> {
   history?: readonly Message[];

@@ -13,7 +13,6 @@ import {
   runAgent,
   runTrials,
   suiteTest,
-  summarizeAppeals,
   type Criterion,
   type EvaluationContext,
   type EvaluationFinding,
@@ -21,6 +20,7 @@ import {
   type Finding,
   type TestReport,
 } from '../src/index.js';
+import { summarizeAppeals } from '../src/trials.js';
 
 type Verdict = EvaluationFinding['verdict'];
 const record = await runAgent(() => 'Returns are accepted within 30 days.', {

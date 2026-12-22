@@ -1,0 +1,330 @@
+circuit-cli
+  AppealError
+  BudgetError
+  BudgetLedger
+  ConfigurationError
+  EvidenceError
+  ExecutionError
+  ForbiddenToolError
+  InconclusiveError
+  InfrastructureError
+  anthropicEvaluator
+  appealEffects
+  appendJudgeCases
+  calibrate
+  calibrationReportFromRows
+  capabilitySchema
+  citedIn
+  compareCalibrationReports
+  controlled
+  controlledTools
+  createCalibrationReport
+  createEnvironment
+  createEvaluator
+  createStructuredModel
+  dataset
+  defaultCaseFile
+  defineAdapter
+  defineConfig
+  defineJudge
+  defineMatcher
+  defineModelCall
+  evaluate
+  evaluateRequirements
+  eventSchema
+  executionSchema
+  expect
+  findingsFor
+  fingerprint
+  functionAdapter
+  isBudgetBlockedFinding
+  isInfrastructureError
+  isTransportFailure
+  judgeAgreement
+  loadDataset
+  loadExecution
+  loadExecutions
+  messageSchema
+  metadataSchema
+  metrics
+  normalizeProvider
+  ollamaEvaluator
+  openAIEvaluator
+  parseCalibrationReport
+  parseJudgeCase
+  parseJudgeCases
+  processAgent
+  providerNames
+  readJudgeCases
+  redact
+  replay
+  replayExecution
+  resolveConfig
+  responseSchema
+  runAgent
+  runTrials
+  safeEvidence
+  saveExecution
+  selectDataset
+  serializeCalibrationReport
+  stateEntrySchema
+  storeExecution
+  suiteTest
+  syntheticRecord
+  test
+  type Adapter
+  type AdapterDefinition
+  type Agent
+  type AgentEvent
+  type AnthropicEvaluatorOptions
+  type Appeal
+  type AppealMode
+  type AppealOptions
+  type AppealingJudge
+  type Attempt
+  type BaselineChecks
+  type Budget
+  type BudgetLabel
+  type CalibrationCase
+  type CalibrationReport
+  type CalibrationResultRow
+  type Capabilities
+  type ChatOptions
+  type CircuitConfig
+  type CircuitEach
+  type CircuitEachOptions
+  type CircuitFixtures
+  type CircuitTest
+  type CircuitTestOptions
+  type Cited
+  type Cleanup
+  type CliOverride
+  type CompletedExecution
+  type Config
+  type Conversation
+  type Coverage
+  type CreateEvaluatorOptions
+  type Criterion
+  type DatasetCase
+  type DatasetSelection
+  type DatasetSelectionManifest
+  type DatasetSelectionOptions
+  type Environment
+  type EvaluationContext
+  type EvaluationFinding
+  type EvaluationScope
+  type Evaluator
+  type EvaluatorIdentity
+  type Execution
+  type ExecutionContext
+  type FailureOrigin
+  type Finding
+  type Gap
+  type GeneratorConfig
+  type Judge
+  type JudgeBrief
+  type JudgeCase
+  type JudgeOptions
+  type JudgeTestOptions
+  type MatchResult
+  type MaybePromise
+  type Message
+  type Metadata
+  type ModelCallAdapter
+  type ModelController
+  type ModelReply
+  type ModelResponse
+  type Observation
+  type OpenAIEvaluatorOptions
+  type Provider
+  type ProviderName
+  type Redaction
+  type Rubric
+  type Run
+  type RunOptions
+  type SampleRates
+  type Schema
+  type SerializedError
+  type StateEntry
+  type StateReader
+  type StructuredCallOptions
+  type StructuredModel
+  type StructuredPrompt
+  type SyntheticRecordOptions
+  type SyntheticToolCall
+  type TestRegistration
+  type TestReport
+  type ToolController
+  type ToolHandler
+  type ToolMock
+  type TransportReply
+  type TrialEnvironment
+  type TrialOptions
+  type TrialOutcome
+  type TrialReport
+  type UnusedScripts
+  type Usage
+  type Verdict
+  usageSchema
+  validateExecution
+
+circuit-cli/core
+  BudgetError
+  BudgetLedger
+  EvidenceError
+  ExecutionError
+  ForbiddenToolError
+  capabilitySchema
+  citedIn
+  controlled
+  controlledTools
+  createEnvironment
+  defineAdapter
+  defineModelCall
+  eventSchema
+  executionSchema
+  fingerprint
+  functionAdapter
+  isTransportFailure
+  messageSchema
+  metadataSchema
+  metrics
+  responseSchema
+  runAgent
+  stateEntrySchema
+  type Adapter
+  type AdapterDefinition
+  type Agent
+  type AgentEvent
+  type Budget
+  type BudgetLabel
+  type Capabilities
+  type Cited
+  type CompletedExecution
+  type Coverage
+  type Environment
+  type Execution
+  type ExecutionContext
+  type FailureOrigin
+  type MaybePromise
+  type Message
+  type Metadata
+  type ModelCallAdapter
+  type ModelController
+  type ModelReply
+  type ModelResponse
+  type Observation
+  type RunOptions
+  type SerializedError
+  type StateEntry
+  type StateReader
+  type ToolController
+  type ToolHandler
+  type ToolMock
+  type Usage
+  usageSchema
+  validateExecution
+
+circuit-cli/ai
+  AiSession
+  aiAgent
+  interceptOwnTools
+  type AIOptions
+  type Pricing
+  type SessionOptions
+  type WrapAiAgentOptions
+  type WrapAiAgentRun
+  wrapAiAgent
+
+circuit-cli/openai
+  controlledTools
+  type OpenAIChatCompletion
+  type OpenAILike
+  type OpenAIResponse
+  type Pricing
+  type WrapOpenAIOptions
+  wrapOpenAI
+
+circuit-cli/anthropic
+  controlledTools
+  type AnthropicLike
+  type AnthropicMessage
+  type Pricing
+  type WrapAnthropicOptions
+  wrapAnthropic
+
+circuit-cli/config
+  defineConfig
+  resolveConfig
+  type BaselineChecks
+  type CircuitConfig
+  type Config
+  type GeneratorConfig
+
+circuit-cli/evidence
+  AppealError
+  anthropicEvaluator
+  calibrate
+  calibrationReportFromRows
+  compareCalibrationReports
+  createCalibrationReport
+  createEvaluator
+  createStructuredModel
+  defineJudge
+  evaluate
+  evaluateRequirements
+  isBudgetBlockedFinding
+  loadExecution
+  loadExecutions
+  normalizeProvider
+  ollamaEvaluator
+  openAIEvaluator
+  parseCalibrationReport
+  providerNames
+  redact
+  replay
+  replayExecution
+  safeEvidence
+  saveExecution
+  serializeCalibrationReport
+  storeExecution
+  syntheticRecord
+  type AnthropicEvaluatorOptions
+  type Appeal
+  type AppealOptions
+  type AppealingJudge
+  type CalibrationCase
+  type CalibrationReport
+  type CalibrationResultRow
+  type CreateEvaluatorOptions
+  type Criterion
+  type EvaluationContext
+  type EvaluationFinding
+  type EvaluationScope
+  type Evaluator
+  type EvaluatorIdentity
+  type Judge
+  type JudgeBrief
+  type JudgeOptions
+  type OpenAIEvaluatorOptions
+  type Provider
+  type ProviderName
+  type Redaction
+  type Rubric
+  type SampleRates
+  type StructuredCallOptions
+  type StructuredModel
+  type StructuredPrompt
+  type SyntheticRecordOptions
+  type SyntheticToolCall
+  type TransportReply
+
+circuit-cli/testing
+  checkAdapterConformance
+  type BlockScenario
+  type CancellationScenario
+  type ConformanceFixtures
+  type ConformanceResult
+  type ModelScenario
+  type ParallelScenario
+  type Scenario

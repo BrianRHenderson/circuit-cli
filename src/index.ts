@@ -18,7 +18,9 @@ import {
   type Metadata,
 } from './core.js';
 import { conversations, type Run } from './conversation.js';
-import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence.js';
+import { safeEvidence, storeExecution } from './artifacts.js';
+import type { Evaluator } from './evaluation.js';
+import { redact } from './redaction.js';
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { markLive } from './unused-scripts.js';
@@ -29,14 +31,46 @@ import { budgetSources } from './budget-ledger.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
 import type { AnyJudge } from './judge-shape.js';
-export * from './matchers.js';
+// The main entry point is these three entry points and the names below. Each lists its exports, so adding
+// an export to another source file never makes it public. tests/exports.test.ts holds the lists.
 export * from './core.js';
 export * from './evidence.js';
-export * from './trials.js';
 export * from './config.js';
-export * from './conversation.js';
-export * from './datasets.js';
-export * from './isolation.js';
+export {
+  defineMatcher,
+  expect,
+  findingsFor,
+  InconclusiveError,
+  type Finding,
+  type Gap,
+  type MatchResult,
+  type Schema,
+  type Verdict,
+} from './matchers.js';
+export {
+  ConfigurationError,
+  InfrastructureError,
+  isInfrastructureError,
+  runTrials,
+  type Attempt,
+  type Cleanup,
+  type TrialEnvironment,
+  type TrialOptions,
+  type TrialOutcome,
+  type TrialReport,
+  type UnusedScripts,
+} from './trials.js';
+export type { ChatOptions, Conversation, Run } from './conversation.js';
+export {
+  dataset,
+  loadDataset,
+  selectDataset,
+  type DatasetCase,
+  type DatasetSelection,
+  type DatasetSelectionManifest,
+  type DatasetSelectionOptions,
+} from './datasets.js';
+export { processAgent } from './isolation.js';
 export { type JudgeTestOptions } from './judge-tests.js';
 export { appealEffects, judgeAgreement } from './judge-case-run.js';
 export { type AppealMode } from './judge-modes.js';

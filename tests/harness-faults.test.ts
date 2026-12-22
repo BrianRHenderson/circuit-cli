@@ -4,13 +4,13 @@ import {
   EvidenceError,
   ExecutionError,
   InfrastructureError,
-  classify,
   defineAdapter,
   resolveConfig,
   runAgent,
   runTrials,
-  snapshot,
 } from '../src/index.js';
+import { classify } from '../src/trials.js';
+import { snapshot } from '../src/records.js';
 
 const observing = (execute: Parameters<typeof defineAdapter>[0]['execute']) =>
   defineAdapter({ name: 'observer', capabilities: { tools: 'unavailable', models: 'complete' }, execute });

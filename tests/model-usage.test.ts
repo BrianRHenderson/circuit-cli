@@ -1,14 +1,8 @@
 import { runTrials } from '../src/trials.js';
 import { terminal } from '../src/report.js';
 import { expect, test } from 'vitest';
-import {
-  createEnvironment,
-  defineAdapter,
-  defineModelCall,
-  runAgent,
-  usageSchema,
-  validateExecution,
-} from 'circuit-cli/core';
+import { createEnvironment, defineAdapter, defineModelCall, runAgent, usageSchema } from 'circuit-cli/core';
+import { validateExecution } from '../src/records.js';
 
 const usage = {
   tokens: 7,

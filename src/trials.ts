@@ -1,14 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import {
-  createEnvironment,
-  EvidenceError,
-  evidenceErrorOf,
-  ExecutionError,
-  serializeError,
-  type Environment,
-  type Execution,
-  type MaybePromise,
-} from './core.js';
+import { ExecutionError } from './core.js';
+import { createEnvironment, type Environment, type MaybePromise } from './controllers.js';
+import { EvidenceError, evidenceErrorOf, serializeError, type Execution } from './records.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import { unusedScripts, unusedScriptsFailure, type UnusedScripts } from './unused-scripts.js';

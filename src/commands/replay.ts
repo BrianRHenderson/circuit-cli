@@ -1,7 +1,8 @@
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { iterateExecutions, loadExecutions, redact, replayExecution, safeEvidence, type Redaction } from '../evidence.js';
+import { iterateExecutions, loadExecutions, replayExecution, safeEvidence } from '../artifacts.js';
+import { redact, type Redaction } from '../redaction.js';
 import type { Verdict } from '../matchers.js';
 import { serializeError, type Execution } from '../records.js';
 import { redactRecord } from '../redaction.js';

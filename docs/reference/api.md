@@ -178,11 +178,15 @@ Finds what an evidence ID names in a record: `{ event }`, `{ state }` or `undefi
 
 ### Types
 
-`Adapter`, `Agent`, `ExecutionContext`, `RunOptions`, `Capabilities`, `Execution`, `CompletedExecution`, `AgentEvent`, `StateEntry`, `StateReader`, `Cited`, `Message`, `Metadata`, `ModelResponse`, `ModelReply`, `Budget`, `Environment`.
+`Adapter`, `Agent`, `ExecutionContext`, `RunOptions`, `Capabilities`, `Execution`, `CompletedExecution`, `AgentEvent`, `StateEntry`, `StateReader`, `Cited`, `Message`, `Metadata`, `ModelResponse`, `ModelReply`, `Budget`, `Environment`, `Observation`.
 
 ### Schemas
 
 Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `metadataSchema`, `usageSchema`, `responseSchema`, `executionSchema`, `eventSchema`, `stateEntrySchema`.
+
+### `validateExecution(value)`
+
+Checks a whole execution record that you have as a value and returns it, or throws. `executionSchema` checks only the shape. This also checks that the parts agree, such as the output and the events. `loadExecution` does the same for a file.
 
 ## `circuit-cli/evidence`
 
@@ -297,7 +301,7 @@ Merges config layers with Circuit's [precedence rules](/reference/config#precede
 
 ## Errors
 
-`ExecutionError`, `InconclusiveError`, `InfrastructureError` and `ForbiddenToolError`. See [Errors and exit codes](/reference/errors).
+`ExecutionError`, `InconclusiveError`, `InfrastructureError`, `ForbiddenToolError`, `BudgetError`, `EvidenceError` and `ConfigurationError`. See [Errors and exit codes](/reference/errors).
 
 | Helper | Description |
 | --- | --- |

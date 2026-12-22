@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Entry points list their exports (0.23.0)
+
+- **Each entry point names what it exports.** `export *` from source files made nearly every helper public, so any refactor could break a user. `tests/fixtures/exports.txt` holds the full list, and a test fails when it changes. The main entry point still uses `export *` for `core`, `evidence` and `config`, because those are lists themselves. **Rejected:** repeating those lists in the main entry point, which would let them drift apart.
+- **A name stays public when the documentation covers it, or when a public signature needs it.** That includes error classes that user code can receive or pass to `fault`. The others were removed at once. **Rejected:** a release with deprecation warnings first, because Circuit is before 1.0, and a module can't warn when one of its exports is imported.
+- **`evidence.ts` only lists exports.** The functions that save, load and replay records are in `artifacts.ts`. `evaluation.ts` needed one of them, and importing it from the list made a cycle, so import order could break it.
+
 ## 2026-12-22: Both OpenAI APIs are routed (0.22.0)
 
 - **The SDK's own `parse` runs around the routed call.** It runs on a copy of the client whose `fetch` is Circuit's `create` call. Its input checks come before anything is paid for. Scripted and live replies take the same path, and a reply that the schema refuses is still in the record. **Rejected:** our own parsing, which would have to follow the SDK's rules for schemas, refusals and strict tools.

@@ -3,15 +3,15 @@ import {
   createEnvironment,
   defineAdapter,
   controlled,
-  conversations,
   ExecutionError,
   loadExecution,
   replayExecution,
   runAgent,
   saveExecution,
-  validateExecution,
   type Evaluator,
 } from '../src/index.js';
+import { conversations } from '../src/conversation.js';
+import { validateExecution } from '../src/records.js';
 import { judgePrompt } from '../src/judge-protocol.js';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

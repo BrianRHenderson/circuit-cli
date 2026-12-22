@@ -9,7 +9,6 @@ import {
   defineAdapter,
   defineModelCall,
   ExecutionError,
-  classify,
   InfrastructureError,
   ollamaEvaluator,
   runAgent,
@@ -17,6 +16,7 @@ import {
   evaluate,
   suiteTest,
 } from '../src/index.js';
+import { classify } from '../src/trials.js';
 import { terminal, type RunReport } from '../src/report.js';
 
 const root = resolve(import.meta.dirname, '..');

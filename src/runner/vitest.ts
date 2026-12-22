@@ -11,7 +11,7 @@ import {
   type TestModule,
   type Vitest,
 } from 'vitest/node';
-import { circuitExclude } from '../config.js';
+import { circuitExclude } from '../test-files.js';
 import { readCircuitMeta } from './vitest-task.js';
 import type {
   RunHandle,
