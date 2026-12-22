@@ -83,6 +83,16 @@ describe('cost limits', () => {
     expect(seen.peak).toBe(3);
   });
 
+  test.each([Infinity, NaN, -1])('a maxModelCallCost of %s only fails a call under a cost limit', async (maximum) => {
+    const { call, seen } = meter(0.01, 0);
+    const invalid = agent(parallel(1, call), maximum);
+    const env = { ...createEnvironment(), budgets: [new BudgetLedger()] };
+    expect((await run(invalid, { modelCalls: 1 }, env)).status).toBe('completed');
+    const error = await failure(run(invalid, { cost: 1 }));
+    expect(error.message).toBe(`Agent failed: Invalid maxModelCallCost: ${maximum}. Use zero or a positive number.`);
+    expect(seen.calls).toBe(1);
+  });
+
   test('calls that waited are refused once the limit is reached', async () => {
     const { call, seen } = meter(1);
     const error = await failure(run(agent(parallel(3, call)), { cost: 1 }));

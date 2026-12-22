@@ -61,7 +61,7 @@ export class BudgetLedger {
    * maximums fit in what is left. Otherwise each one waits to learn what the calls before it cost.
    */
   async reserve(signal: AbortSignal, maximum?: number): Promise<() => void> {
-    const call: InFlight = { maximum: maximum === undefined ? undefined : costUnits(maximum, 'up') };
+    const call: InFlight = { maximum: this.maximumUnits(maximum) };
     while (!this.admits(call)) {
       signal.throwIfAborted();
       await raceAbort(new Promise<void>((resolve) => this.waiting.push(resolve)), signal);
@@ -71,6 +71,15 @@ export class BudgetLedger {
       if (!this.inFlight.delete(call)) return;
       for (const wake of this.waiting.splice(0)) wake();
     };
+  }
+  /** Only a cost limit reads the declared maximum, so without one a bad value can't fail a call. */
+  private maximumUnits(maximum?: number) {
+    if (this.cap === undefined || maximum === undefined) return undefined;
+    try {
+      return costUnits(maximum, 'up');
+    } catch {
+      throw Error(`Invalid maxModelCallCost: ${maximum}. Use zero or a positive number.`);
+    }
   }
   private admits(call: InFlight) {
     if (this.cap === undefined) return true;
