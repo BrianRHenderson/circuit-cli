@@ -72,7 +72,7 @@ test.judge(judge, options?)
 
 Each case runs once, whatever `trials` and `minPassRate` are set to in the config, the suite or on the command line. `repeats` is how you judge a case more than once, and `minAgreement` decides it.
 
-A case passes when at least `minAgreement` of its repeats give the expected verdict. A **critical** case (`critical: true` on its criterion) also fails if any repeat passes output it should fail, whatever `minAgreement` is. A judge error, such as a provider outage, makes the test an error, and Circuit [retries](/guide/trials#retries) it when `retries` is set. When the [run budget](/guide/budgets#run-budgets) stops a judge call, the case is inconclusive: the placeholder verdict never counts as agreement.
+A case passes when at least `minAgreement` of its repeats give the expected verdict. A **critical** case (`critical: true` on its criterion) also fails if any repeat passes output it should fail, whatever `minAgreement` is. A judge error, such as a provider outage, makes the test an error, and Circuit [retries](/guide/trials#retries) it when `retries` is set. When the [run budget](/guide/budgets#run-budgets) stops a judge call, the case is inconclusive: the placeholder verdict never counts as agreement. When the judge gives [no usable reply](/guide/judges#what-the-model-sees), the test is an error, even for a case that expects `inconclusive`.
 
 Judge tests are Circuit tests. Each verdict is a finding with matcher `judge` in the JSON report, evaluator cost counts against [run budgets](/guide/budgets#run-budgets), and records are [redacted](/guide/redaction). With `evaluation: false`, every case is skipped and no judge is called. `test.skip.judge` and `test.only.judge` work too.
 

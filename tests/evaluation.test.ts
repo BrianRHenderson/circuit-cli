@@ -29,11 +29,10 @@ test('checks individual requirements and refuses action claims based on text', a
   );
   expect(findings.map((f) => f.verdict)).toEqual(['pass', 'inconclusive']);
   for (const patch of [
-    { evidence: [] },
     { explanation: '' },
     { verdict: 'maybe' },
     { evaluator: {} },
-    { evidence: [{ eventId: 'fake' }] },
+    { criterion: 'another' },
   ]) {
     await expect(
       evaluate(record, 'policy', {

@@ -27,7 +27,7 @@ Tests don't change. `toMeetCriterion` with this judge gets the local model's ver
 ## How an appeal works
 
 1. The first judge gives its verdict.
-2. A pass or a fail is final. An inconclusive verdict goes to the appeals judge with the same frozen, [redacted](/guide/redaction) evidence, the same criterion, the first judge's instructions and the test's [task](/guide/judges#the-task-under-test). The appeals judge never sees the first verdict or its explanation, and the agent isn't run again.
+2. A pass or a fail is final. An inconclusive verdict, also one from a judge whose replies couldn't be used, goes to the appeals judge with the same frozen, [redacted](/guide/redaction) evidence, the same criterion, the first judge's instructions and the test's [task](/guide/judges#the-task-under-test). The appeals judge never sees the first verdict or its explanation, and the agent isn't run again.
 3. The appeals verdict replaces the first one, even when it's inconclusive too. Circuit [validates](/guide/evaluation#validation) it the same way.
 
 There is no appeal of an appeal. The appeals judge can be any evaluator, or a judge without its own `appeal`. Passing a judge that has an `appeal` is a type error and throws. When the appeals judge is a judge with its own instructions, they replace the first judge's.

@@ -2,7 +2,8 @@
 // prompting, budgets and reading the verdict are the same for every provider and live here.
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
 import { partOf, unbudgetedModelCall, type TokenCounts } from '../internal.js';
-import { judgePrompt } from '../judge-protocol.js';
+import { judgePrompt, type VerdictReply } from '../judge-protocol.js';
+import { NoVerdictError, UnusableReplyError } from '../unusable-reply.js';
 
 /** A provider's answer to one judge prompt. */
 export interface TransportReply extends TokenCounts {
@@ -35,13 +36,14 @@ export interface StructuredCallOptions {
 export type StructuredModel = (prompt: StructuredPrompt, options?: StructuredCallOptions) => Promise<TransportReply>;
 
 const usageFields = ['tokens', 'inputTokens', 'outputTokens', 'cachedTokens', 'reasoningTokens'] as const;
+type TokenUsage = Partial<Record<(typeof usageFields)[number], number>>;
 
 /**
  * The usage a reply reports. Other fields of a custom transport's reply are not usage and are left out.
  * A cached or reasoning count above its total is dropped, as the built-in adapters do, so a paid call never fails on it.
  */
-function tokenUsage(reply: TransportReply) {
-  const usage = Object.fromEntries(usageFields.flatMap((field) => (reply[field] === undefined ? [] : [[field, reply[field]]])));
+function tokenUsage(reply: TransportReply): TokenUsage {
+  const usage: TokenUsage = Object.fromEntries(usageFields.flatMap((field) => (reply[field] === undefined ? [] : [[field, reply[field]]])));
   const cachedTokens = partOf(reply.cachedTokens, reply.inputTokens);
   const reasoningTokens = partOf(reply.reasoningTokens, reply.outputTokens);
   if (cachedTokens === undefined) delete usage.cachedTokens;
@@ -51,7 +53,31 @@ function tokenUsage(reply: TransportReply) {
   return usage;
 }
 
-/** A judge on top of any provider's structured model: it asks for a verdict, with an explanation and citations. */
+/** Two calls' usage together. A count that one of them didn't report stays unknown, so it is left out. */
+function addUsage(first: TokenUsage, second: TokenUsage): TokenUsage {
+  return Object.fromEntries(
+    usageFields.flatMap((field) => {
+      const [a, b] = [first[field], second[field]];
+      return a === undefined || b === undefined ? [] : [[field, a + b]];
+    }),
+  );
+}
+
+/** The verdict in a reply, or why it can't be used. */
+function readVerdict(reply: TransportReply, parse: (text: string | undefined) => VerdictReply): VerdictReply | UnusableReplyError {
+  if (reply.refusal !== undefined) return { verdict: 'inconclusive', explanation: reply.refusal, ids: [] };
+  try {
+    return parse(reply.text);
+  } catch (error) {
+    if (error instanceof UnusableReplyError) return error;
+    throw error;
+  }
+}
+
+/**
+ * A judge on top of any provider's structured model: it asks for a verdict, with an explanation and
+ * citations. A reply that can't be used gets one more try, which names the problem.
+ */
 export function modelEvaluator(
   identity: { provider: string; model: string },
   model: StructuredModel,
@@ -61,27 +87,33 @@ export function modelEvaluator(
     budgetAware: true,
     identity: Object.freeze({ ...identity }),
     async evaluate(evidence, requirement, context): Promise<EvaluationFinding> {
-      const { system, user, schema, parse } = judgePrompt(evidence, requirement, context?.brief);
-      const call = async () => ({
-        value: await model(
-          { system, user, schema, schemaName: 'finding' },
-          { signal: context?.signal },
-        ),
-      });
-      const reply = context
-        ? await context.modelCall(call, maxModelCallCost)
-        : await unbudgetedModelCall(call);
-      const { model: version, text, refusal } = reply;
-      const usage = tokenUsage(reply);
+      const { system, user, schema, parse, repair } = judgePrompt(evidence, requirement, context?.brief);
+      const ask = async (message: string) => {
+        const call = async () => ({
+          value: await model({ system, user: message, schema, schemaName: 'finding' }, { signal: context?.signal }),
+        });
+        return context ? context.modelCall(call, maxModelCallCost) : unbudgetedModelCall(call);
+      };
+      let reply = await ask(user);
+      let usage = tokenUsage(reply);
+      let answer = readVerdict(reply, parse);
+      if (answer instanceof UnusableReplyError) {
+        reply = await ask(repair(answer));
+        usage = addUsage(usage, tokenUsage(reply));
+        answer = readVerdict(reply, parse);
+      }
       const shared = {
         criterion: requirement.criterion,
-        evaluator: { ...identity, version },
+        evaluator: { ...identity, version: reply.model },
         ...(Object.keys(usage).length ? { usage } : {}),
       };
-      if (refusal !== undefined)
-        return { ...shared, verdict: 'inconclusive', explanation: refusal, evidence: [] };
-      if (!text) throw Error('The judge returned no reply text.');
-      const answer = parse(text);
+      if (answer instanceof UnusableReplyError)
+        throw new NoVerdictError({
+          ...shared,
+          verdict: 'inconclusive',
+          explanation: `The judge gave no usable reply in two tries. ${answer.message}`,
+          evidence: [],
+        });
       return {
         ...shared,
         verdict: answer.verdict,

@@ -10,6 +10,7 @@ import { unbudgetedModelCall } from './internal.js';
 import { appealOf, isJudge, registerJudge, type AppealSettings } from './judge-registry.js';
 import { errorMessage, fingerprint, snapshot, type Execution } from './records.js';
 import { briefWithInstructions } from './judge-protocol.js';
+import { NoVerdictError } from './unusable-reply.js';
 
 /** Named criteria. Each one is a `Criterion`, usually with `passWhen` and `failWhen`. */
 export type Rubric = Record<string, Criterion>;
@@ -119,11 +120,17 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
         ...(context ?? { modelCall: unbudgetedModelCall }),
         brief: briefWithInstructions(context?.brief, instructions),
       };
-      const finding = await inner.evaluate(evidence, criterion, briefed);
-      // A malformed finding is rejected by evaluate(); null keeps the hash from failing first.
-      const { provider = null, model = null } = finding.evaluator ?? {};
-      const hash = fingerprint({ instructions: instructions ?? null, criterion, provider, model, ...appealKey });
-      return { ...finding, judge: { name, hash } } satisfies EvaluationFinding;
+      const named = (finding: EvaluationFinding): EvaluationFinding => {
+        // A malformed finding is rejected by evaluate(); null keeps the hash from failing first.
+        const { provider = null, model = null } = finding.evaluator ?? {};
+        const hash = fingerprint({ instructions: instructions ?? null, criterion, provider, model, ...appealKey });
+        return { ...finding, judge: { name, hash } };
+      };
+      try {
+        return named(await inner.evaluate(evidence, criterion, briefed));
+      } catch (error) {
+        throw error instanceof NoVerdictError ? new NoVerdictError(named(error.finding)) : error;
+      }
     },
   });
   registerJudge(judge, appeal);

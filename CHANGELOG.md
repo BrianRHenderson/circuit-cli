@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.34.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.34.1) - 2026-12-22
+
+### Fixed
+
+- A malformed judge reply, or one that cites evidence that doesn't exist, no longer ends the test with an error. Circuit asks the same model once more and says what was wrong. If that fails too, the verdict is inconclusive, so an appeals judge can decide.
+- An `excerpt` with quotation marks or a line break matches the text it was copied from.
+
+### Changed
+
+- A custom evaluator's verdict with a missing or wrong citation is inconclusive instead of an error. A finding with the wrong shape or another criterion is still an error.
+- In `test.judge`, a judge that gives no usable reply still makes the test an error, even when the case expects `inconclusive`.
+- The second try is a model call of its own and counts in `runBudget`.
+
 ## [0.34.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.34.0) - 2026-12-22
 
 ### Breaking changes

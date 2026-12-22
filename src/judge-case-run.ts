@@ -1,6 +1,7 @@
 // One judge-test case, without Vitest: judge it `repeats` times, sort the outcomes, and decide.
 // judge-tests.ts registers the tests; this module holds the rules, so they can be tested directly.
 import { evaluate, isBudgetBlockedFinding, type Criterion, type EvaluationFinding, type EvaluationScope, type Evaluator } from './evaluation.js';
+import { isNoVerdictFinding } from './unusable-reply.js';
 import type { Redaction } from './redaction.js';
 import type { Execution } from './records.js';
 
@@ -11,6 +12,8 @@ export interface JudgeCaseRun {
   findings: EvaluationFinding[];
   /** Repeats the run budget stopped before the judge was called. Their verdicts are placeholders. */
   blocked: EvaluationFinding[];
+  /** Repeats in which the judge gave no usable reply. Not verdicts, so they can't match an expected `inconclusive`. */
+  unusable: EvaluationFinding[];
   /** Repeats that threw, such as a provider outage. */
   errors: unknown[];
 }
@@ -32,10 +35,11 @@ export async function judgeCase(
       ),
     ),
   );
-  const run: JudgeCaseRun = { findings: [], blocked: [], errors: [] };
+  const run: JudgeCaseRun = { findings: [], blocked: [], unusable: [], errors: [] };
   for (const outcome of outcomes) {
     if ('error' in outcome) run.errors.push(outcome.error);
     else if (isBudgetBlockedFinding(outcome.finding)) run.blocked.push(outcome.finding);
+    else if (isNoVerdictFinding(outcome.finding)) run.unusable.push(outcome.finding);
     else run.findings.push(outcome.finding);
   }
   return run;
@@ -76,8 +80,16 @@ export function disagreementMessage(details: {
   );
 }
 
+function repeatCount(run: JudgeCaseRun) {
+  return run.findings.length + run.blocked.length + run.unusable.length + run.errors.length;
+}
+
 /** Why a case is inconclusive when the run budget kept the judge from being called. */
 export function blockedMessage(judge: string, caseId: string, run: JudgeCaseRun) {
-  const repeats = run.findings.length + run.blocked.length + run.errors.length;
-  return `Judge ${judge} wasn't called for ${run.blocked.length} of ${repeats} repeats of case ${caseId}: ${run.blocked[0]!.explanation}`;
+  return `Judge ${judge} wasn't called for ${run.blocked.length} of ${repeatCount(run)} repeats of case ${caseId}: ${run.blocked[0]!.explanation}`;
+}
+
+/** Why a case is an error when the judge's replies couldn't be used. */
+export function unusableMessage(judge: string, caseId: string, run: JudgeCaseRun) {
+  return `Judge ${judge} gave no verdict for ${run.unusable.length} of ${repeatCount(run)} repeats of case ${caseId}: ${run.unusable[0]!.explanation}`;
 }

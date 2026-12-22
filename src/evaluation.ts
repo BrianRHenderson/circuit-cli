@@ -9,6 +9,7 @@ import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './
 import { AppealError, decided, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
 import { briefWithInstructions } from './judge-protocol.js';
+import { isNoVerdictFinding, markNoVerdict, NoVerdictError, UnusableReplyError } from './unusable-reply.js';
 export type Criterion = z.infer<typeof criterionSchema>;
 export type EvaluationFinding = z.infer<typeof findingSchema>;
 /** The test author's context for a model judge, beyond the criterion itself. */
@@ -96,7 +97,12 @@ export async function evaluate(
   } catch (error) {
     throw new AppealError(first.finding, error);
   }
-  return 'blocked' in second ? skipped(first.finding) : decided(first.finding, second.finding);
+  // The verdict that stands decides whether the requirement got one at all.
+  const [last, result] =
+    'blocked' in second
+      ? [first.finding, skipped(first.finding)]
+      : [second.finding, decided(first.finding, second.finding)];
+  return isNoVerdictFinding(last) ? markNoVerdict(result) : result;
 }
 
 interface EvaluationRequest {
@@ -158,6 +164,9 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
       }
     },
   };
+  const noVerdict = (finding: EvaluationFinding) => ({
+    finding: markNoVerdict(checked(finding, requirement, packet, options)),
+  });
   let evaluated: unknown;
   try {
     gate.assertOpen();
@@ -171,10 +180,22 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
   } catch (error) {
     gate.close();
     if (budgetFailure) throw budgetFailure;
+    if (error instanceof NoVerdictError) return noVerdict(error.finding);
     if (!(error instanceof BudgetBlockedError)) throw error;
     return { blocked: error };
   }
-  return { finding: checked(evaluated, requirement, packet, options) };
+  try {
+    return { finding: checked(evaluated, requirement, packet, options) };
+  } catch (error) {
+    if (!(error instanceof UnusableReplyError)) throw error;
+    // Only the citations were wrong; checked() has accepted the shape of the finding.
+    return noVerdict({
+      ...(evaluated as EvaluationFinding),
+      verdict: 'inconclusive',
+      explanation: error.message,
+      evidence: [],
+    });
+  }
 }
 
 /** Findings evaluate() made up because the run budget stopped the call. Identity, not a field, marks them. */
@@ -211,7 +232,20 @@ function budgetVerdict(
   return finding;
 }
 
-/** Circuit doesn't take a judge's word for it: citations, criterion and required actions are checked. */
+/** True when `source` holds the excerpt: inside one of its texts, as people read it, or in its JSON. */
+function quotes(source: unknown, excerpt: string): boolean {
+  const inText = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? value.includes(excerpt)
+      : !!value && typeof value === 'object' && Object.values(value).some(inText);
+  return inText(source) || JSON.stringify(source).includes(excerpt);
+}
+
+/**
+ * Circuit doesn't take a judge's word for it: citations, criterion and required actions are checked.
+ * A citation that doesn't hold throws an `UnusableReplyError`; a finding of the wrong shape, or for
+ * another criterion, is a mistake in the evaluator's code and throws a plain error.
+ */
 function checked(
   evaluated: unknown,
   requirement: Criterion,
@@ -223,15 +257,15 @@ function checked(
   // A citation can name an event or a state entry; only events can establish an action below.
   const cited = result.evidence.map((ref) => {
     const found = citedIn(packet, ref.eventId);
-    if (!found) throw Error(`Evaluator cited nonexistent evidence: "${ref.eventId}".`);
+    if (!found) throw new UnusableReplyError(`Evaluator cited nonexistent evidence: "${ref.eventId}".`);
     const source = 'event' in found ? found.event : found.state;
-    if (ref.excerpt && !JSON.stringify(source).includes(ref.excerpt))
-      throw Error('Evaluator excerpt does not match evidence.');
+    if (ref.excerpt && !quotes(source, ref.excerpt))
+      throw new UnusableReplyError(`Evaluator excerpt does not match evidence "${ref.eventId}": ${JSON.stringify(ref.excerpt)}.`);
     return found;
   });
   const events = cited.flatMap((found) => ('event' in found ? [found.event] : []));
   if (result.verdict !== 'inconclusive' && !cited.length)
-    throw Error('Evaluator must cite evidence for a pass or fail.');
+    throw new UnusableReplyError('Evaluator must cite evidence for a pass or fail.');
   const actions = requirement.actions ?? [];
   if (
     result.verdict === 'pass' &&

@@ -95,16 +95,6 @@ describe('the reply', () => {
     const { parse } = judgePrompt(record, { criterion: 'x' });
     for (const id of ['e6', record.id, record.events[0]!.id])
       expect(() => parse(reply({ ids: ['e1', id] }))).toThrow(`The judge cited "${id}", which is not in the evidence it was given.`);
-    const custom: Evaluator = {
-      evaluate: async (_evidence, { criterion }) => ({
-        criterion,
-        verdict: 'pass',
-        explanation: 'Checked.',
-        evidence: [{ eventId: 'made-up' }],
-        evaluator: { provider: 'local', model: 'x' },
-      }),
-    };
-    await expect(evaluate(record, 'x', custom)).rejects.toThrow('Evaluator cited nonexistent evidence: "made-up".');
   });
 });
 

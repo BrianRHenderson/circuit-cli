@@ -144,27 +144,6 @@ describe('appeals', () => {
     );
     expect((error as AppealError).original.verdict).toBe('inconclusive');
     expect(isInfrastructureError(error)).toBe(true);
-
-    const careless = scripted('appeals', 'pass');
-    const lying: Evaluator = {
-      async evaluate(evidence, criterion, context) {
-        return {
-          ...(await careless.evaluator.evaluate(evidence, criterion, context)),
-          evidence: [{ eventId: 'fake' }],
-        };
-      },
-    };
-    await expect(
-      evaluate(
-        record,
-        'Answers',
-        defineJudge({
-          name: 'x',
-          evaluator: scripted('first', 'inconclusive').evaluator,
-          appeal: lying,
-        }),
-      ),
-    ).rejects.toThrow(/cited nonexistent evidence/);
   });
 
   it('let the first verdict stand when the run budget runs out', async () => {
