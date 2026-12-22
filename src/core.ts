@@ -20,6 +20,7 @@ import {
   metrics,
   errorMessage,
   EvidenceError,
+  evidenceErrorOf,
   serializeError,
   snapshot,
   unknownMetadata,
@@ -245,31 +246,43 @@ export async function runAgent<I, O>(
     input: I | undefined,
     output: O | undefined,
     failure: ReturnType<typeof serializeError> | undefined,
-    evidenceError: EvidenceError['diagnostic'] | undefined;
+    evidenceError: EvidenceError['diagnostic'] | undefined,
+    faultOrigin: 'harness' | 'evidence' | undefined;
   let timer: NodeJS.Timeout | undefined,
     timedOut = false,
     external: AbortSignal | undefined;
-  let fatal: Error | undefined;
+  // The execution's first fault. Later faults never replace it (34-3). `origin` is set for harness
+  // and evidence faults; others (a budget ledger refusing a call) are classified like agent errors.
+  // `afterAbort` marks a fault that arrived once a timeout or cancellation had already ended the run.
+  let fatal: { error: Error; origin?: 'harness' | 'evidence'; afterAbort: boolean } | undefined;
   let executing = false,
-    harnessFault = false,
     transport = false;
   let adapterMaximum: number | undefined;
   const pending = new Map<string, (error: unknown) => void>();
   const ledgers = [...(env.budgets ?? [])];
   const eventIds = new Set<string>();
+  /** Records `error` as the execution's fault unless an earlier one is already recorded. */
+  function latch(error: unknown, origin?: 'harness' | 'evidence') {
+    fatal ??= { error: error as Error, origin, afterAbort: signal.aborted };
+  }
   function eachLedger(fn: (ledger: BudgetLedger) => void) {
+    let failure: unknown;
     for (const ledger of ledgers)
       try {
         fn(ledger);
       } catch (error) {
-        fatal = error as Error;
+        latch(error);
+        failure ??= error;
       }
-    if (fatal) throw fatal;
+    if (failure !== undefined) throw failure;
   }
   /** Records a run-budget or coordinator failure: fatal to the execution, and not the agent's fault. */
   function harnessFatal(error: unknown) {
-    fatal = error as Error;
-    harnessFault = true;
+    latch(error, 'harness');
+  }
+  /** Mandatory capture failed: the execution can't succeed even if the agent catches the error (34-2). */
+  function captureFailed(error: unknown) {
+    if (evidenceErrorOf(error)) latch(error, 'evidence');
   }
   /** Runs `fn`; a failure becomes the execution's fatal harness error before it propagates. */
   async function latchFatal<T>(fn: () => Promise<T>): Promise<T> {
@@ -304,8 +317,9 @@ export async function runAgent<I, O>(
       eventIds.add(eventId);
       return eventId;
     } catch (error) {
-      fatal = error instanceof EvidenceError ? error : Error(serializeError(error).message);
-      throw fatal;
+      const failure = error instanceof EvidenceError ? error : Error(serializeError(error).message);
+      latch(failure, failure instanceof EvidenceError ? 'evidence' : undefined);
+      throw failure;
     }
   }
   function cancel() {
@@ -369,7 +383,13 @@ export async function runAgent<I, O>(
         ),
       );
       try {
-        const result = await env.tools.invoke(name, args, signal, mode);
+        let result: unknown;
+        try {
+          result = await env.tools.invoke(name, args, signal, mode);
+        } catch (error) {
+          captureFailed(error);
+          throw error;
+        }
         signal.throwIfAborted();
         record({ type: 'tool.succeeded', operationId, name, result }, begin);
         return result as T;
@@ -452,12 +472,18 @@ export async function runAgent<I, O>(
         }
         signal.throwIfAborted();
         invoked = true;
-        const reply = await (mode === 'live' && provider
-          ? provider(signal)
-          : env.model.invoke(prompt, signal, mode));
-        signal.throwIfAborted();
-        const result = responseSchema.parse(snapshot(reply.result)),
+        let result: ModelResponse, usage: Usage;
+        try {
+          const reply = await (mode === 'live' && provider
+            ? provider(signal)
+            : env.model.invoke(prompt, signal, mode));
+          signal.throwIfAborted();
+          result = responseSchema.parse(snapshot(reply.result));
           usage = usageSchema.parse(snapshot(reply.usage ?? {}));
+        } catch (error) {
+          captureFailed(error);
+          throw error;
+        }
         if (runBudget) {
           await latchFatal(() =>
             budgetRequest(runBudget.endpoint, {
@@ -541,17 +567,31 @@ export async function runAgent<I, O>(
     const work = Promise.resolve().then(() => adapter.execute(original, context));
     const result = await raceAbort(work, signal);
     signal.throwIfAborted();
-    if (fatal) throw fatal;
+    if (fatal) throw fatal.error;
     if (pending.size) throw Error('Agent returned with unfinished operations.');
-    if (result !== undefined) output = snapshot(result);
+    if (result !== undefined)
+      try {
+        output = snapshot(result);
+      } catch (error) {
+        latch(error, 'evidence');
+        throw error;
+      }
     record({
       type: 'agent.completed',
       ...(output === undefined ? {} : { result: output }),
     });
-  } catch (error) {
-    status = timedOut ? 'timed_out' : signal.aborted ? 'cancelled' : 'failed';
+  } catch (thrown) {
+    // The first established terminal condition wins (34-5): a fault recorded before a timeout or
+    // cancellation stays primary, and one recorded after it never replaces it.
+    const primary = fatal && !fatal.afterAbort ? fatal : undefined;
+    const error = primary ? primary.error : thrown;
+    const ended = timedOut ? 'timed_out' : signal.aborted ? 'cancelled' : 'failed';
+    status = primary ? 'failed' : ended;
     failure = serializeError(error);
-    if (error instanceof EvidenceError) evidenceError = error.diagnostic;
+    if (primary && ended !== 'failed')
+      failure = { ...failure, message: failure.message + ' (the execution then ' + (timedOut ? 'timed out' : 'was cancelled') + ')' };
+    faultOrigin = primary?.origin;
+    evidenceError = evidenceErrorOf(error)?.diagnostic;
     transport = isTransportFailure(error);
     finishPending(error);
     record({ type: 'agent.failed', error: failure });
@@ -614,14 +654,21 @@ export async function runAgent<I, O>(
   // The agent's own failure explains the run better than a state read that failed after it.
   if (stateFailure && !failure)
     throw new ExecutionError('Reading state after the run failed: ' + stateFailure, execution, 'harness');
-  if (failure)
+  if (failure) {
+    // Invalid caller data (input, metadata, history, options) fails before the agent runs: a harness
+    // error, even when the diagnostic is an evidence one (34-4). Capture failures while the agent runs
+    // are evidence errors.
+    const origin: FailureOrigin = !executing
+      ? 'harness'
+      : faultOrigin ?? (evidenceError ? 'evidence' : status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent');
+    const prefix =
+      origin === 'evidence' ? 'Evidence error: ' : !executing && evidenceError ? 'Invalid run options: ' : 'Agent ' + status + ': ';
     throw new ExecutionError(
-      (evidenceError ? 'Evidence error: ' : 'Agent ' + status + ': ') + failure.message +
-        (stateFailure ? '; reading state also failed: ' + stateFailure : ''),
+      prefix + failure.message + (stateFailure ? '; reading state also failed: ' + stateFailure : ''),
       execution,
-      evidenceError ? 'evidence' :
-        !executing || harnessFault || status === 'cancelled' ? 'harness' : transport ? 'infrastructure' : 'agent',
+      origin,
       evidenceError,
     );
+  }
   return execution as CompletedExecution<I, O>;
 }
