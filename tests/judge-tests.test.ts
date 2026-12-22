@@ -159,6 +159,12 @@ describe('judge case files', () => {
     const [three] = await appendJudgeCases(file, [{ ...generated, id: 'b', output: 'newest' }]);
     expect([two!.id, three!.id]).toEqual(['b-2', 'b-3']);
     expect(readJudgeCases(file).map((item) => item.id)).toEqual(['a', 'b', 'b-2', 'b-3']);
+    // A suffix that makes the ID too long fails before anything is written.
+    const long = { ...generated, id: 'g'.repeat(100) };
+    await appendJudgeCases(file, [{ ...long, output: 'first' }]);
+    const before = readFileSync(file, 'utf8');
+    await expect(appendJudgeCases(file, [{ ...long, output: 'second' }])).rejects.toThrow();
+    expect(readFileSync(file, 'utf8')).toBe(before);
   });
 
   it('reads files that circuit review wrote', () => {

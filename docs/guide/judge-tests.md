@@ -132,7 +132,7 @@ Ask for one clear fault in each bad version, such as a missing fact, a false cla
 
 ## Reviewing cases
 
-A verdict that a model proposed is a guess until a person checks it. Open the case file in an editor. For each case, read the criterion, the input and the output, and decide the verdict yourself. Correct `expected` if it's wrong, then add `"reviewed": true`. Delete a case that has no clear answer, or leave it unreviewed. Unreviewed cases show as skipped.
+A verdict that a model proposed is a guess until a person checks it. Open the case file in an editor. For each case, read everything that the judge gets: the criterion, the task, the input, the tool calls and the output. When `criterion` is a rubric key, read that entry in the judge's `rubric`. When the case has a `record`, print it with `circuit inspect <file>`. Then decide the verdict yourself. Correct `expected` if it's wrong, then add `"reviewed": true`. Delete a case that has no clear answer, or leave it unreviewed. Unreviewed cases show as skipped.
 
 ## Guidance
 

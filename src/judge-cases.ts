@@ -143,7 +143,8 @@ export async function appendJudgeCases(path: string, additions: readonly JudgeCa
     const id = ids.has(item.id) ? freeId(item, ids, path) : item.id;
     seen.add(hash);
     ids.add(id);
-    added.push(id === item.id ? item : { ...item, id });
+    // Parsed again, because a suffix can make an ID too long.
+    added.push(id === item.id ? item : parseJudgeCase({ ...item, id }));
   }
   if (!added.length) return added;
   await mkdir(dirname(path), { recursive: true });
