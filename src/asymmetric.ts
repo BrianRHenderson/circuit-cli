@@ -13,13 +13,14 @@ const isSchema = (sample: unknown) => !!sample && typeof sample === 'object' && 
 const tag = (value: object) => Object.prototype.toString.call(value);
 
 /** A copy, because the test's matcher is used again, for example in the next trial. */
+const copyWith = (matcher: AsymmetricMatcher, changes: object) =>
+  Object.assign(Object.create(Object.getPrototypeOf(matcher) as object), matcher, changes) as AsymmetricMatcher;
+
 function withSample(matcher: AsymmetricMatcher, rewrite: (sample: unknown) => unknown) {
   const { sample } = matcher as { sample?: unknown };
-  // `expect.anything()` has no sample, and a schema is code that a walk would break.
-  if (sample === undefined || isSchema(sample)) return matcher;
-  return Object.assign(Object.create(Object.getPrototypeOf(matcher) as object), matcher, {
-    sample: rewrite(sample),
-  }) as AsymmetricMatcher;
+  if (sample === undefined) return matcher; // expect.anything()
+  // A schema is code that a walk would break. Its last result prints too, and can hold the input.
+  return copyWith(matcher, isSchema(sample) ? { result: undefined } : { sample: rewrite(sample) });
 }
 
 /** A pattern stays a pattern unless `rewrite` changes its text. */

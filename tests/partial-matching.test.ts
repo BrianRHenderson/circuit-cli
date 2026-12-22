@@ -136,6 +136,15 @@ describe('redaction inside matchers', () => {
   });
 });
 
+test('a schema matcher does not print the input its validator reported', async () => {
+  const validate = (value: unknown) => ({ issues: [{ message: 'Invalid login', input: value, password: 'hunter3' }] });
+  const schema = { '~standard': { version: 1, vendor: 'test', validate } };
+  const record = await saved();
+  const check = () => expect(record).toHaveCalledToolWith('save', vitestExpect.schemaMatching(schema));
+  vitestExpect(check).toThrow(/Expected "SchemaMatching"/);
+  vitestExpect(lastFinding(record).expected).toBe('SchemaMatching');
+});
+
 describe('JSON Schema formats', () => {
   const schema = {
     type: 'object',
