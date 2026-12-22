@@ -103,6 +103,15 @@ npx circuit compare before.json after.json --reporter json
 
 Circuit checks stable case IDs, input fingerprints and fixture hashes separately from model identity. Missing or redacted inputs leave the match uncertain. The report flags unmatched cases and known changes in trial counts, judges, rubrics and configuration. It shows pass counts, denominators, errors, median times, percentage-point changes and available trial artifact paths. Agent summaries group by adapter.
 
+Each agent summary keeps the raw totals for each report (`before`, `after` and `rawPassRateChangePoints`, weighted by trial). Those move when cases are added or removed, so the headline change, `passRateChangePoints`, uses only shared comparable cases (`comparable` in JSON):
+
+- **Included:** cases with a stable ID in both reports, the same single adapter on both sides, matching known inputs and fixture (two tests without a fixture match), unchanged judges and rubrics (two tests without a judge match), and a complete pass count. The model may differ.
+- **Excluded:** added (`addedCases`) and removed (`removedCases`) cases, and shared cases whose identity, inputs, fixture, judge, rubric or adapter changed or can't be confirmed (`excludedCases`). They stay listed per case.
+- **Weighting:** each comparable case counts once on each side. `comparable.before` and `comparable.after` are the mean of per-case pass rates (`passed / planned`), so changing a case's trial count doesn't move the change. Errors and inconclusive trials count as not passed, as in the raw totals.
+- **No comparable cases:** the change is `null` (`unavailable` in the terminal), never 0.
+
+Judge identity uses the first evaluator when an appeal was sampled, as baselines do, so an appeal in only one report doesn't show as a judge change. Cases whose inputs or fixture changed or are unknown print a `changed test conditions` block that lists the agent input and the fixture separately. The exit code stays 0 whatever changed.
+
 ### `circuit review --judge <name>`
 
 Use `--blind` for an independent decision before revealing the proposal. Use `--ambiguous` to select unresolved ambiguous cases. The flags can be combined. The first blind decision is kept in `firstReviewDecision` when a case is later resolved.

@@ -5,7 +5,11 @@ import { fingerprint } from '../records.js';
 
 const attemptSchema = z.object({
   artifacts: z.array(z.string()),
-  findings: z.array(z.object({ expected: z.unknown().optional(), evaluation: z.object({ evaluator: z.unknown(), judge: z.object({ hash: z.string() }).optional() }).optional() })),
+  findings: z.array(z.object({ expected: z.unknown().optional(), evaluation: z.object({
+    evaluator: z.unknown(), judge: z.object({ hash: z.string() }).optional(),
+    // Kept so a sampled appeal can be traced back to the first evaluator (see judgeIdentity).
+    appeal: z.object({ original: z.object({ evaluator: z.unknown() }).optional() }).optional(),
+  }).optional() })),
   records: z.array(z.object({ input: z.unknown().optional(), metrics: z.object({ durationMs: z.number().nonnegative() }), provenance: z.object({ redacted: z.boolean(), agentHash: z.string().nullable(), requestedModel: z.string().nullable(), modelVersion: z.string().nullable(), adapter: z.string() }) })),
 });
 const trialSchema = z.object({ trial: z.number(), verdict: z.string(), attempts: z.array(attemptSchema) });
@@ -22,6 +26,10 @@ async function read(path: string): Promise<ComparisonReport> {
   } catch {
     throw Error(`${path}: malformed JSON. Supply a saved Circuit JSON test report.`);
   }
+  return parseComparisonReport(raw, path);
+}
+/** Validates a parsed JSON test report. Exported for tests. */
+export function parseComparisonReport(raw: unknown, path = 'report'): ComparisonReport {
   if (!raw || typeof raw !== 'object' || !('version' in raw) || raw.version !== 1)
     throw Error(`${path}: incompatible report version; expected a Circuit JSON test report with version 1.`);
   const parsed = reportSchema.safeParse(raw);
@@ -32,6 +40,21 @@ type Status = 'match' | 'changed' | 'unknown';
 function status(a: unknown, b: unknown): Status {
   return a == null || b == null ? 'unknown' : isDeepStrictEqual(a, b) ? 'match' : 'changed';
 }
+/** Like status, but two known-absent values (no fixture, no judge) match. `undefined` stays unknown. */
+function presence(a: unknown, b: unknown): Status {
+  return a === null && b === null ? 'match' : status(a, b);
+}
+type Finding = CaseReport extends { report?: { trials: { attempts: { findings: (infer F)[] }[] }[] } } ? F : never;
+/**
+ * Appeals are sampled, so a finding's evaluator may be the appeals judge in one run and the
+ * first judge in the other. Use the first evaluator, as baselines do (report.ts evaluatorFingerprints);
+ * the judge hash already covers the appeals judge's configuration.
+ */
+function judgeIdentity({ evaluation }: Finding) {
+  if (!evaluation) return null;
+  const evaluator = evaluation.appeal?.original ? evaluation.appeal.original.evaluator : evaluation.evaluator;
+  return fingerprint([evaluator ?? null, evaluation.judge?.hash ?? null]);
+}
 function data(c: CaseReport) {
   const r = c.report;
   const trials = r?.trials ?? [];
@@ -40,7 +63,7 @@ function data(c: CaseReport) {
   const inputs = records.length && records.every(x => x.input !== undefined && !x.provenance.redacted)
     ? [...new Set(records.map(x => fingerprint(x.input)))].sort() : null;
   const findings = attempts.flatMap(a => a.findings);
-  const judges = findings.map(f => f.evaluation && fingerprint([f.evaluation.evaluator ?? null, f.evaluation.judge?.hash ?? null])).filter(Boolean).sort();
+  const judges = findings.map(judgeIdentity).filter((x): x is string => !!x).sort();
   const rubrics = findings.filter(f => f.evaluation && f.expected != null).map(f => fingerprint(f.expected)).sort();
   const agents = [...new Set(records.map(x => x.provenance.adapter).filter((x): x is string => !!x))].sort();
   const models = [...new Set(records.map(x => x.provenance.requestedModel ?? x.provenance.modelVersion).filter((x): x is string => !!x))].sort();
@@ -48,7 +71,11 @@ function data(c: CaseReport) {
     passed: r?.passed ?? null, denominator: r?.planned ?? null, errors: r?.errors ?? (c.verdict === 'error' ? 1 : 0),
     medianMs: r?.metrics?.median ?? null, agent: agents.length ? agents : null, model: models.length ? models : null,
     evidence: trials.map(t => ({ trial: t.trial, verdict: t.verdict, artifacts: t.attempts.flatMap(a => a.artifacts) })),
-    durations: records.map(x => x.metrics.durationMs), inputs, fixture: r?.fixtureHash ?? null, config: r?.configHash ?? null, judges: judges.length ? [...new Set(judges)] : null, rubrics: rubrics.length ? [...new Set(rubrics)] : null,
+    durations: records.map(x => x.metrics.durationMs), inputs, config: r?.configHash ?? null,
+    // null means known to be absent (no fixture, or attempts with no judged findings); undefined means not recorded.
+    fixture: r ? r.fixtureHash : undefined,
+    judges: judges.length ? [...new Set(judges)] : attempts.length ? null : undefined,
+    rubrics: rubrics.length ? [...new Set(rubrics)] : attempts.length ? null : undefined,
   };
 }
 export function compareReports(left: ComparisonReport, right: ComparisonReport) {
@@ -66,9 +93,9 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
     const before = l && data(l), after = r && data(r);
     const stable = l && r && l.idSource === 'stable' && r.idSource === 'stable';
     const comparable = before && after;
-    return { id, name: l?.name ?? r?.name, state: !l ? 'right-only' : !r ? 'left-only' : !stable ? 'uncertain identity' : status(before?.inputs, after?.inputs) === 'changed' || status(before?.fixture, after?.fixture) === 'changed' ? 'changed inputs' : status(before?.inputs, after?.inputs) === 'match' && status(before?.fixture, after?.fixture) === 'match' ? 'paired' : 'uncertain inputs',
+    return { id, name: l?.name ?? r?.name, state: !l ? 'right-only' : !r ? 'left-only' : !stable ? 'uncertain identity' : status(before?.inputs, after?.inputs) === 'changed' || presence(before?.fixture, after?.fixture) === 'changed' ? 'changed inputs' : status(before?.inputs, after?.inputs) === 'match' && presence(before?.fixture, after?.fixture) === 'match' ? 'paired' : 'uncertain inputs',
       before, after,
-      changes: comparable ? { fixture: status(before.fixture, after.fixture), config: status(before.config, after.config), inputs: status(before.inputs, after.inputs), trials: status(before.denominator, after.denominator), judges: status(before.judges, after.judges), rubrics: status(before.rubrics, after.rubrics) } : null,
+      changes: comparable ? { fixture: presence(before.fixture, after.fixture), config: status(before.config, after.config), inputs: status(before.inputs, after.inputs), trials: status(before.denominator, after.denominator), judges: presence(before.judges, after.judges), rubrics: presence(before.rubrics, after.rubrics) } : null,
       passRateChangePoints: comparable && before.denominator && after.denominator && before.passed != null && after.passed != null ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null };
   });
   const summarize = (side: 'before' | 'after') => {
@@ -92,9 +119,33 @@ export function compareReports(left: ComparisonReport, right: ComparisonReport) 
     }));
   };
   const leftAgents = summarize('before'), rightAgents = summarize('after');
+  const agentOf = (d: ReturnType<typeof data> | undefined) => d?.agent?.length === 1 ? d.agent[0]! : undefined;
+  const rate = (d: ReturnType<typeof data>) => d.passed != null && d.denominator ? d.passed / d.denominator : null;
+  /**
+   * A case counts toward an agent's comparable pass rate only when it is the same test, run the same way,
+   * on both sides: stable ID, same single adapter, matching known inputs and fixture, unchanged judges
+   * and rubrics, and a complete pass count. The model may differ; comparing models is the point.
+   */
+  const comparableCase = (row: typeof cases[number]) => row.state === 'paired' && row.changes?.judges === 'match' && row.changes.rubrics === 'match'
+    && agentOf(row.before) !== undefined && agentOf(row.before) === agentOf(row.after) && rate(row.before!) != null && rate(row.after!) != null;
+  const mean = (xs: number[]) => xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null;
   const agents = [...new Set([...Object.keys(leftAgents), ...Object.keys(rightAgents)])].sort().map(id => {
     const before = leftAgents[id], after = rightAgents[id];
-    return { id, before, after, passRateChangePoints: id !== 'unknown or multiple agents' && before && after && !before.incomplete && !after.incomplete && before.denominator && after.denominator ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null };
+    const shared = cases.filter(row => comparableCase(row) && agentOf(row.before) === id);
+    const mine = (d: ReturnType<typeof data> | undefined) => d !== undefined && agentOf(d) === id;
+    const comparable = {
+      cases: shared.length,
+      // Each shared case weighs the same on both sides, so changing a case's trial count can't move the change.
+      before: mean(shared.map(row => rate(row.before!)!)),
+      after: mean(shared.map(row => rate(row.after!)!)),
+      addedCases: cases.filter(row => row.state === 'right-only' && mine(row.after)).length,
+      removedCases: cases.filter(row => row.state === 'left-only' && mine(row.before)).length,
+      excludedCases: cases.filter(row => row.before && row.after && !comparableCase(row) && (mine(row.before) || mine(row.after))).length,
+    };
+    const raw = id !== 'unknown or multiple agents' && before && after && !before.incomplete && !after.incomplete && before.denominator && after.denominator ? 100 * (after.passed / after.denominator - before.passed / before.denominator) : null;
+    return { id, before, after, comparable,
+      passRateChangePoints: comparable.before != null && comparable.after != null ? 100 * (comparable.after - comparable.before) : null,
+      rawPassRateChangePoints: raw };
   });
   return { version: 1, leftErrors: left.errors, rightErrors: right.errors, agents, cases };
 }
@@ -107,12 +158,20 @@ export async function compareCommand(left: string, right: string, format: string
   console.log('Agents:');
   for (const agent of result.agents) {
     const summary = (v: typeof agent.before) => v ? `${v.passed}/${v.denominator} passed, ${v.errors} errors, median ${v.medianMs ?? '?'} ms${v.incomplete ? ' (incomplete)' : ''}` : 'absent';
-    console.log(`  ${agent.id}: left ${summary(agent.before)}; right ${summary(agent.after)}; change ${agent.passRateChangePoints == null ? 'unknown' : agent.passRateChangePoints.toFixed(2) + ' percentage points'}`);
+    const points = (v: number | null) => v == null ? 'unavailable' : v.toFixed(2) + ' percentage points';
+    const percent = (v: number | null) => v == null ? '?' : (100 * v).toFixed(2) + '%';
+    const c = agent.comparable;
+    console.log(`  ${agent.id}: left ${summary(agent.before)}; right ${summary(agent.after)}; raw change ${points(agent.rawPassRateChangePoints)}`);
+    console.log(`    shared comparable cases: ${c.cases}, mean case pass rate left ${percent(c.before)}, right ${percent(c.after)}; change ${points(agent.passRateChangePoints)}`);
+    console.log(`    added ${c.addedCases}, removed ${c.removedCases}, excluded ${c.excludedCases} (changed or uncertain conditions)`);
   }
+  const condition = (value: Status | undefined) => value === 'match' ? 'unchanged' : value === 'changed' ? 'changed' : 'unknown (missing or redacted)';
   for (const row of result.cases) {
     console.log(`\n${row.name} (${row.id}): ${row.state}`);
     console.log('  left:  ' + metric(row.before));
     console.log('  right: ' + metric(row.after));
+    if (row.changes && (row.state === 'changed inputs' || row.state === 'uncertain inputs'))
+      console.log(`  changed test conditions\n    agent input: ${condition(row.changes.inputs)}\n    fixture: ${condition(row.changes.fixture)}`);
     if (row.changes) console.log('  comparison: ' + Object.entries(row.changes).map(([key, value]) => key + ': ' + value).join(', ') + `; pass rate change: ${row.passRateChangePoints == null ? 'unknown' : row.passRateChangePoints.toFixed(2) + ' percentage points'}`);
     for (const [label, d] of [['left', row.before], ['right', row.after]] as const)
       for (const trial of d?.evidence ?? []) console.log(`  ${label} trial ${trial.trial} (${trial.verdict}): ${trial.artifacts.join(', ') || 'no artifact'}`);
