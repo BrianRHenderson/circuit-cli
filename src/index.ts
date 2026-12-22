@@ -1,5 +1,4 @@
 import { redactRecord } from './redaction.js';
-import type { WorkerSettings } from './worker-settings.js';
 import { connectRunBudget } from './run-budget-ipc.js';
 import { describe, test as base, type TestContext } from 'vitest';
 import { readFile } from 'node:fs/promises';
@@ -16,6 +15,7 @@ import {
   type Metadata,
 } from './core.js';
 import { conversations, type Run } from './conversation.js';
+import { workerSettings } from './runner/vitest-settings.js';
 import { testArtifacts } from './test-artifacts.js';
 import type { Evaluator } from './evaluation.js';
 import { redact } from './redaction.js';
@@ -132,11 +132,6 @@ export interface CircuitTest {
    */
   judge(judge: AnyJudge, options?: JudgeTestOptions): void;
 }
-// Rerun publishes its selection after collection, so read the current payload each time.
-function settings(): WorkerSettings {
-  return JSON.parse(process.env.CIRCUIT_SETTINGS ?? '{}');
-}
-
 type PinnedSettings = Pick<Config, 'trials' | 'minPassRate'>;
 
 function collectCliOverrides(
@@ -162,7 +157,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     pinned?: PinnedSettings,
   ) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
-    const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = settings();
+    const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     if (suite.state || local.state) throw Error('state must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
@@ -184,7 +179,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     async function execute(ctx: TestContext, fn: Callback) {
       const testId = stableId(taskPath(ctx.task), caseId, root),
         ledger = new BudgetLedger(config.testBudget, { name: 'testBudget', setIn: setIn('testBudget') });
-      const selection = settings().selection;
+      const selection = workerSettings().selection;
       if (selection) {
         const expected = selection[ctx.task.id];
         if (!expected || expected.id !== testId || expected.fixtureHash !== fixtureHash)
@@ -357,7 +352,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     };
   }
   function judge(selected: AnyJudge, options?: JudgeTestOptions) {
-    const { project, cli } = settings();
+    const { project, cli } = workerSettings();
     registerJudgeTests(
       {
         evaluationEnabled: resolveConfig(project ?? {}, suite, cli ?? {}).evaluation,

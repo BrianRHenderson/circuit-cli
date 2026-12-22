@@ -12,6 +12,8 @@ import {
   type Vitest,
 } from 'vitest/node';
 import { circuitExclude } from '../test-files.js';
+import type { WorkerSettings } from '../worker-settings.js';
+import { provideSettings } from './vitest-settings.js';
 import { readCircuitMeta } from './vitest-task.js';
 import type {
   RunHandle,
@@ -96,11 +98,6 @@ function scopeProjects(vitest: Vitest, { include, exclude }: Pick<RunnerOptions,
   }
 }
 
-/** Scopes projects each time a run starts, which in watch mode includes after a config change. */
-function projectScope(settings: Pick<RunnerOptions, 'include' | 'exclude'>): Reporter {
-  return { onInit: (vitest) => scopeProjects(vitest, settings) };
-}
-
 function reporterFor(listener: () => RunListener | undefined): Reporter {
   return {
     async onTestRunStart() {
@@ -118,25 +115,35 @@ class VitestRunner implements TestRunner {
   private readonly filter: string[];
   private readonly options: VitestOptions;
   private readonly settings: RunnerOptions;
-  private readonly scope: Reporter;
   /** Every context that is open and not yet closed by its handle. */
   private readonly contexts = new Set<Vitest>();
+  private workerSettings: WorkerSettings = {};
 
   constructor(settings: RunnerOptions) {
     const { filter, options } = vitestOptions(settings);
     this.filter = filter;
     this.options = options;
     this.settings = settings;
-    this.scope = projectScope(settings);
     this.watch = !!options.watch;
     this.namePattern = options.testNamePattern;
   }
 
+  setWorkerSettings(settings: WorkerSettings) {
+    this.workerSettings = settings;
+    for (const ctx of this.contexts) provideSettings(ctx, settings);
+  }
+
+  /** Gives an open context Circuit's files and settings. */
+  private prepare(ctx: Vitest) {
+    this.contexts.add(ctx);
+    scopeProjects(ctx, this.settings);
+    provideSettings(ctx, this.workerSettings);
+  }
+
   private async open(options: VitestOptions) {
     const ctx = await createVitest('test', { ...options, watch: false, silent: true });
-    this.contexts.add(ctx);
-    // collect() never calls a reporter's onInit, so scope the projects here.
-    scopeProjects(ctx, this.settings);
+    // collect() never calls a reporter's onInit, so prepare the context here.
+    this.prepare(ctx);
     return ctx;
   }
 
@@ -161,12 +168,13 @@ class VitestRunner implements TestRunner {
   async run(listener: RunListener): Promise<RunHandle> {
     const ctx = await startVitest('test', this.filter, {
       ...this.options,
-      reporters: [this.scope, reporterFor(() => listener)],
+      // Called before Vitest looks for test files, and in watch mode again after a config change.
+      reporters: [{ onInit: (vitest) => this.prepare(vitest) }, reporterFor(() => listener)],
       silent: true,
     });
     // A single run closes its own context. In watch mode the handle closes it.
     if (!ctx) return { close: async () => {} };
-    this.contexts.add(ctx);
+    if (!this.watch) this.contexts.delete(ctx);
     return {
       close: async () => {
         this.contexts.delete(ctx);
