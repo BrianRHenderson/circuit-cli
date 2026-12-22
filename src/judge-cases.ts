@@ -37,6 +37,12 @@ const caseSchema = z
     reviewed: z.boolean().optional(),
     proposal: verdictSchema.optional(),
     reviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
+    /**
+     * The first independent (blind) decision, kept when a later review resolves or changes
+     * `reviewDecision`. Absent for cases never reviewed blind, and for older cases whose first
+     * decision can't be told from the file.
+     */
+    firstReviewDecision: z.enum(['pass', 'fail', 'ambiguous']).optional(),
     reviewNote: z.string().optional(),
     origin: z.enum(['hand', 'recording', 'generated']).optional(),
     /** For generated cases: the model that wrote it and a hash of the prompt it got. */

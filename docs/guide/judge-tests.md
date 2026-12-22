@@ -228,6 +228,14 @@ In blind mode, choose `p` (pass), `f` (fail), `a` (ambiguous) or `q` (quit). Cir
 
 Circuit stores the original verdict in `proposal`, your decision in `reviewDecision` and your note in `reviewNote`. A pass or fail updates `expected` and marks the case reviewed. Ambiguous cases remain unreviewed and excluded from scoring. The second command revisits only those cases.
 
+The first blind decision on a case is also kept in `firstReviewDecision`, so resolving an ambiguous case later (with `--blind --ambiguous` or a normal `--ambiguous` review) updates `reviewDecision` without losing it:
+
+```json
+{ "proposal": "fail", "firstReviewDecision": "ambiguous", "reviewDecision": "pass", "reviewNote": "Confirmed against the revised policy.", "expected": "pass", "reviewed": true }
+```
+
+Normal review never sets `firstReviewDecision`, because the proposal is visible. It shows a case that is still marked ambiguous, and its reviewer note, alongside the proposal. A case file written before 0.9.0 has no `firstReviewDecision`; Circuit adds `ambiguous` only to a case still waiting as ambiguous, since that state can come only from a blind decision, and leaves other older cases without one. Case files are read strictly, so older Circuit versions reject a line that has `firstReviewDecision`.
+
 ## Guidance
 
 - Start from real recordings. Variants of real outputs are closer to what the judge will meet than invented ones.

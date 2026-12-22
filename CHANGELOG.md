@@ -6,6 +6,7 @@
 
 - Compare saved JSON reports offline with `circuit compare left.json right.json`. See per-case and per-agent metrics, input changes, uncertain matches and trial evidence in terminal or JSON output.
 - Use `circuit review --blind` to decide before seeing the generator's proposal. Save an optional note and revisit ambiguous cases with `--ambiguous`.
+- Case files keep the first blind review decision in `firstReviewDecision` when an ambiguous case is later resolved, while `reviewDecision` holds the latest one. Normal review never sets it and now shows a case's ambiguous status and reviewer note. Older Circuit versions reject case lines with the new field.
 
 ### Fixed
 

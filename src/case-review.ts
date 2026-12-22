@@ -43,6 +43,8 @@ function describeCase(item: JudgeCase, position: string, blind = false, rubric?:
           `Output: ${show(item.output)}`,
         ]),
     ...(!blind && item.note ? [`Change: ${item.note}`] : []),
+    ...(!blind && item.reviewDecision === 'ambiguous' ? ['Marked ambiguous in blind review'] : []),
+    ...(!blind && item.reviewNote ? [`Reviewer note: ${item.reviewNote}`] : []),
     ...(!blind ? [`Proposed verdict: ${item.expected}`] : []),
   ];
   return lines.join('\n');
@@ -56,6 +58,20 @@ async function choose(io: ReviewIO, canFlip: boolean): Promise<Action> {
     if (action && (action !== 'flip' || canFlip)) return action;
     io.print(canFlip ? 'Type a, f, s, d or q.' : 'Type a, s, d or q. An inconclusive case has no opposite to flip to.');
   }
+}
+
+/**
+ * The first independent decision to keep on a case. An existing value always wins. A case still
+ * pending as ambiguous without one was saved before the field existed; only blind review sets
+ * `ambiguous`, and an ambiguous case stays unreviewed, so its first blind decision was ambiguous.
+ * Other older cases get nothing, because their first decision can't be told from the file.
+ */
+function firstDecision(item: JudgeCase, blindDecision?: 'pass' | 'fail' | 'ambiguous') {
+  const first =
+    item.firstReviewDecision ??
+    (item.reviewDecision === 'ambiguous' && !item.reviewed ? 'ambiguous' : undefined) ??
+    blindDecision;
+  return first ? { firstReviewDecision: first } : {};
 }
 
 /**
@@ -136,6 +152,7 @@ export async function reviewCases(
         case: {
           ...line.case,
           proposal,
+          ...firstDecision(line.case, decision),
           reviewDecision: decision,
           ...(note ? { reviewNote: note } : {}),
           expected: decision === 'ambiguous' ? line.case.expected : decision,
@@ -165,6 +182,7 @@ export async function reviewCases(
           reviewed: true,
           ...(line.case.reviewDecision === 'ambiguous'
             ? {
+                ...firstDecision(line.case),
                 reviewDecision: expected === 'inconclusive' ? undefined : expected,
               }
             : {}),

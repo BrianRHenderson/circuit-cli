@@ -84,3 +84,151 @@ describe('blind review', () => {
     expect(printed[0]).not.toContain('required');
   });
 });
+
+describe('first independent review decision', () => {
+  const scripted = (answers: string[], printed: string[] = []) => ({
+    print: (s: string) => printed.push(s),
+    ask: async () => answers.shift() ?? 'q',
+  });
+  const caseLine = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ id: 'c', criterion: 'rule', input: 'x', output: 'y', expected: 'fail', ...extra });
+
+  it.each([
+    ['p', 'pass'],
+    ['f', 'fail'],
+    ['a', 'ambiguous'],
+  ] as const)('records the first blind decision %s', async (answer, decision) => {
+    const { lines } = await reviewCases(parseJudgeCaseLines(caseLine()), scripted([answer, '']), { blind: true });
+    expect(lines[0]!.case).toMatchObject({ proposal: 'fail', firstReviewDecision: decision, reviewDecision: decision });
+  });
+
+  it('keeps the first decision when a blind review resolves an ambiguous case', async () => {
+    const first = await reviewCases(parseJudgeCaseLines(caseLine()), scripted(['a', 'unclear']), { blind: true });
+    const second = await reviewCases(first.lines, scripted(['p', '']), { blind: true, ambiguous: true });
+    expect(second.lines[0]!.case).toMatchObject({
+      proposal: 'fail',
+      firstReviewDecision: 'ambiguous',
+      reviewDecision: 'pass',
+      reviewNote: 'unclear',
+      expected: 'pass',
+      reviewed: true,
+    });
+  });
+
+  it('keeps the first decision across repeated ambiguous blind reviews', async () => {
+    const first = await reviewCases(parseJudgeCaseLines(caseLine()), scripted(['a', '']), { blind: true });
+    const second = await reviewCases(first.lines, scripted(['a', '']), { blind: true, ambiguous: true });
+    const third = await reviewCases(second.lines, scripted(['f', '']), { blind: true, ambiguous: true });
+    expect(third.lines[0]!.case).toMatchObject({ firstReviewDecision: 'ambiguous', reviewDecision: 'fail' });
+  });
+
+  it('keeps the first decision when ordinary --ambiguous review resolves the case, and shows its status', async () => {
+    const first = await reviewCases(parseJudgeCaseLines(caseLine()), scripted(['a', 'unclear']), { blind: true });
+    const printed: string[] = [];
+    const second = await reviewCases(first.lines, scripted(['f'], printed), { ambiguous: true });
+    expect(printed[0]).toContain('Proposed verdict: fail');
+    expect(printed[0]).toContain('Marked ambiguous in blind review');
+    expect(printed[0]).toContain('Reviewer note: unclear');
+    expect(second.lines[0]!.case).toMatchObject({
+      proposal: 'fail',
+      firstReviewDecision: 'ambiguous',
+      reviewDecision: 'pass',
+      reviewNote: 'unclear',
+      expected: 'pass',
+      reviewed: true,
+    });
+  });
+
+  it('does not record an ordinary review as an independent decision', async () => {
+    const { lines } = await reviewCases(parseJudgeCaseLines(caseLine()), scripted(['a']));
+    expect(lines[0]!.case.firstReviewDecision).toBeUndefined();
+    expect(lines[0]!.case.reviewDecision).toBeUndefined();
+  });
+
+  it('infers ambiguous only for a legacy case still pending as ambiguous, and nothing for resolved ones', async () => {
+    const lines = parseJudgeCaseLines(
+      [
+        caseLine({ id: 'pending', reviewed: false, proposal: 'fail', reviewDecision: 'ambiguous' }),
+        caseLine({ id: 'done', reviewed: true, proposal: 'fail', reviewDecision: 'pass', expected: 'pass' }),
+      ].join('\n'),
+    );
+    expect(lines[0]!.case.firstReviewDecision).toBeUndefined();
+    const { lines: updated } = await reviewCases(lines, scripted(['p', '']), { blind: true, ambiguous: true });
+    expect(updated[0]!.case).toMatchObject({ firstReviewDecision: 'ambiguous', reviewDecision: 'pass' });
+    expect(updated[1]).toBe(lines[1]);
+    expect(updated[1]!.case.firstReviewDecision).toBeUndefined();
+  });
+
+  it('never shows earlier labels or notes before the blind decision', async () => {
+    const lines = parseJudgeCaseLines(
+      caseLine({ proposal: 'fail', reviewDecision: 'ambiguous', firstReviewDecision: 'ambiguous', reviewNote: 'secret-note', note: 'made-it-fail' }),
+    );
+    const printed: string[] = [];
+    const asked: string[] = [];
+    let decided = false;
+    await reviewCases(
+      lines,
+      {
+        print: (s) => printed.push(s),
+        ask: async (q) => {
+          asked.push(q);
+          if (!decided) {
+            decided = true;
+            expect(printed.join('\n')).not.toMatch(/ambiguous|secret-note|made-it-fail|fail/i);
+            return 'p';
+          }
+          return '';
+        },
+      },
+      { blind: true, ambiguous: true },
+    );
+    expect(decided).toBe(true);
+  });
+
+  it('keeps the first decision when normal review confirms an inconclusive proposal', async () => {
+    const first = await reviewCases(
+      parseJudgeCaseLines(caseLine({ expected: 'inconclusive' })),
+      scripted(['a', '']),
+      { blind: true },
+    );
+    expect(first.lines[0]!.case).toMatchObject({ proposal: 'inconclusive', expected: 'inconclusive', reviewed: false });
+    const second = await reviewCases(first.lines, scripted(['a']), { ambiguous: true });
+    expect(second.lines[0]!.case).toMatchObject({ firstReviewDecision: 'ambiguous', expected: 'inconclusive', reviewed: true });
+    expect(second.lines[0]!.case.reviewDecision).toBeUndefined();
+  });
+
+  it('rejects an unknown firstReviewDecision value', () => {
+    expect(() => parseJudgeCaseLines(caseLine({ firstReviewDecision: 'maybe' }))).toThrow();
+  });
+});
+
+describe('review command persistence', () => {
+  it('saves the first decision, keeps it on resume and leaves untouched lines byte for byte', async () => {
+    const { mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { reviewCommand } = await import('../src/commands/review.js');
+    const dir = mkdtempSync(join(tmpdir(), 'circuit-review-'));
+    const path = join(dir, 'cases.jsonl');
+    const untouched = '{"id":"keep",  "criterion":{"criterion":"rule"},"input":"x","output":"y","expected":"pass","reviewed":true}';
+    writeFileSync(
+      path,
+      [JSON.stringify({ id: 'a', criterion: { criterion: 'rule' }, input: 'x', output: 'y', expected: 'fail' }), untouched,
+        JSON.stringify({ id: 'b', criterion: { criterion: 'rule' }, input: 'x', output: 'z', expected: 'pass' })].join('\n') + '\n',
+    );
+    const io = (answers: string[]) => ({ print: () => {}, ask: async () => answers.shift() ?? 'q' });
+    // Ambiguous on the first case, then quit before the second.
+    await reviewCommand({ cases: path, blind: true, io: io(['a', 'why', 'q']) });
+    let saved = readFileSync(path, 'utf8').trim().split('\n');
+    expect(JSON.parse(saved[0]!)).toMatchObject({ firstReviewDecision: 'ambiguous', reviewDecision: 'ambiguous' });
+    expect(saved[1]).toBe(untouched);
+    expect(JSON.parse(saved[2]!).firstReviewDecision).toBeUndefined();
+    // Resume: ordinary resolution of the ambiguous case.
+    await reviewCommand({ cases: path, ambiguous: true, io: io(['a']) });
+    saved = readFileSync(path, 'utf8').trim().split('\n');
+    expect(JSON.parse(saved[0]!)).toMatchObject({
+      proposal: 'fail', firstReviewDecision: 'ambiguous', reviewDecision: 'fail', reviewNote: 'why', reviewed: true,
+    });
+    expect(saved[1]).toBe(untouched);
+  });
+});
