@@ -156,8 +156,9 @@ These apply to `test` and `list`. CLI flags take precedence over every config la
 | `--retries <n>` | `retries` | Retries for infrastructure errors |
 | `--reporter <list>` | `reporters` | Comma-separated: `terminal`, `json`, `junit` |
 | `--outputFile <path>` | | Write the machine reporter's output to a file. Also `--output-file`. |
-| `--save-baseline <name>` | | Save this run as a [baseline](/guide/ci#baselines) |
-| `--compare <name>` | | Compare with a saved baseline. Required when `baselineChecks` is configured. |
+| `--save-baseline <name>` | | Save this run as a [baseline](/guide/ci#baselines). Stops before the run if the name already exists. |
+| `--update-baseline` | | With `--save-baseline`, replace the baseline if it exists. Not with `--rerun`. |
+| `--compare <name>` | | Compare with a saved baseline. Stops before the run if it's missing. Required when `baselineChecks` is configured. |
 | `--rerun <report.json>` | | Rerun the failed cases from an earlier JSON report. `test` only, not with `--watch`. See [Rerunning failures](/guide/ci#rerunning-failures). |
 | `--include-errors` | | With `--rerun`, also select cases whose verdict was `error` |
 | `--include-inconclusive` | | With `--rerun`, also select inconclusive cases |

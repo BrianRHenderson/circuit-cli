@@ -14,7 +14,7 @@ npm install --save-dev circuit-cli
 
 The package is `circuit-cli` and the command is `circuit`.
 
-**Upgrading to 0.9.0?** See the [breaking changes](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md#breaking-changes) for capture errors, blocked trials and blind review files. Baselines remain at version 4, introduced in 0.8.0.
+**Upgrading?** Circuit is on 0.x, so a minor release can include breaking changes. Read "Breaking changes" in the [changelog](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md) for each version since yours.
 
 ## First test
 

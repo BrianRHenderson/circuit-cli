@@ -5,7 +5,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { defineAdapter, runAgent, runTrials } from '../src/index.js';
 import { comparableState } from '../src/state-compare.js';
 import { compareTraces } from '../src/trace-diff.js';
-import { compareBaseline, saveBaseline, terminal, type RunReport } from '../src/report.js';
+import { terminal, type RunReport } from '../src/report.js';
+import { compareBaseline, saveBaseline } from './support/baselines.js';
 
 const order = (status: string, updatedAt: string) => ({
   id: 'O-1',

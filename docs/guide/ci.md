@@ -78,7 +78,19 @@ npx circuit test --save-baseline main
 npx circuit test --compare main
 ```
 
-Baselines are written once per name to `<directory>/baselines/` (default `.circuit/baselines/`). Names use ASCII letters, digits, underscores and hyphens.
+Baselines are written to `<directory>/baselines/` (default `.circuit/baselines/`). Names use ASCII letters, digits, underscores and hyphens.
+
+Circuit checks both names before any test runs. It stops with exit `2` if the baseline to compare with is missing or unreadable, or if the name to save already exists. To replace a baseline, add `--update-baseline`:
+
+```sh
+npx circuit test --save-baseline main --update-baseline
+```
+
+You can combine `--compare main` with those two flags. The run is compared with the old baseline, then replaces it.
+
+A file or `-t` filter saves only the tests it selects. `--update-baseline` can't be combined with `--rerun`, which runs only the selected cases.
+
+After the reports, Circuit prints `Saved baseline main (…)` or `Baseline not saved: …` with the reason on stderr. A run that exits `2`, for example because a test errored, is never saved. A run with failing or inconclusive tests is. With `--watch`, only the first run can be saved. A rerun reports only the files that ran again, so if the first run errors or can't be written, restart the command to try again. If the baseline file itself can't be written, `circuit test` exits `2`, while the report keeps the exit code of the tests.
 
 A comparison reports, per case:
 
@@ -90,7 +102,7 @@ A comparison reports, per case:
 - critical violations
 - configuration and evaluator differences
 
-Duplicate case IDs in either run make the comparison fail. Without `baselineChecks`, comparisons are **observational**: they report but don't change the exit code.
+Duplicate case IDs in the run are an error in the report (exit `2`). Without `baselineChecks`, comparisons are **observational**: they report but don't change the exit code.
 
 ::: info Stable identities
 Comparisons match cases by ID. Use [`test.each`](/guide/datasets) with rows that have `id` fields, or set `caseId` and `fixture` on individual tests, so renames and edits don't break history.

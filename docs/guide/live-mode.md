@@ -125,7 +125,7 @@ export default defineConfig({ fileConcurrency: 1 });
 
 or with `circuit test --file-concurrency 1`.
 
-When `fileConcurrency` isn't set and live tests in different files run at the same time, the terminal report ends with a note saying so. Setting `fileConcurrency` to any value, `1` or more, hides it. During `--compare`, the note describes the current run. The reference baseline may have used different concurrency. When `--save-baseline` succeeds, the note also identifies the newly saved baseline as containing overlapping measurements.
+When `fileConcurrency` isn't set and live tests in different files run at the same time, the terminal report ends with a note saying so. Setting `fileConcurrency` to any value, `1` or more, hides it. During `--compare`, the note describes the current run. The reference baseline may have used different concurrency. When a run can be saved with `--save-baseline`, the note also says that a baseline saved from it includes the overlap.
 
 ## Loading `.env`
 

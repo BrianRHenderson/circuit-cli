@@ -16,14 +16,12 @@ import {
 } from './evidence.js';
 import { fingerprint, serializeError } from './records.js';
 import {
-  applyBaselineChecks,
   collectReport,
-  compareBaseline,
   exitCode,
   junit,
-  saveBaseline,
   terminal,
 } from './report.js';
+import { openBaselines } from './baseline-files.js';
 import { replayCommand } from './commands/replay.js';
 import { parseRerun, rerunSelectionMetadata, selectRerun } from './rerun.js';
 import { createVitestRunner, printVitestHelp } from './runner/vitest.js';
@@ -124,6 +122,7 @@ Circuit options:
   --reporter <list>          terminal, json, junit (comma-separated)
   --outputFile <path>        Write the machine reporter to a file
   --save-baseline <name>     Save results as a baseline
+    --update-baseline        Replace that baseline if it exists
   --compare <name>           Compare with a saved baseline
   --rerun <report.json>      Rerun failed cases from a JSON report
     --include-errors, --include-inconclusive, --allow-fallback-ids
@@ -277,12 +276,22 @@ async function main() {
   if (format) cli.reporters = format.split(',') as Config['reporters'];
   const target = take('--outputFile') ?? take('--output-file'),
     save = take('--save-baseline'),
+    update = flag('--update-baseline'),
     compare = take('--compare');
+  if (update && !save) throw Error('--update-baseline requires --save-baseline.');
+  // A rerun would replace a full baseline with a partial one.
+  if (update && rerun) throw Error('--update-baseline cannot be used with --rerun, which runs only the selected cases.');
   const config = resolveConfig(project, cli);
   if (command === 'test' && config.baselineChecks && !compare)
     throw Error('baselineChecks requires --compare.');
   if (target && config.reporters.filter((v) => v !== 'terminal').length !== 1)
     throw Error('Select one machine reporter for --outputFile.');
+  const baselines =
+    command === 'test'
+      ? await openBaselines({
+          directory: config.directory, save, update, compare, checks: config.baselineChecks, ignoreState: config.state.ignore,
+        })
+      : undefined;
   const coordinator =
     command === 'test' && needsBudgetCoordinator(config.runBudget) ? await startBudgetCoordinator(config.runBudget) : undefined;
   // Test workers read their settings from here; rerun adds its selection before the run.
@@ -351,12 +360,11 @@ async function main() {
         report.exitCode = 2;
       }
       if (interrupted) report.exitCode = 2;
-      const comparison = compare
-        ? await compareBaseline(config.directory, compare, report, config.baselineChecks, config.state.ignore)
-        : undefined;
-      if (comparison) applyBaselineChecks(report, comparison);
-      const saved = save && report.exitCode !== 2 ? await saveBaseline(config.directory, save, report, config.state.ignore) : undefined;
-      const note = overlapNoteShown ? undefined : liveOverlapNote(report, { saved: !!saved, compared: !!compare });
+      baselines?.compare(report);
+      const pending = baselines?.prepare(report, interrupted);
+      const note = overlapNoteShown
+        ? undefined
+        : liveOverlapNote(report, { saving: !!pending && 'data' in pending, compared: !!compare });
       // Watch mode reruns: say it once per process.
       if (note) overlapNoteShown = true;
       for (const format of config.reporters) {
@@ -365,6 +373,14 @@ async function main() {
         else await writeOutput(format === 'json' ? JSON.stringify(report, null, 2) : junit(report));
       }
       code = report.exitCode;
+      if (baselines && pending) {
+        const { message, failed } = await baselines.write(pending);
+        // Later watch reruns are never saved, so say how to get another chance.
+        const retry = runner.watch && ('reason' in pending || failed) ? ' Restart the command to try again.' : '';
+        // On stderr, so a machine report on stdout stays parseable.
+        console.error(redact(message + retry, redaction));
+        if (failed) code = 2;
+      }
       process.exitCode = code;
     },
   };

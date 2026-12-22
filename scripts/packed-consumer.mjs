@@ -17,7 +17,7 @@ const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json
 const temp = await realpath(tmpdir());
 // npm interprets '#' in a local package path as a URL fragment on Windows.
 const dir = await mkdtemp(join(temp.includes('#') ? root : temp, '.circuit consumer-'));
-function run(entry, args, cwd, expected = 0) {
+function spawnNode(entry, args, cwd, expected = 0) {
   const result = spawnSync(process.execPath, [entry, ...args], {
     cwd,
     encoding: 'utf8',
@@ -28,8 +28,14 @@ function run(entry, args, cwd, expected = 0) {
       `${entry} ${args.join(' ')}: expected exit ${expected}, got ${result.status}\n${result.stdout}\n${result.stderr}`,
       { cause: result.error },
     );
-  return `${result.stdout}\n${result.stderr}`;
+  return result;
 }
+function run(entry, args, cwd, expected) {
+  const { stdout, stderr } = spawnNode(entry, args, cwd, expected);
+  return `${stdout}\n${stderr}`;
+}
+// Machine reports go to stdout. Messages such as "Saved baseline" go to stderr.
+const parseStdout = (result) => JSON.parse(result.stdout);
 try {
   run(npm, ['pack', '--pack-destination', dir], root);
   const tarball = (await readdir(dir)).find((name) => name.endsWith('.tgz'));
@@ -138,6 +144,7 @@ test('trial override', async ({run}) => {
     throw new Error(`Failing assertion was not reported:\n${failed}`);
   const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
   const invoke = (args, code = 0) => run(cli, args, dir, code);
+  const invokeJson = (args, code = 0) => parseStdout(spawnNode(cli, args, dir, code));
   assert.match(invoke(['init']), /Created/);
   assert.match(invoke(['init']), /already exists/);
   assert.match(invoke(['list', 'consumer.circuit.test.ts', '-t', 'passes']), /installed package passes/);
@@ -152,7 +159,7 @@ test('trial override', async ({run}) => {
   const originalConfig = await readFile(configPath, 'utf8');
   await writeFile(configPath, "export default { redaction: { secrets: ['name', 'file'] } };");
   const listArgs = ['list', 'consumer.circuit.test.ts', '-t', 'token=dummy'];
-  const listed = JSON.parse(invoke([...listArgs, '--reporter', 'json']));
+  const listed = invokeJson([...listArgs, '--reporter', 'json']);
   assert.match(listed[0].file, /consumer\.circuit\.test\.ts$/);
   assert.match(invoke(listArgs), /consumer\.circuit\.test\.ts > .*token=\[REDACTED\]/);
   await writeFile(configPath, originalConfig);
@@ -161,8 +168,8 @@ test('trial override', async ({run}) => {
   assert.match(listed[0].name, /REDACTED/);
   assert.match(invoke(['test', '-t', 'no matching name'], 2), /No tests/);
   assert.match(invoke(['test', 'absent-file'], 2), /No tests/);
-  const unknown = invoke(['test', '-t', 'insufficient coverage', '--reporter', 'json'], 3);
-  const inconclusive = JSON.parse(unknown).cases.find((c) => c.verdict === 'inconclusive');
+  const unknown = invokeJson(['test', '-t', 'insufficient coverage', '--reporter', 'json'], 3);
+  const inconclusive = unknown.cases.find((c) => c.verdict === 'inconclusive');
   const artifact = inconclusive.report.trials[0].artifacts[0];
   assert.match(invoke(['inspect', artifact]), /agent.completed/);
   await writeFile(
@@ -170,8 +177,8 @@ test('trial override', async ({run}) => {
     "export default record => record.mode === 'replay' && record.output === 'yes';",
   );
   assert.match(invoke(['replay', artifact, '--check', 'check.mjs']), /"verdict":"pass"/);
-  const failure = invoke(['test', '-t', 'soft checks|insufficient coverage', '--reporter', 'json'], 1);
-  const failedTrial = JSON.parse(failure).cases.find((c) => c.name === 'soft checks').report.trials[0];
+  const failure = invokeJson(['test', '-t', 'soft checks|insufficient coverage', '--reporter', 'json'], 1);
+  const failedTrial = failure.cases.find((c) => c.name === 'soft checks').report.trials[0];
   assert.equal(failedTrial.findings.length, 2);
   assert.equal(failedTrial.verdict, 'fail');
   const mixed = invoke(['test', '--reporter', 'junit'], 2);
@@ -181,9 +188,11 @@ test('trial override', async ({run}) => {
   assert.match(mixed, /type="skip"/);
   assert.doesNotMatch(mixed, /hidden-secret/);
   const baseline = ['test', '-t', 'trial override', '--trials', '2', '--reporter', 'json'];
-  const data = JSON.parse(invoke([...baseline, '--save-baseline', 'original']));
+  const saving = spawnNode(cli, [...baseline, '--save-baseline', 'original'], dir);
+  assert.match(saving.stderr, /Saved baseline original/);
+  const data = parseStdout(saving);
   assert.equal(data.cases.find((c) => c.verdict === 'pass').report.trials.length, 2);
-  const comparison = JSON.parse(invoke([...baseline, '--compare', 'original']));
+  const comparison = invokeJson([...baseline, '--compare', 'original']);
   assert.equal(comparison.comparison[0].state, 'matched');
   await writeFile(
     join(dir, 'vitest.config.ts'),
@@ -247,7 +256,7 @@ test('trial override', async ({run}) => {
   run(npm, ['test', '--', '--reporter=json', '--outputFile=unit.json'], suiteDir);
   const unit = JSON.parse(await readFile(join(suiteDir, 'unit.json'), 'utf8'));
   assert.deepEqual(unit.testResults.flatMap((r) => r.assertionResults.map((a) => a.title)), [ordinary]);
-  const circuit = JSON.parse(run(cli, ['test', '--reporter', 'json'], suiteDir));
+  const circuit = parseStdout(spawnNode(cli, ['test', '--reporter', 'json'], suiteDir));
   assert.deepEqual(circuit.cases.map((c) => c.name).sort(), agents.sort());
   console.log('Mixed Vitest and Circuit discovery passed.');
   console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');

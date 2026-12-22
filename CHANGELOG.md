@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.11.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.11.0) - 2026-12-22
+
+### Added
+
+- `--update-baseline` lets `--save-baseline` replace an existing baseline. The new file is swapped in only once it's written in full, so a failed write leaves the old baseline intact. It can't be combined with `--rerun`, which runs only the selected cases.
+- `circuit test --save-baseline` now says on stderr whether the baseline was saved, and if not, why. For example: `Baseline not saved: 1 test errored.` If the baseline file can't be written, `circuit test` exits `2`, while the report keeps the exit code of the tests.
+
+### Fixed
+
+- `--compare` and `--save-baseline` check their names before any test runs. A missing, unreadable or already taken baseline used to crash the run after every test had finished, so a paid live run could be lost.
+- A new baseline appears under its name only once it's written in full, so a full disk no longer leaves a truncated file that blocks the name.
+- Reports are written before the baseline is saved, so a baseline that can't be written no longer costs you the report. A comparison that fails, for example on duplicate case IDs, is now an error in the report instead of a crash.
+- `--save-baseline` with `--watch` no longer crashes when tests rerun. Only the first run can be saved, so if it errors or can't be written, restart the command to try again.
+
 ## [0.10.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.10.0) - 2026-12-22
 
 ### Breaking changes

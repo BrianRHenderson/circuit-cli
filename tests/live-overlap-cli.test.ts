@@ -67,18 +67,18 @@ test('distinguishes a serialized reference from a new overlapping baseline', { t
   expect(result.stdout).not.toContain('this baseline');
   const both = circuit(...compare, '--save-baseline', 'new');
   expect(both.status, both.stderr).toBe(0);
-  expect(both.stdout).toContain('newly saved baseline');
+  expect(both.stdout).toContain('A baseline saved from this run');
   expect(both.stdout).toContain('reference baseline');
   const duplicate = circuit('--maxWorkers=2', '--save-baseline', 'new');
   expect(duplicate.status).toBe(2);
-  expect(duplicate.stdout).not.toContain('newly saved baseline');
+  expect(duplicate.stdout).not.toContain('A baseline saved from this run');
   const bad = join(dir, 'bad.test.js');
   writeFileSync(bad, "throw Error('collection failed')");
   try {
     const skipped = circuit('--maxWorkers=3', '--save-baseline', 'skipped');
     expect(skipped.status).toBe(2);
     expect(skipped.stdout).toContain('Note: live tests');
-    expect(skipped.stdout).not.toContain('newly saved baseline');
+    expect(skipped.stdout).not.toContain('A baseline saved from this run');
   } finally {
     rmSync(bad);
   }
