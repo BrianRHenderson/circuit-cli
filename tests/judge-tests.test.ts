@@ -25,7 +25,7 @@ import { registerJudgeTests } from '../src/judge-tests.js';
 import { assertionScope } from '../src/matchers.js';
 import type { TrialEnvironment } from '../src/trials.js';
 
-// Grouping, skips and after-all hooks as Circuit's own test API supplies them.
+// Grouping and skips as Circuit's own test API supplies them.
 const hostBase = { group: describe, skip: (name: string) => it.skip(name, () => {}) };
 
 const dir = mkdtempSync(join(tmpdir(), 'circuit-judge-tests-'));
