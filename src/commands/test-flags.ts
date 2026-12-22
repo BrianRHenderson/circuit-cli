@@ -62,7 +62,8 @@ const settingFlags = [
 
 export const testFlags = [
   ...settingFlags,
-  { name: '--outputFile', alias: '--output-file', value: '<path>', help: 'Write the machine reporter to a file' },
+  { name: '--output', value: '<format=path>', repeat: true, help: 'Write a json or junit report to a file. Repeatable' },
+  { name: '--outputFile', alias: '--output-file', value: '<path>', help: 'Write the one machine report in --reporter to a file' },
   { name: '--save-baseline', value: '<name>', help: 'Save results as a baseline' },
   { name: '--update-baseline', help: 'With --save-baseline, replace it if it exists' },
   { name: '--compare', value: '<name>', help: 'Compare with a saved baseline' },

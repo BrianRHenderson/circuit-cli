@@ -109,7 +109,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |
-| `Option … was given twice, or with a value it does not take.` | A repeated option, or a value on a switch such as `--verbose=true` | Give it once. For several reporters, use `--reporter terminal,json` |
+| `Option … was given twice, or with a value it does not take.` | A repeated option, or a value on a switch such as `--verbose=true` | Give it once. Only `--output` can be repeated |
 | `Invalid --trials "abc". …` (and other options) | A value the option doesn't accept | Use a value from [the options table](/reference/cli#options) |
 | `Invalid config in …:` | `circuit.config.ts` has an unknown setting or a bad value. Each problem is on its own line | Fix the settings it lists. See [Configuration](/reference/config) |
 | `baselineChecks needs a baseline: …` | Checks are configured but no baseline named | Add `--compare <name>`, or `--save-baseline <name>` to save the first one |
@@ -120,7 +120,8 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Baseline comparison failed: …` | The run couldn't be compared with the `--compare` baseline, for example because two cases share an ID | Fix the cause it names. For duplicate IDs, supply distinct `caseId` values |
 | `--update-baseline requires --save-baseline.` | `--update-baseline` alone | Add `--save-baseline <name>` |
 | `--update-baseline cannot be used with --rerun, which runs only the selected cases.` | Both flags together | Update the baseline from a full run |
-| `Select one machine reporter for --outputFile.` | `--outputFile` with zero or two machine reporters | Use exactly one of `json`, `junit` |
+| `--outputFile needs one machine reporter in --reporter.` | `--outputFile` with zero or two machine reporters | Use `--output json=<path>` or `--output junit=<path>` |
+| `terminal and json would mix on stdout.` | Two reporters without a file, from `--reporter` or `reporters` | Write one of them to a file with `--output` |
 | `runBudget.modelCalls … reached.` or `runBudget.cost … reached: … spent.` | The [run budget](/guide/budgets#run-budgets) refused a call | Raise the limit or make fewer calls |
 | `runBudget.cost … can't be checked: a model call reported no cost, …` | A call under a run budget with a `cost` limit has no cost and no `maxModelCallCost` | [Set `maxModelCallCost`](/guide/budgets#what-a-call-costs) on the judge or adapter |
 | `Lost the run budget: …` | A worker couldn't reach the CLI, which keeps the run budget | Run the tests again. If it repeats, check that local connections to `127.0.0.1` are allowed. |

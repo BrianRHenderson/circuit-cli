@@ -103,7 +103,8 @@ These apply to `test` and `list`, and `--env-file` and `--circuit-config` also t
 | `--file-concurrency <n>` | `fileConcurrency` | Test files at once. `1` runs files one after another. |
 | `--retries <n>` | `retries` | Retries for infrastructure errors |
 | `--reporter <list>` | `reporters` | Comma-separated: `terminal`, `json`, `junit` |
-| `--outputFile <path>` | | Write the machine reporter's output to a file. Also `--output-file`. |
+| `--output <format=path>` | | Write a `json` or `junit` report to a file, besides what is printed. Repeat it for both formats. |
+| `--outputFile <path>` | | Write the one machine report in `--reporter` to a file. Also `--output-file`. |
 | `--save-baseline <name>` | | Save this run as a [baseline](/guide/ci#baselines). Stops before the run if the name already exists. |
 | `--update-baseline` | | With `--save-baseline`, replace the baseline if it exists. Not with `--rerun`. |
 | `--compare <name>` | | Compare with a saved baseline. Stops before the run if it's missing. Required when `baselineChecks` is configured, unless the run saves a baseline. |
@@ -127,10 +128,10 @@ Circuit prints the names of the options it passes on, such as `Passed to Vitest:
 | `json` | The full run report: every case, trial and attempt, findings, metrics, a confidence interval, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced. On one line; see [the JSON report](#the-json-report) |
 | `junit` | JUnit XML with the time of each test. Inconclusive tests are `<skipped type="inconclusive">`. `<system-out>` has the text that the terminal shows for the test, with the paths of its evidence files. |
 
-`--outputFile` requires exactly one of `json` or `junit`. `terminal` can be combined with it:
+`--reporter` chooses what is printed. Use `--output` to write reports to files in the same run. A format with a file isn't printed too. A file that can't be written is named on stderr, and the command exits with `2` once the other reports are written:
 
 ```sh
-npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
+npx circuit test --output json=reports/circuit.json --output junit=reports/circuit.xml
 ```
 
 ### The JSON report
@@ -138,7 +139,7 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 `version` is `2`, and `durationMs` is the time of the whole run. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error` and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
 
 ```sh
-npx circuit test --reporter json --outputFile report.json
+npx circuit test --output json=report.json
 jq '.cases[].report.trials[]?.attempts[-1].records[].output' report.json
 ```
 

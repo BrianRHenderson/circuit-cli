@@ -7,6 +7,8 @@ export interface Flag {
   alias?: `--${string}`;
   /** How help shows the value, such as `<n>`. Without it, the flag takes no value. */
   value?: string;
+  /** Can be given more than once. */
+  repeat?: boolean;
   help: string;
 }
 
@@ -23,6 +25,8 @@ export const commandFlags = (command: { flags: readonly Flag[]; project: boolean
 export interface TakenFlags<Name extends string = string> {
   has(name: Name): boolean;
   value(name: Name): string | undefined;
+  /** Every value of a flag that can be repeated. */
+  values(name: Name): readonly string[];
 }
 
 const spellings = (flags: readonly Flag[]) => flags.flatMap((flag) => (flag.alias ? [flag.name, flag.alias] : [flag.name]));
@@ -31,7 +35,7 @@ const misused = (name: string) => Error('Option ' + name + ' was given twice, or
 
 /** Splits `args` into the values of `flags` and everything else, which keeps its order. */
 export function takeFlags(args: readonly string[], flags: readonly Flag[]): { taken: TakenFlags; rest: string[] } {
-  const values = new Map<string, string | undefined>();
+  const values = new Map<string, string[]>();
   const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -42,12 +46,17 @@ export function takeFlags(args: readonly string[], flags: readonly Flag[]): { ta
       rest.push(arg);
       continue;
     }
-    if (values.has(flag.name) || (equals >= 0 && !flag.value)) throw misused(name);
+    if ((values.has(flag.name) && !flag.repeat) || (equals >= 0 && !flag.value)) throw misused(name);
     const value = !flag.value ? undefined : equals < 0 ? args[++i] : arg.slice(equals + 1);
     if (flag.value && (!value || value.startsWith('--'))) throw Error('Missing value for ' + name);
-    values.set(flag.name, value);
+    values.set(flag.name, [...(values.get(flag.name) ?? []), ...(value ? [value] : [])]);
   }
-  return { taken: { has: (name) => values.has(name), value: (name) => values.get(name) }, rest };
+  const taken: TakenFlags = {
+    has: (name) => values.has(name),
+    value: (name) => values.get(name)?.[0],
+    values: (name) => values.get(name) ?? [],
+  };
+  return { taken, rest };
 }
 
 const normalize = (flag: string) => flag.replaceAll('-', '').toLowerCase();

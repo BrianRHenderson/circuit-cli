@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { commandFlags, nearestFlag, passedToVitest, refuseFlags, refuseLookalikes, takeFlags } from '../src/cli-flags.js';
 import { commandHelp, overview } from '../src/cli-help.js';
 import { commands, findCommand } from '../src/commands/index.js';
@@ -86,15 +87,24 @@ describe('help', () => {
     expect(missing).toEqual([]);
   });
 
-  test('--help works after each command and before the config loads', { timeout: 30000 }, () => {
-    const inspect = cli('inspect', '--help', '--circuit-config', 'missing.ts');
-    expect(inspect.stderr).toBe('');
-    expect(inspect.stdout.trim()).toBe(commandHelp(findCommand('inspect')));
-    expect(cli('help', 'inspect').stdout).toBe(inspect.stdout);
-    for (const topic of ['--help', '-h', 'help']) expect(cli('help', topic).stdout.trim()).toBe(overview(commands));
-    const unknown = cli('help', 'inspekt');
-    expect(unknown.status).toBe(2);
-    expect(unknown.stderr).toContain('Unknown command inspekt. Run circuit --help.');
+  test('--help works after each command and before the config loads', { timeout: 30000 }, async () => {
+    // At the same time, because each one starts a process.
+    const run = async (...args: string[]) => {
+      try {
+        return (await promisify(execFile)(process.execPath, sourceCliArgs(...args))).stdout.trim();
+      } catch (error) {
+        return error as { code: number; stderr: string };
+      }
+    };
+    const [flag, named, unknown, ...own] = await Promise.all([
+      run('inspect', '--help', '--circuit-config', 'missing.ts'),
+      run('help', 'inspect'),
+      run('help', 'inspekt'),
+      ...['--help', '-h', 'help'].map((topic) => run('help', topic)),
+    ]);
+    expect([flag, named]).toEqual(Array(2).fill(commandHelp(findCommand('inspect'))));
+    expect(own).toEqual(Array(3).fill(overview(commands)));
+    expect(unknown).toMatchObject({ code: 2, stderr: expect.stringContaining('Unknown command inspekt. Run circuit --help.') });
   });
 });
 

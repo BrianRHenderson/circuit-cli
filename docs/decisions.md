@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Report files name their format (0.39.0)
+
+- **`--output format=path`, repeated for each file.** One run can then feed both a CI dashboard and a script. **Rejected:** guessing the format from the file's extension, because a typo would silently write the wrong one.
+- **`--outputFile` stays.** It is Vitest's name for the same thing, and existing scripts use it.
+- **Stdout holds one report.** Mixed output can't be parsed, so the command stops before it spends anything on a run.
+
 ## 2026-12-22: `diff` passes on equal evidence (0.38.2)
 
 - **The same gap on both sides is a note.** `diff` compares what was recorded, and a plain function never records its tools, so a rule that needs full coverage could never pass it. The note keeps the limit visible. **Rejected:** a pass without a note, because it would read as proof that the tool calls were the same.
