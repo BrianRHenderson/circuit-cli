@@ -9,11 +9,10 @@ import {
   junit,
   terminal,
   classifyTestOutcome,
-  compareBaseline,
   exitCode,
-  saveBaseline,
   type RunReport,
 } from '../src/report.js';
+import { compareBaseline, saveBaseline } from './support/baselines.js';
 import { runTrials, runAgent, defineAdapter, defineConfig } from '../src/index.js';
 test('preserves exit precedence including infrastructure and no tests', () => {
   expect(exitCode([])).toBe(2);
@@ -77,7 +76,7 @@ test('matches immutable cases by ID and distinguishes missing and changed fixtur
       cases: [row, { ...row, id: 'b' }],
     };
     await saveBaseline(dir, 'v1', before);
-    await expect(saveBaseline(dir, 'v1', before)).rejects.toThrow('EEXIST');
+    await expect(saveBaseline(dir, 'v1', before)).rejects.toThrow('Baseline v1 already exists');
     const after: RunReport = {
       ...before,
       cases: [
@@ -312,7 +311,7 @@ test('baselines round-trip as version 4, load as v2 and v1, and reject bad state
     const bad: Record<string, [string, RegExp]> = {
       proto: [file('{"__proto__":1}'), /state fingerprints/],
       short: [file('{"abc":1}'), /state fingerprints/],
-      zero: [file('{"' + A + '":0}'), /too_small/],
+      zero: [file('{"' + A + '":0}'), /Too small/],
       fraction: [file('{"' + A + '":1.5}'), /expected int/],
       noIgnore: [file('{}', ''), /stateIgnore/],
     };

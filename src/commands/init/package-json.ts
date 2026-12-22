@@ -1,9 +1,10 @@
 // Reads package.json files and rewrites single script values in place, for `circuit init`.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { access, constants, readFile, realpath, rename, rm, stat, open } from 'node:fs/promises';
+import { access, constants, readFile, realpath, rm, stat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorMessage } from '../../records.js';
+import { renameOver } from '../../rename-over.js';
 
 /** Reads a package.json, or undefined when there is none or it can't be read as a JSON object. */
 export async function readPackageJson(dir: string): Promise<Record<string, unknown> | undefined> {
@@ -102,22 +103,4 @@ export async function editScripts<E extends ScriptEdit>(dir: string, edits: read
     result.applied = [];
   }
   return result;
-}
-
-/**
- * Renames `from` over `to`. On Windows an editor, indexer or antivirus that has the file open makes
- * the rename fail with EPERM, EBUSY or EACCES for a moment, so it's retried for up to about a second.
- */
-export async function renameOver(from: string, to: string, check?: () => Promise<void>) {
-  const attempts = 6;
-  for (let attempt = 1; ; attempt++) {
-    await check?.();
-    try {
-      return await rename(from, to);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (attempt >= attempts || !['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '')) throw error;
-      await new Promise((done) => setTimeout(done, 30 * 2 ** attempt));
-    }
-  }
 }

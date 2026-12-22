@@ -1,0 +1,69 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
+
+let sandbox: CliSandbox | undefined;
+let dir: string, cli: string;
+
+beforeAll(() => {
+  sandbox = createCliSandbox('circuit-baseline-cli-');
+  ({ dir, cli } = sandbox);
+  // Leaves a marker when it runs, so a test can tell whether the run started.
+  writeFileSync(join(dir, 'a.test.js'), `
+    import { writeFileSync } from 'node:fs';
+    import { test } from './dist/index.js';
+    test('works', () => {
+      writeFileSync('ran', '');
+      if (process.env.BREAK) throw Object.assign(Error('down'), { name: 'InfrastructureError' });
+    });
+  `);
+}, 60000);
+afterAll(() => sandbox?.remove());
+beforeEach(() => {
+  for (const name of ['ran', 'report.json', '.circuit']) rmSync(join(dir, name), { recursive: true, force: true });
+});
+
+function circuit(args: string[], env: Record<string, string> = {}) {
+  rmSync(join(dir, 'ran'), { force: true });
+  const result = spawnSync(process.execPath, [cli, 'test', ...args], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0', ...env },
+  });
+  return { ...result, ran: existsSync(join(dir, 'ran')) };
+}
+
+test('checks baseline names before running, and replaces one only when asked', { timeout: 60000 }, () => {
+  const first = circuit(['--save-baseline', 'base']);
+  expect(first.status, first.stderr).toBe(0);
+  expect(first.stderr).toContain('Saved baseline base (');
+
+  const again = circuit(['--save-baseline', 'base']);
+  expect(again).toMatchObject({ status: 2, ran: false });
+  expect(again.stderr).toContain('Add --update-baseline to replace it');
+
+  const missing = circuit(['--compare', 'nope']);
+  expect(missing).toMatchObject({ status: 2, ran: false });
+  expect(missing.stderr).toContain('Baseline nope not found');
+
+  const update = circuit(['--save-baseline', 'base', '--update-baseline']);
+  expect(update.status, update.stderr).toBe(0);
+  expect(update.stderr).toContain('Saved baseline base (');
+
+  const alone = circuit(['--update-baseline']);
+  expect(alone).toMatchObject({ status: 2, ran: false });
+  expect(alone.stderr).toContain('--update-baseline requires --save-baseline.');
+});
+
+test('writes the reports even when the baseline is not saved', { timeout: 60000 }, () => {
+  const errored = circuit(['--save-baseline', 'base', '--reporter', 'terminal,json', '--outputFile', 'report.json'], { BREAK: '1' });
+  expect(errored).toMatchObject({ status: 2, ran: true });
+  expect(errored.stdout).toContain('works');
+  expect(errored.stderr).toContain('Baseline not saved: 1 test errored.');
+  expect(JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).cases).toHaveLength(1);
+
+  // The outcome goes to stderr, so JSON on stdout still parses.
+  const json = circuit(['--save-baseline', 'base', '--reporter', 'json']);
+  expect(JSON.parse(json.stdout).exitCode).toBe(0);
+  expect(json.stderr).toContain('Saved baseline base (');
+});

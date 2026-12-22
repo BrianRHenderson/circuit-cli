@@ -1,6 +1,4 @@
 import { redactRecord } from './redaction.js';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { TestReport } from './index.js';
@@ -212,6 +210,10 @@ const baseline = z.discriminatedUnion('version', [
   z.strictObject({ version: z.literal(3), cases: z.array(rowV3) }),
   baselineV4,
 ]);
+/** A saved baseline of any version. */
+export type Baseline = z.infer<typeof baseline>;
+/** What a new baseline holds. */
+export type BaselineData = z.infer<typeof baselineV4>;
 type BaselineRow = z.infer<typeof row> &
   Partial<Pick<z.infer<typeof rowV3>, 'completed' | 'coverage' | 'agents' | 'states'>> &
   Partial<Pick<z.infer<typeof rowV4>, 'stateCounts'>>;
@@ -280,7 +282,7 @@ function agentFingerprints(records: Execution[]) {
 
 const caseAttempts = (c: RunReport['cases'][number]) => c.report?.trials.flatMap((t) => t.attempts) ?? [];
 
-export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
+export function baselineData(run: RunReport, ignoreState?: StateIgnore): BaselineData {
   const rows = run.cases
     .filter((c) => c.verdict !== 'skip')
     .map((c) => {
@@ -324,17 +326,12 @@ export function baselineData(run: RunReport, ignoreState?: StateIgnore) {
     throw Error('Duplicate case ID. Supply distinct caseId values.');
   return baselineV4.parse({ version: 4, stateIgnore: normalizeStateIgnore(ignoreState), cases: rows });
 }
-function baselinePath(directory: string, name: string) {
-  if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid baseline name.');
-  return join(directory, 'baselines', name + '.json');
-}
-export async function saveBaseline(dir: string, name: string, run: RunReport, ignoreState?: StateIgnore) {
-  const path = baselinePath(dir, name);
-  await mkdir(join(dir, 'baselines'), { recursive: true });
-  await writeFile(path, JSON.stringify(baselineData(run, ignoreState), null, 2), {
-    flag: 'wx',
-  });
-  return path;
+/** Checks a baseline's stored JSON. */
+export function parseBaseline(value: unknown): Baseline {
+  const saved = baseline.parse(value);
+  if (new Set(saved.cases.map((row) => row.id)).size !== saved.cases.length)
+    throw Error('Duplicate case ID in baseline.');
+  return saved;
 }
 const rules: {
   rule: keyof BaselineChecks;
@@ -386,17 +383,15 @@ const rules: {
     evaluator: true,
   },
 ];
-export async function compareBaseline(
-  dir: string,
-  name: string,
+/** Compares a run with a saved baseline, case by case. */
+export function compareBaseline(
+  prior: Baseline,
   run: RunReport,
   checks?: BaselineChecks,
   ignoreState?: StateIgnore,
-): Promise<Comparison[]> {
-  const prior = baseline.parse(JSON.parse(await readFile(baselinePath(dir, name), 'utf8'))),
-    current = baselineData(run, ignoreState);
+): Comparison[] {
+  const current = baselineData(run, ignoreState);
   const beforeById = new Map<string, BaselineRow>(prior.cases.map((row) => [row.id, row]));
-  if (beforeById.size !== prior.cases.length) throw Error('Duplicate case ID in baseline.');
   const afterById = new Map<string, BaselineRow>(current.cases.map((row) => [row.id, row]));
   // After a state.ignore edit, count the current run's state again with the baseline's list, so
   // both sides ignore the same paths and a real change in the same run still warns.

@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Baseline names are checked before the run (0.11.0)
+
+- **Check first, save last.** `openBaselines` checks both names and loads the comparison baseline before any test runs. Reports go out before the baseline file is written. **Rejected:** checking only in the run's end handler, which can't give back a finished live run.
+- **Replacing a baseline needs `--update-baseline`.** **Rejected:** replacing by default, since a mistyped name would silently destroy a reference; and a prompt, which CI can't answer.
+- **A baseline that can't be written exits 2, but the report keeps the tests' own exit code.** The report is already out by then, and it describes the tests, not the disk. **Rejected:** writing the baseline first, which is what lost reports before.
+- **In watch mode, only the first run that can be saved is kept.** A rerun may cover only the files that changed. **Rejected:** saving again on each rerun, which could replace a full baseline with a partial one.
+
 ## 2026-12-22: Mock mode blocks unrouted SDK calls (0.10.0)
 
 - **Block at `fetch`.** In mock mode, `wrapOpenAI` and `wrapAnthropic` wrap a copy of the client, made with `withOptions`, whose `fetch` refuses every request. The SDKs' other methods keep their own reference to the client, so replacing methods one by one can't stop them. **Rejected:** a list of blocked methods, which goes stale with each SDK release; patching the global `fetch`, which affects unrelated code and misses clients with their own; and changing the user's client, which would leak into live runs and other tests.

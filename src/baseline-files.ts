@@ -1,0 +1,148 @@
+// Baselines on disk, and what one `circuit test` command does with them.
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { BaselineChecks } from './config.js';
+import { errorMessage } from './records.js';
+import { renameOver } from './rename-over.js';
+import { plural } from './report-terminal.js';
+import {
+  applyBaselineChecks,
+  baselineData,
+  compareBaseline,
+  parseBaseline,
+  type Baseline,
+  type BaselineData,
+  type RunReport,
+} from './report.js';
+import type { StateIgnore } from './state-compare.js';
+
+function baselinePath(directory: string, name: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(name))
+    throw Error('Invalid baseline name. Use only letters, digits, underscores and hyphens.');
+  return join(directory, 'baselines', name + '.json');
+}
+const alreadyExists = (name: string, path: string) =>
+  Error(`Baseline ${name} already exists (${path}). Add --update-baseline to replace it, or use another name.`);
+
+/** Throws when a baseline can't be saved under `name`, so a run can stop before it starts. */
+export function checkBaselineTarget(directory: string, name: string, update = false) {
+  const path = baselinePath(directory, name);
+  if (!update && existsSync(path)) throw alreadyExists(name, path);
+}
+
+/** Saves a baseline and returns its path. An existing one is replaced only with `update`. */
+export async function saveBaseline(
+  directory: string,
+  name: string,
+  data: BaselineData,
+  { update = false }: { update?: boolean } = {},
+) {
+  const path = baselinePath(directory, name);
+  const content = JSON.stringify(data, null, 2);
+  await mkdir(join(directory, 'baselines'), { recursive: true });
+  if (!update) {
+    try {
+      await writeFile(path, content, { flag: 'wx' });
+    } catch (error) {
+      throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? alreadyExists(name, path) : error;
+    }
+    return path;
+  }
+  // Written beside the old file and renamed over it, so a failed write leaves the old one whole.
+  const temporary = `${path}.${process.pid}.tmp`;
+  try {
+    await writeFile(temporary, content);
+    await renameOver(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+  return path;
+}
+
+/** Reads a saved baseline. */
+export async function loadBaseline(directory: string, name: string): Promise<Baseline> {
+  const path = baselinePath(directory, name);
+  if (!existsSync(path)) throw Error(`Baseline ${name} not found (${path}). Save one with --save-baseline ${name}.`);
+  try {
+    return parseBaseline(JSON.parse(await readFile(path, 'utf8')));
+  } catch (error) {
+    const reason = error instanceof z.ZodError ? z.prettifyError(error) : errorMessage(error);
+    throw Error(`Baseline ${name} can't be used (${path}): ${reason}`, { cause: error });
+  }
+}
+
+export interface BaselineOptions {
+  directory: string;
+  /** Name to save the run under. */
+  save?: string;
+  /** Lets `save` replace an existing baseline. */
+  update?: boolean;
+  /** Name of the baseline to compare the run with. */
+  compare?: string;
+  checks?: BaselineChecks;
+  ignoreState?: StateIgnore;
+}
+/** What will be saved once the reports are out, or why nothing will be. */
+export type PendingBaseline = { data: BaselineData } | { reason: string };
+
+/** Why a finished run can't become a baseline, or undefined when it can. */
+function unusableReason(report: RunReport, interrupted: boolean) {
+  if (report.exitCode !== 2) return;
+  if (interrupted) return 'the run was interrupted.';
+  const errored = report.cases.filter((c) => c.verdict === 'error').length;
+  if (errored) return plural(errored, 'test') + ' errored.';
+  return 'the run had ' + plural(report.errors.length, 'error') + '.';
+}
+
+/**
+ * The baselines one command uses. Opening them checks both names, so a bad one stops the command
+ * before any test runs and can't cost a finished, possibly paid, run.
+ */
+export async function openBaselines({ directory, save, update, compare, checks, ignoreState }: BaselineOptions) {
+  if (save) checkBaselineTarget(directory, save, update);
+  const reference = compare ? await loadBaseline(directory, compare) : undefined;
+  let saved = false;
+  const fail = (report: RunReport, message: string) => {
+    report.errors.push(message);
+    report.exitCode = 2;
+  };
+  return {
+    /** Adds the comparison to the report. A failed comparison becomes one of its errors. */
+    compare(report: RunReport) {
+      if (!reference) return;
+      try {
+        applyBaselineChecks(report, compareBaseline(reference, report, checks, ignoreState));
+      } catch (error) {
+        fail(report, 'Baseline comparison failed: ' + errorMessage(error));
+      }
+    },
+    /** Works out what to save, before the reports are written. Undefined when saving wasn't asked for. */
+    prepare(report: RunReport, interrupted: boolean): PendingBaseline | undefined {
+      if (!save) return;
+      // A watch rerun may cover only the files that changed.
+      if (saved) return { reason: 'an earlier run in this watch session already saved it.' };
+      const reason = unusableReason(report, interrupted);
+      if (reason) return { reason };
+      try {
+        return { data: baselineData(report, ignoreState) };
+      } catch (error) {
+        fail(report, 'Baseline not saved: ' + errorMessage(error));
+        return { reason: errorMessage(error) };
+      }
+    },
+    /** Saves what `prepare` returned. Never throws: the reports are out, so it says what happened. */
+    async write(pending: PendingBaseline): Promise<{ message: string; failed: boolean }> {
+      if ('reason' in pending) return { message: 'Baseline not saved: ' + pending.reason, failed: false };
+      try {
+        const path = await saveBaseline(directory, save!, pending.data, { update });
+        saved = true;
+        return { message: `Saved baseline ${save} (${path})`, failed: false };
+      } catch (error) {
+        return { message: 'Baseline not saved: ' + errorMessage(error), failed: true };
+      }
+    },
+  };
+}
