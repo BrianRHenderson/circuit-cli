@@ -69,6 +69,8 @@ export interface ExecutionContext {
   /**
    * Fails the execution with `error` as a `harness` error, even if the agent catches what follows.
    * For adapters and wrappers that have to stop a call Circuit can't control.
+   * Optional so existing hand-written contexts still type-check; `runAgent` always provides it.
+   * Callers must also throw: this doesn't stop the call, and without it only the throw does.
    */
   fault?(error: Error): void;
 }
