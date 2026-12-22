@@ -201,6 +201,22 @@ describe('failed calls', () => {
     const next = agent(async (context) => context.callModel(null, async () => reply(0.1)));
     expect((await run(next, {}, env, 2000)).status).toBe('completed');
   });
+
+  test('a late reply from a call that timed out still counts and stops later calls', async () => {
+    const ledger = new BudgetLedger({ cost: 1 }, { name: 'testBudget' });
+    const env = { ...createEnvironment(), budgets: [ledger] };
+    let answer!: (value: ModelReply) => void;
+    const late = () => new Promise<ModelReply>((resolve) => (answer = resolve));
+    await failure(run(agent(async (context) => context.callModel(null, late)), {}, env, 20));
+    expect(ledger.cost).toBe(0);
+    answer(reply(1.5));
+    await expect.poll(() => ledger.cost).toBe(1.5);
+    const next = agent(async (context) => context.callModel(null, async () => reply(0.1)));
+    expect(await failure(run(next, {}, env))).toMatchObject({
+      origin: 'budget',
+      message: 'Agent failed: testBudget.cost 1 reached: 1.5 spent.',
+    });
+  });
 });
 
 describe('budget stops', () => {
