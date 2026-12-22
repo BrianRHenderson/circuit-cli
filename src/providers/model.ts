@@ -25,8 +25,14 @@ export interface StructuredPrompt {
   schemaName: string;
 }
 
+/** What a caller sets for one call, apart from the prompt. */
+export interface StructuredCallOptions {
+  /** Cancels the request. */
+  signal?: AbortSignal;
+}
+
 /** Sends one prompt to a provider and returns its answer, which is JSON matching the prompt's schema. */
-export type StructuredModel = (prompt: StructuredPrompt) => Promise<TransportReply>;
+export type StructuredModel = (prompt: StructuredPrompt, options?: StructuredCallOptions) => Promise<TransportReply>;
 
 const usageFields = ['tokens', 'inputTokens', 'outputTokens', 'cachedTokens', 'reasoningTokens'] as const;
 
@@ -57,7 +63,10 @@ export function modelEvaluator(
     async evaluate(evidence, requirement, context): Promise<EvaluationFinding> {
       const prompt = judgePrompt(evidence, requirement, context?.brief);
       const call = async () => ({
-        value: await model({ ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' }),
+        value: await model(
+          { ...prompt, schema: verdictReplyJSONSchema, schemaName: 'finding' },
+          { signal: context?.signal },
+        ),
       });
       const reply = context
         ? await context.modelCall(call, maxModelCallCost)

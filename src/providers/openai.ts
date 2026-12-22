@@ -56,11 +56,12 @@ function readCompletion(body: z.infer<typeof completionSchema>): TransportReply 
 export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | 'maxModelCallCost'>): StructuredModel {
   if (!options.model || (!options.apiKey && !options.baseURL)) throw Error('Configure a model and API key explicitly.');
   const url = trimTrailingSlashes(options.baseURL ?? 'https://api.openai.com/v1') + '/chat/completions';
-  return async (prompt) => {
+  return async (prompt, call) => {
     const reply = await postJSON({
       url,
       fetch: options.fetch,
       timeout: options.timeout ?? 30000,
+      signal: call?.signal,
       headers: options.apiKey ? { Authorization: 'Bearer ' + options.apiKey } : {},
       body: {
         model: options.model,

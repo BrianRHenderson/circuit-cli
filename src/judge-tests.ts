@@ -97,6 +97,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
           task: item.task,
           budget: scope?.runBudget,
           appeals: scope?.appeals,
+          signal: scope?.signal,
           redaction: scope?.redaction,
         });
         calibration?.add(item, requirement, record, run, scope?.redaction);

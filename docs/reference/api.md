@@ -67,7 +67,7 @@ runTrials(
 ): Promise<TrialReport>
 ```
 
-The trial lifecycle without a Vitest test. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
+The trial lifecycle without a Vitest test. `timeout` limits each trial here, like `trialTimeout` in a Circuit test. Without it, a trial has no limit. Resolves with a report containing `verdict`, `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `passRate`, `recordedSuccessInterval`, `conclusiveSuccessInterval`, `criticalViolations`, `metrics` and every `trials` outcome. See [Confidence intervals](/guide/trials#confidence-intervals).
 
 ### `processAgent(modulePath, exportName?)`
 
@@ -196,9 +196,9 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `replay(record, check)` | Run `check` on a replay copy and return its result |
 | `safeEvidence(record, redaction?)` | Redact and re-validate a record |
 | `redact(value, redaction?)` | Redact any JSON value |
-| `evaluate(record, criterion, evaluator, redaction?, { task }?)` | Run one [evaluation](/guide/evaluation). `task` is the [task under test](/guide/judges#the-task-under-test). |
+| `evaluate(record, criterion, evaluator, redaction?, { task, signal }?)` | Run one [evaluation](/guide/evaluation). `signal` is passed to the evaluator. The built-in judges stop on it, and a custom one has to use it. `task` is the [task under test](/guide/judges#the-task-under-test). |
 | `isBudgetBlockedFinding(finding)` | True when the run budget stopped the evaluator call, so the inconclusive verdict isn't a judge's. Pass the finding `evaluate` returned, not a copy. |
-| `evaluateRequirements(record, criteria, evaluator, redaction?, { task }?)` | Run several |
+| `evaluateRequirements(record, criteria, evaluator, redaction?, { task, signal }?)` | Run several |
 | `defineJudge({ name, evaluator, instructions?, rubric?, appeal? })` | Define an [AI judge](/guide/judges) for one agent, optionally with an [appeals judge](/guide/appeals) |
 | `AppealError` | Thrown when the appeals judge fails. `original` holds the first verdict. |
 | `anthropicEvaluator({ apiKey, model, baseURL?, maxTokens?, effort?, maxModelCallCost? })` | The built-in [Claude](/guide/judges#claude) judge |
@@ -208,7 +208,7 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |
 | `syntheticRecord({ input, output, toolCalls?, id? })` | A minimal, deterministic execution record for an output that was never recorded. See [Case files](/guide/judge-tests#case-files). |
-| `createStructuredModel({ provider, model, apiKey?, baseURL? })` | A client that sends one prompt and gets JSON in a given shape, keyed like `createEvaluator`. `circuit generate` uses it. |
+| `createStructuredModel({ provider, model, apiKey?, baseURL? })` | A client, `(prompt, { signal }?) => reply`, that sends one prompt and gets JSON in a given shape, keyed like `createEvaluator`. `circuit generate` uses it. |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
 | `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
 | `calibrationReportFromRows(rows, version, redaction?)` | Build a report from outcomes you already have, such as `calibrate(...).rows` |
@@ -216,9 +216,9 @@ Zod schemas for validating your own data: `capabilitySchema`, `messageSchema`, `
 | `parseCalibrationReport(json)` | Parse and validate a saved report |
 | `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `EvaluatorIdentity`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `EvaluatorIdentity`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `StructuredCallOptions`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
 
-An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`. See [Budgets](/guide/evaluation#budgets). It may also set `identity: { provider, model }` (type `EvaluatorIdentity`), which provider evaluators and judges set for you. As an appeals judge, that identity is part of the first judge's hash, so [baselines](/guide/ci) notice when the appeals judge changes.
+An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`: `brief`, `signal` and `modelCall`. See [Budgets](/guide/evaluation#budgets). It may also set `identity: { provider, model }` (type `EvaluatorIdentity`), which provider evaluators and judges set for you. As an appeals judge, that identity is part of the first judge's hash, so [baselines](/guide/ci) notice when the appeals judge changes.
 
 ## `circuit-cli/ai`
 

@@ -130,6 +130,10 @@ const keywordJudge: Evaluator = {
 
 The third argument, `context`, carries `brief`: the test's [task](/guide/judges#the-task-under-test) and, under a judge, the judge's instructions. The built-in judges put both in their prompt. A custom evaluator can use them or ignore them.
 
+### Stopping a slow judge
+
+`context.signal` aborts when the trial ends or reaches its [limit](/guide/budgets#trial-limit). Pass it to `fetch` or your SDK, so the judge stops spending. The built-in judges do this for you.
+
 ### Budgets
 
 When a [run budget](/guide/budgets#run-budgets) is configured, an evaluator's model calls count against it. A custom evaluator that calls a model must declare `budgetAware: true` and send each request through the `context` passed as the third argument:
@@ -140,7 +144,7 @@ const judge: Evaluator = {
   async evaluate(evidence, criterion, context) {
     const verdict = await context!.modelCall(
       async () => {
-        const response = await callMyJudge(evidence, criterion);
+        const response = await callMyJudge(evidence, criterion, { signal: context!.signal });
         return { value: response.finding, cost: response.cost, source: 'provider' };
       },
       0.02, // guaranteed maximum cost of this call

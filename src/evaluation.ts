@@ -25,6 +25,8 @@ export interface EvaluationContext {
   ): Promise<T>;
   /** Context from the test author. Model judges put it in their prompt; others may ignore it. */
   brief?: Readonly<JudgeBrief>;
+  /** Aborts when the trial ends or times out. Pass it to anything slow, so a judge stops spending. */
+  signal?: AbortSignal;
 }
 /** Which model gives an evaluator's verdicts, known before it runs. */
 export interface EvaluatorIdentity {
@@ -49,6 +51,11 @@ export interface Evaluator {
 export interface EvaluationScope {
   /** What the test asked the agent to do. Passed to the evaluator in `context.brief`. */
   task?: string;
+  /**
+   * Passed to the evaluator, and no model call starts once it aborts. The built-in judges cancel their
+   * request on it; a custom evaluator has to use it itself. Circuit tests pass the trial's signal.
+   */
+  signal?: AbortSignal;
   /** The run's `maxAppeals` counter. Circuit tests set it when the CLI coordinates the run. */
   appeals?: { endpoint: BudgetEndpoint; generation: string };
   /** The run budget that evaluator model calls count against. Circuit tests set it. */
@@ -80,42 +87,56 @@ export async function evaluate(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
-  const { budget, task, appeals } = scopeOf(scope);
+  const { budget, task, appeals, signal } = scopeOf(scope);
   const appeal = appealOf(evaluator);
   if (appealSample && !appeal) throw Error('appealSample needs a judge with an appeal.');
   const brief = briefFor(task, options);
   const packet = safeEvidence(execution, options);
-  const ask = (judge: Evaluator, judgeBrief: Readonly<JudgeBrief>) =>
-    consult(judge, { execution, packet, requirement, brief: judgeBrief, budget, options });
+  const ask = (judge: Evaluator, judgeBrief: Readonly<JudgeBrief>, onNeverStarted?: () => Promise<void>) =>
+    consult(judge, { execution, packet, requirement, brief: judgeBrief, budget, signal, onNeverStarted, options });
 
   const first = await ask(evaluator, brief);
   if ('blocked' in first) return budgetVerdict(first.blocked, requirement, packet, options);
   if (!appeal) return first.finding;
   const rate = appealRate(appealSample ?? appeal.sample, first.finding.verdict);
   if (!picked(rate)) return first.finding;
-  if (appeals && !(await appealCounter(appeals, 'appeal')))
-    return skipped(first.finding, rate, 'max-appeals');
+  // No slot is taken for an appeal that can no longer start.
+  if (signal?.aborted) throw new AppealError(first.finding, signal.reason);
+  const slot = appealSlot(appeals);
+  if (!(await slot.take())) return skipped(first.finding, rate, 'max-appeals');
   const appealBrief = briefWithInstructions(brief, appeal.instructions);
   let second: Consultation;
   try {
-    second = await ask(appeal.judge, appealBrief);
+    second = await ask(appeal.judge, appealBrief, slot.giveBack);
   } catch (error) {
     throw new AppealError(first.finding, error);
   }
   if ('blocked' in second) {
     // The call never started, so it doesn't use up one of maxAppeals.
-    if (appeals) await appealCounter(appeals, 'release-appeal');
+    await slot.giveBack();
     return skipped(first.finding, rate, 'budget');
   }
   return decided(first.finding, second.finding, rate);
 }
 
-/** Takes one of the run's `maxAppeals`, or gives back one whose call never started. */
-async function appealCounter(
-  { endpoint, generation }: NonNullable<EvaluationScope['appeals']>,
-  action: 'appeal' | 'release-appeal',
-) {
-  return !!(await budgetRequest(endpoint, { action, generation })).admitted;
+/** One of the run's `maxAppeals`. Given back at most once, when its call never started. */
+function appealSlot(appeals: EvaluationScope['appeals']) {
+  let held = false;
+  const request = ({ endpoint, generation }: NonNullable<typeof appeals>, action: 'appeal' | 'release-appeal') =>
+    budgetRequest(endpoint, { action, generation });
+  return {
+    /** False when the run has no appeal left. */
+    async take() {
+      if (!appeals) return true;
+      held = !!(await request(appeals, 'appeal')).admitted;
+      return held;
+    },
+    async giveBack() {
+      if (!appeals || !held) return;
+      held = false;
+      await request(appeals, 'release-appeal');
+    },
+  };
 }
 type Requirement = Omit<Criterion, 'appealSample'>;
 interface EvaluationRequest {
@@ -124,17 +145,42 @@ interface EvaluationRequest {
   requirement: Requirement;
   brief: Readonly<JudgeBrief>;
   budget?: EvaluationScope['budget'];
+  signal?: AbortSignal;
+  /** Called when the signal aborted before this evaluator started any call. */
+  onNeverStarted?: () => Promise<void>;
   options?: Redaction;
 }
 type Consultation = { finding: EvaluationFinding } | { blocked: BudgetBlockedError };
 
+/** Decides whether one evaluator's model calls may still start, and remembers whether any did. */
+function callGate(signal?: AbortSignal) {
+  let closed = false,
+    started = false,
+    refused = false;
+  return {
+    assertOpen() {
+      if (closed) throw Error('Evaluation has ended');
+      refused ||= !!signal?.aborted;
+      signal?.throwIfAborted();
+    },
+    start() {
+      started = true;
+    },
+    /** True when the signal's abort stopped every call this evaluator tried to make. */
+    neverStarted: () => refused && !started,
+    close() {
+      closed = true;
+    },
+  };
+}
+
 /** Runs one evaluator with a budget-tracked context and checks its finding. */
 async function consult(evaluator: Evaluator, request: EvaluationRequest): Promise<Consultation> {
-  const { execution, packet, requirement, brief, budget, options } = request;
+  const { execution, packet, requirement, brief, budget, signal, options } = request;
+  const gate = callGate(signal);
   let blocked: BudgetBlockedError | undefined;
   let budgetFailure: unknown;
   let pendingCalls = 0;
-  let acceptingCalls = true;
   const budgetOperation = async (endpoint: BudgetEndpoint, command: Parameters<typeof budgetRequest>[1]) => {
     try {
       return await budgetRequest(endpoint, command);
@@ -144,13 +190,26 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
       throw error;
     }
   };
+  // A call can close while the coordinator answers. Nothing was sent, so release its reservation.
+  const openOrRelease = async (endpoint: BudgetEndpoint, release: Parameters<typeof budgetRequest>[1]) => {
+    try {
+      gate.assertOpen();
+    } catch (error) {
+      await budgetOperation(endpoint, release);
+      throw error;
+    }
+  };
   const context: EvaluationContext = {
     brief,
+    signal,
     async modelCall(call, maximum) {
-      if (!acceptingCalls) throw Error('Evaluation has ended');
+      gate.assertOpen();
       pendingCalls++;
       try {
-        if (!budget) return (await call()).value;
+        if (!budget) {
+          gate.start();
+          return (await call()).value;
+        }
         const { endpoint, generation } = budget;
         const id = JSON.stringify({
           run: generation,
@@ -168,15 +227,9 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
           category: 'evaluator',
           maximum,
         });
-        if (!acceptingCalls) {
-          await budgetOperation(endpoint, { action: 'cancel', generation, id });
-          throw Error('Evaluation has ended');
-        }
+        await openOrRelease(endpoint, { action: 'cancel', generation, id });
         await budgetOperation(endpoint, { action: 'dispatch', generation, id });
-        if (!acceptingCalls) {
-          await budgetOperation(endpoint, { action: 'settle', generation, id });
-          throw Error('Evaluation has ended');
-        }
+        await openOrRelease(endpoint, { action: 'settle', generation, id, cost: 0 });
         let reply;
         try {
           try {
@@ -185,6 +238,7 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
             budgetFailure = error;
             throw error;
           }
+          gate.start();
           reply = await call();
         } catch (error) {
           await budgetOperation(endpoint, { action: 'settle', generation, id });
@@ -199,18 +253,22 @@ async function consult(evaluator: Evaluator, request: EvaluationRequest): Promis
   };
   let evaluated: unknown;
   try {
+    gate.assertOpen();
     if (budget && !evaluator.budgetAware)
       throw new BudgetBlockedError('Evaluator must declare budget-aware model dispatch');
     evaluated = await evaluator.evaluate(packet, requirement, context);
-    acceptingCalls = false;
+    gate.close();
     if (budgetFailure) throw budgetFailure;
     if (blocked) throw blocked;
     if (pendingCalls) throw Error('Evaluator returned with unfinished model calls');
   } catch (error) {
-    acceptingCalls = false;
+    gate.close();
     if (budgetFailure) throw budgetFailure;
     if (!(error instanceof BudgetBlockedError)) throw error;
     return { blocked: error };
+  } finally {
+    // The abort is what the caller needs to see, so a failure to tidy up after it stays quiet.
+    if (gate.neverStarted()) await request.onNeverStarted?.().catch(() => {});
   }
   return { finding: checked(evaluated, requirement, packet, options) };
 }

@@ -22,7 +22,8 @@ import { redact, safeEvidence, storeExecution, type Evaluator } from './evidence
 import { assertionScope, InconclusiveError } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
-import { liveCapabilityMessage, MAX_TIMER_MS } from './internal.js';
+import { liveCapabilityMessage } from './internal.js';
+import { testLimit, trialLimit } from './trial-limits.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
 import type { AnyJudge } from './judge-shape.js';
@@ -179,10 +180,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     if (!runBudgetEndpoint && needsBudgetCoordinator(config.runBudget))
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
-    const timeout = Math.min(
-      MAX_TIMER_MS,
-      config.timeout * Math.ceil(config.trials / config.concurrency) * (1 + config.retries) + 5000,
-    );
+    const timeout = testLimit(config);
     async function execute(ctx: TestContext, fn: Callback) {
       const testId = stableId(taskPath(ctx.task), caseId),
         ledger = new BudgetLedger(config.testBudget);
@@ -272,6 +270,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             await assertionScope.run(
               {
                 findings: env.findings,
+                signal: env.signal,
                 redaction: config.redaction,
                 evaluator,
                 task,
@@ -291,7 +290,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           },
           {
             ...config,
-            timeout: Math.min(MAX_TIMER_MS, config.timeout + 500),
+            timeout: trialLimit(config),
             signal: ctx.signal,
             setup,
             finalize,
