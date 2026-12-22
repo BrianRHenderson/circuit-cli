@@ -1,6 +1,7 @@
 import { describe, expect as vitestExpect, test } from 'vitest';
 import { createEnvironment, dataset, defineAdapter, expect, findingsFor, runAgent, type Execution } from '../src/index.js';
 import { describeExpected } from '../src/asymmetric.js';
+import { assertionScope } from '../src/matchers.js';
 
 const saver = defineAdapter({
   name: 'saver',
@@ -59,6 +60,79 @@ describe('Vitest matchers inside expected values', () => {
     vitestExpect(describeExpected(cycle, String)).toBe(cycle);
     const record = await saved();
     vitestExpect(() => expect(record).toHaveCalledToolWith('save', { id: undefined })).toThrow('$.expected.id');
+  });
+});
+
+describe('redaction inside matchers', () => {
+  const login = { user: 'ada', password: 'hunter3', pin: '4921', note: 'code zebra-42' };
+  const redaction = { keys: ['pin'], secrets: ['zebra-42'] };
+  const agent = defineAdapter({
+    name: 'login',
+    capabilities: { tools: 'complete', models: 'complete' },
+    execute: (_: null, { callTool }) => callTool('login', { logins: [login] }),
+  });
+  async function loggedIn() {
+    const env = createEnvironment();
+    env.tools.mock('login', {});
+    return runAgent(agent, { input: null }, env);
+  }
+  /** Fails a negated check on `expected`, and returns the message and the stored text. */
+  async function described(expected: unknown) {
+    const record = await loggedIn();
+    let message = '';
+    assertionScope.run({ findings: [], redaction }, () => {
+      try {
+        expect(record).not.toHaveCalledToolWith('login', expected);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+    });
+    return { message, stored: JSON.stringify(lastFinding(record).expected) };
+  }
+
+  test('covers built-in keys, configured keys and secrets, however deeply nested', async () => {
+    const matcher = vitestExpect.objectContaining({
+      logins: vitestExpect.arrayContaining([
+        vitestExpect.objectContaining({
+          password: 'hunter3',
+          pin: '4921',
+          note: vitestExpect.stringContaining('zebra-42'),
+          user: vitestExpect.anything(),
+        }),
+        vitestExpect.objectContaining({ note: vitestExpect.stringMatching('zebra-42') }),
+      ]),
+    });
+    const { message, stored } = await described(matcher);
+    for (const text of [message, stored]) {
+      vitestExpect(text).toContain('[REDACTED]');
+      vitestExpect(text).not.toMatch(/hunter3|4921|zebra/);
+    }
+    // The test's own matcher is untouched.
+    vitestExpect(matcher.asymmetricMatch({ logins: [login] })).toBe(true);
+  });
+
+  test('keeps inverse matchers, patterns, dates, types and schemas readable', async () => {
+    const schema = { '~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } };
+    const { stored } = await described({
+      logins: [
+        {
+          ...login,
+          password: vitestExpect.not.stringContaining('x'),
+          user: vitestExpect.stringMatching(/^a/),
+          pin: vitestExpect.any(String),
+          note: vitestExpect.not.objectContaining({ password: 'hunter3' }),
+          day: vitestExpect.not.schemaMatching(schema),
+        },
+      ],
+    });
+    vitestExpect(stored).toContain('StringMatching /^a/');
+    vitestExpect(stored).toContain('ObjectNotContaining');
+    vitestExpect(stored).toContain('SchemaNotMatching');
+    vitestExpect(stored).not.toContain('hunter3');
+    const dated = await described({ logins: [vitestExpect.objectContaining({ user: 'ada', at: new Date(0) })] });
+    vitestExpect(dated.stored).toContain('1970-01-01');
+    const typed = await described({ logins: [vitestExpect.objectContaining({ user: vitestExpect.any(String) })] });
+    vitestExpect(typed.stored).toContain('Any<String>');
   });
 });
 

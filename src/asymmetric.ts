@@ -8,6 +8,37 @@ export function isAsymmetric(value: unknown): value is AsymmetricMatcher {
   );
 }
 
+const isSchema = (sample: unknown) => !!sample && typeof sample === 'object' && '~standard' in sample;
+// Tags, not `instanceof`: a test's values can come from another realm.
+const tag = (value: object) => Object.prototype.toString.call(value);
+
+/** A copy, because the test's matcher is used again, for example in the next trial. */
+function withSample(matcher: AsymmetricMatcher, rewrite: (sample: unknown) => unknown) {
+  const { sample } = matcher as { sample?: unknown };
+  // `expect.anything()` has no sample, and a schema is code that a walk would break.
+  if (sample === undefined || isSchema(sample)) return matcher;
+  return Object.assign(Object.create(Object.getPrototypeOf(matcher) as object), matcher, {
+    sample: rewrite(sample),
+  }) as AsymmetricMatcher;
+}
+
+/** A pattern stays a pattern unless `rewrite` changes its text. */
+function rewritePattern(pattern: object, rewrite: (text: unknown) => unknown) {
+  const text = String(pattern),
+    changed = rewrite(text);
+  return changed === text ? pattern : changed;
+}
+
+/**
+ * For a walk that rewrites what matchers hold: handles the values that a walk of plain data would
+ * break. Returns nothing for plain data, which the caller walks itself.
+ */
+export function rewriteSpecial(value: object, rewrite: (inner: unknown) => unknown): { value: unknown } | undefined {
+  if (isAsymmetric(value)) return { value: withSample(value, rewrite) };
+  if (tag(value) === '[object RegExp]') return { value: rewritePattern(value, rewrite) };
+  if (tag(value) === '[object Date]') return { value };
+}
+
 /**
  * `value` with each asymmetric matcher replaced by its text, such as `Any<String>`, so that a
  * finding can hold it. Anything else is returned as it is, for the evidence check to judge.

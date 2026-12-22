@@ -1,4 +1,4 @@
-import { redactRecord } from './redaction.js';
+import { redactMatcher, redactRecord } from './redaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'vitest';
 import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
@@ -375,10 +375,11 @@ function isCriticalRequirement([criterion]: unknown[]) {
 }
 function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => boolean) {
   return function (this: MatcherContext, subject: unknown, ...args: unknown[]) {
-    const describe = (expected: AsymmetricMatcher) => this.utils.stringify(expected, undefined, { min: true });
     const start = performance.now(),
       negated = !!this.isNot,
       scope = assertionScope.getStore();
+    const describe = (expected: AsymmetricMatcher) =>
+      this.utils.stringify(redactMatcher(expected, scope?.redaction), undefined, { min: true });
     function publish(verdict: Verdict, result: MatchResult, critical = false) {
       const finding = snapshot(
         redactRecord(
