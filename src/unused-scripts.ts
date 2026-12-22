@@ -1,6 +1,7 @@
 // Scripted replies a trial never used. They often mean the agent stopped early or took another path,
 // which nothing else in a passing test would show.
 import type { Environment, ModelController } from './controllers.js';
+import { TrialFailure } from './internal.js';
 
 export interface UnusedScripts {
   /** Model replies that no call used. */
@@ -34,10 +35,7 @@ export function describeUnused({ modelReplies, toolReplies }: UnusedScripts) {
   ].join(', ');
 }
 
-/** Fails a trial under `strictScripts`. The name makes it count as a failure, not as an error. */
-export class UnusedScriptsError extends Error {
-  constructor(unused: UnusedScripts) {
-    super(`Scripted replies were not used: ${describeUnused(unused)}. The agent made fewer calls than the test expects. Remove the extra replies, or turn off strictScripts.`);
-    this.name = 'CircuitFailure';
-  }
+/** The failure of a trial under `strictScripts`. */
+export function unusedScriptsFailure(unused: UnusedScripts) {
+  return new TrialFailure(`Scripted replies were not used: ${describeUnused(unused)}. The agent made fewer calls than the test expects. Remove the extra replies, or turn off strictScripts.`);
 }

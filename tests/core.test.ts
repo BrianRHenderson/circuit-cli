@@ -160,7 +160,7 @@ describe('controlled tools', () => {
     expect(result.events.map((e) => e.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
   test('blocks forbidden and unmocked tools before execution', async ({ run, tools }) => {
-    tools.forbid('read');
+    tools.forbid('read', { allowAttempt: true });
     try {
       await run(agent, { input: 'x' });
       throw new Error('expected failure');

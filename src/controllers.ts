@@ -56,7 +56,9 @@ function ownCopy(value: unknown) {
 }
 export class ToolController {
   private entries = new Map<string, Entry>();
-  private forbidden = new Set<string>();
+  /** Forbidden tools, and whether an attempt to call one is allowed. */
+  private forbidden = new Map<string, boolean>();
+  private attempted = new Set<string>();
   private real = new Map<string, ToolHandler>();
   mock(name: string, value?: unknown) {
     const entry: Entry = { queue: [], delayMs: 0 };
@@ -71,8 +73,16 @@ export class ToolController {
   intercept(name: string, handler: ToolHandler) {
     this.real.set(name, handler);
   }
-  forbid(name: string) {
-    this.forbidden.add(name);
+  /**
+   * Blocks the tool. In a Circuit test, an attempt to call it also fails the trial, even when the
+   * agent handles the error. `allowAttempt` only blocks, for a test of how the agent recovers.
+   */
+  forbid(name: string, { allowAttempt = false }: { allowAttempt?: boolean } = {}) {
+    this.forbidden.set(name, allowAttempt);
+  }
+  /** Forbidden tools that were called without `allowAttempt`. */
+  forbiddenAttempts() {
+    return [...this.attempted];
   }
   /** One-time results that no call has used, for each tool that has any. */
   unused() {
@@ -88,9 +98,14 @@ export class ToolController {
           'Add tools.intercept(' + JSON.stringify(name) + ', handler).',
       );
   }
+  /** `blockedReason` for a real call, which remembers a forbidden attempt. */
+  refuse(name: string, mode: 'mock' | 'live' = 'mock') {
+    if (this.forbidden.get(name) === false) this.attempted.add(name);
+    return this.blockedReason(name, mode);
+  }
   async invoke(name: string, input: unknown, signal: AbortSignal, mode: 'mock' | 'live' = 'mock') {
     signal.throwIfAborted();
-    const blocked = this.blockedReason(name, mode);
+    const blocked = this.refuse(name, mode);
     if (blocked) throw blocked;
     if (mode === 'live') return this.real.get(name)!(input, signal);
     const entry = this.entries.get(name)!;

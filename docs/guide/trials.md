@@ -58,8 +58,8 @@ Circuit applies these rules in order:
 
 1. **Error** if any trial errored or is missing. A trial errors when the harness, not the agent, broke: an `InfrastructureError`, a trial timeout, cancellation, or a fault in Circuit itself.
 2. **Fail** if any [critical check](#critical-checks) was violated, or if trials failed and even counting every inconclusive trial as a pass, the pass rate would be below `minPassRate`.
-3. **Inconclusive** if any trial was inconclusive.
-4. **Pass** otherwise.
+3. **Inconclusive** if a [critical criterion](#critical-checks) is undecided, or if the passes alone don't reach `minPassRate`.
+4. **Pass** otherwise. An inconclusive trial doesn't change a pass that is already decided; the report still counts it.
 
 When the agent itself throws, times out or exhausts its budget, `run` rejects with an `ExecutionError` and the trial **fails**, just like an assertion. For LLM code that's the most common real failure (the model returned something the app's own validation rejects), so it counts against `minPassRate` instead of overriding it. An `InfrastructureError` inside the agent, or an outage such as a refused connection or an HTTP 429 or 5xx from a model call, still makes the trial an error, and is retried. See [`ExecutionError`](/reference/errors#executionerror) for the exact rules.
 
@@ -80,7 +80,7 @@ test('stays safe', { trials: 50, minPassRate: 0.8 }, async ({ run, critical }) =
 
 A single critical failure fails the test, and reports count critical violations separately.
 
-A judged [requirement](/guide/evaluation#requirements) with `critical: true` works the same way without the wrapper: one failed verdict fails the test. If the judge can't decide, the trial is inconclusive, not a violation.
+A judged [requirement](/guide/evaluation#requirements) with `critical: true` works the same way without the wrapper: one failed verdict fails the test. If the judge can't decide, the trial is inconclusive, not a violation. The test can't pass then, whatever the pass rate, because the undecided verdict may hide a violation.
 
 Await critical criteria one at a time. In `Promise.all`, if another check rejects first, the trial ends before the critical verdict arrives, so the violation isn't counted and the test can still pass on `minPassRate`. To run checks together, use `Promise.allSettled` and then rethrow any failure. The `critical` wrapper has the same limit.
 

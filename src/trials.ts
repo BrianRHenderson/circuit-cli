@@ -11,11 +11,12 @@ import {
 } from './core.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
-import { unusedScripts, UnusedScriptsError, type UnusedScripts } from './unused-scripts.js';
+import { unusedScripts, unusedScriptsFailure, type UnusedScripts } from './unused-scripts.js';
 import {
   ConfigurationError,
   MAX_TIMER_MS,
   raceAbort,
+  TrialFailure,
   verdictForName,
   partialField,
   tokenFields,
@@ -240,6 +241,14 @@ export function wilsonInterval(successes: number, total: number) {
       successes === total ? 1 : Math.min(1, (center + margin) / denominator),
   };
 }
+/** A failure for the forbidden tools the agent tried to call, or undefined when there are none. */
+function forbiddenAttempt({ tools }: Environment) {
+  const names = tools.forbiddenAttempts().map((name) => JSON.stringify(name));
+  if (!names.length) return undefined;
+  return new TrialFailure(
+    `The agent tried to call forbidden ${names.length === 1 ? 'tool' : 'tools'} ${names.join(', ')}. If the test expects that, use tools.forbid(${names[0]}, { allowAttempt: true }).`,
+  );
+}
 export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate = 1) {
   const count = (v: Verdict) => outcomes.filter((o) => o.verdict === v).length;
   const passed = count('pass'),
@@ -248,13 +257,17 @@ export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate
     inconclusive = count('inconclusive'),
     missing = planned - outcomes.length;
   const passRate = passed / planned,
-    criticalViolations = outcomes.filter((o) => o.critical).length;
+    criticalViolations = outcomes.filter((o) => o.critical).length,
+    // An undecided critical criterion may hide a violation, and that would fail the test at any rate.
+    undecidedCritical = outcomes.some(
+      (o) => o.verdict !== 'pass' && o.findings.some((f) => f.critical && f.verdict === 'inconclusive'),
+    );
   const verdict: Verdict =
     errors || missing
       ? 'error'
       : criticalViolations || (failed && (passed + inconclusive) / planned < minPassRate)
         ? 'fail'
-        : inconclusive
+        : undecidedCritical || passRate < minPassRate
           ? 'inconclusive'
           : 'pass';
   return {
@@ -371,12 +384,17 @@ export async function runTrials(
         if (fault !== undefined) throw fault;
         markCritical();
         const unused = markUnused();
+        const forbidden = forbiddenAttempt(env);
+        if (forbidden) throw forbidden;
         if (result.critical) result.verdict = 'fail';
-        else if (unused && options.strictScripts) throw new UnusedScriptsError(unused);
+        else if (unused && options.strictScripts) throw unusedScriptsFailure(unused);
       } catch (thrown) {
-        const error = fault ?? thrown;
+        let error = fault ?? thrown;
         markCritical();
         markUnused();
+        const forbidden = forbiddenAttempt(env);
+        // The attempt is certain, so an undecided check doesn't leave the trial undecided.
+        if (forbidden && classify(error) === 'inconclusive') error = forbidden;
         result.verdict = classify(error);
         if (error instanceof ConfigurationError) {
           result.configurationError = true;
@@ -385,7 +403,7 @@ export async function runTrials(
         result.error = serializeError(error).message;
         const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
         if (evidence) result.evidenceError = evidence;
-        retryable = isInfrastructureError(error) && !result.critical && !blocked;
+        retryable = isInfrastructureError(error) && !result.critical && !forbidden && !blocked;
       } finally {
         clearTimeout(timer);
         abort.abort();

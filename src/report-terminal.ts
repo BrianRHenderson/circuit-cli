@@ -185,7 +185,8 @@ function trialLines(report: Report, verbose: boolean): string[] {
       if (a.verdict !== 'pass') {
         const findings = a.findings.filter((f) => f.verdict !== 'pass');
         // A failed matcher's error repeats its finding, so compact mode prints only the finding.
-        const cause = partial ? '' : verbose || a.evidenceError || !findings.length ? a.error ?? '' : '';
+        const repeated = findings.some((f) => a.error?.includes(f.explanation));
+        const cause = partial ? '' : verbose || a.evidenceError || !repeated ? a.error ?? '' : '';
         const label = partial
           ? 'Trial ' + t.trial + ' blocked' + (a.records.length ? ' after ' + a.records.length + (a.records.length === 1 ? ' execution' : ' executions') : '')
           : single && !verbose ? '' : 'Trial ' + t.trial + ' ' + a.verdict + ' ';

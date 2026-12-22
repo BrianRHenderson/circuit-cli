@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.21.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.21.0) - 2026-12-22
+
+### Breaking changes
+
+- A trial fails when the agent calls a tool that the test forbids with `tools.forbid`. The call was always blocked, but an agent that handled the error could still pass. For a test of how the agent recovers, use `tools.forbid(name, { allowAttempt: true })`.
+- A test passes once its passes reach `minPassRate`, even if other trials are inconclusive. One unclear trial used to make the whole test inconclusive (exit code 3). Errors, missing trials and critical violations still block a pass, and so does an undecided critical criterion.
+
+### Fixed
+
+- The compact terminal report prints a trial's error when none of its findings explain it.
+
 ## [0.20.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.20.0) - 2026-12-22
 
 ### Breaking changes

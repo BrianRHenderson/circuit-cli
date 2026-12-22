@@ -74,6 +74,13 @@ describe('critical criteria', () => {
     expect(report).toMatchObject({ verdict: 'inconclusive', criticalViolations: 0 });
   });
 
+  test('an undecided verdict keeps the test open when the pass rate is met, since it may be a violation', async () => {
+    const undecided = (requirement: typeof critical | string) =>
+      trials(async () => circuitExpect(await record()).toMeetCriterion(requirement, judge('inconclusive')));
+    expect(await undecided(critical)).toMatchObject({ verdict: 'inconclusive', passed: 2 });
+    expect(await undecided('Is polite.')).toMatchObject({ verdict: 'pass', passed: 2, inconclusive: 1 });
+  });
+
   test('an outage after a caught failure is an error that still counts, without a retry', async () => {
     const report = await trials(async () => {
       await circuitExpect(await record()).toMeetCriterion(critical, judge('fail')).catch(() => {});

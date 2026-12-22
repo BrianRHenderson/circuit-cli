@@ -276,7 +276,7 @@ unit('limits concurrency, retries only infrastructure and retains the denominato
   );
   expect(peak).toBe(2);
   expect(report).toMatchObject({
-    verdict: 'inconclusive',
+    verdict: 'pass',
     passRate: 0.5,
     failed: 1,
     passed: 2,
@@ -284,6 +284,10 @@ unit('limits concurrency, retries only infrastructure and retains the denominato
   });
   expect(report.trials[0]!.attempts).toHaveLength(2);
   expect(report.trials[1]!.attempts).toHaveLength(1);
+  // One more pass is needed, and the undecided trial could be it.
+  expect(aggregate(report.trials, 4, 0.75)).toMatchObject({ passRate: 0.5, verdict: 'inconclusive' });
+  // Even that one wouldn't be enough.
+  expect(aggregate(report.trials, 4, 0.8)).toMatchObject({ verdict: 'fail' });
   expect(aggregate(report.trials, 5, 0.2)).toMatchObject({ missing: 1, passRate: 0.4, verdict: 'error' });
   const critical = await runTrials(
     async (env, n) => {
