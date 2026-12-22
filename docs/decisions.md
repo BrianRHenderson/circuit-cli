@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Unused scripted replies are reported (0.18.0)
+
+- **Reported by default, a failure only with `strictScripts`.** Existing suites may script spare replies on purpose. **Rejected:** failing by default, which would break those suites over a test's setup instead of the agent.
+- **Only one-time replies count.** A fallback such as `tools.mock(name, value)` says what happens if the tool is called, not that it must be.
+- **An attempt with a live run is left out.** Live runs never use scripts, so a test written for both modes would always have some left.
+- **A function given to `model.respond` answers one call.** It is one step in the script, like every other reply, so it can be left unused as well. **Rejected:** a function that answers every call, as `tools.mock` has, because it would hide an agent that loops.
+
 ## 2026-12-22: Text next to tool calls stays in the record (0.17.1)
 
 - **`tool_calls` responses get an optional `text`.** One model reply stays one event. **Rejected:** a separate output event for the text, because it would break the link between the text and the calls it explains.
