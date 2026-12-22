@@ -12,10 +12,15 @@ beforeAll(() => {
   ({ dir, cli } = sandbox);
   // Leaves a marker when it runs, so a test can tell whether the run started.
   writeFileSync(join(dir, 'a.test.js'), `
-    import { writeFileSync } from 'node:fs';
+    import { mkdirSync, writeFileSync } from 'node:fs';
     import { test } from './dist/index.js';
     test('works', () => {
       writeFileSync('ran', '');
+      // Takes the baseline's name during the run, so the write after the reports fails.
+      if (process.env.TAKE_NAME) {
+        mkdirSync('.circuit/baselines', { recursive: true });
+        writeFileSync('.circuit/baselines/base.json', '{}');
+      }
       if (process.env.BREAK) throw Object.assign(Error('down'), { name: 'InfrastructureError' });
     });
   `);
@@ -70,4 +75,11 @@ test('writes the reports even when the baseline is not saved', { timeout: 60000 
   const json = circuit(['--save-baseline', 'base', '--reporter', 'json']);
   expect(JSON.parse(json.stdout).exitCode).toBe(0);
   expect(json.stderr).toContain('Saved baseline base (');
+});
+
+test('exits 2 when the baseline cannot be written, while the report keeps the exit code of the tests', { timeout: 60000 }, () => {
+  const result = circuit(['--save-baseline', 'base', '--reporter', 'json'], { TAKE_NAME: '1' });
+  expect(result).toMatchObject({ status: 2, ran: true });
+  expect(JSON.parse(result.stdout).exitCode).toBe(0);
+  expect(result.stderr).toContain('Baseline not saved: Baseline base already exists');
 });

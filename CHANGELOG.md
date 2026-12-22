@@ -5,7 +5,7 @@
 ### Added
 
 - `--update-baseline` lets `--save-baseline` replace an existing baseline. The new file is swapped in only once it's written in full, so a failed write leaves the old baseline intact. It can't be combined with `--rerun`, which runs only the selected cases.
-- `circuit test --save-baseline` now says on stderr whether the baseline was saved, and if not, why. For example: `Baseline not saved: 1 test errored.`
+- `circuit test --save-baseline` now says on stderr whether the baseline was saved, and if not, why. For example: `Baseline not saved: 1 test errored.` If the baseline file can't be written, `circuit test` exits `2`, while the report keeps the exit code of the tests.
 
 ### Fixed
 
