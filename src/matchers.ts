@@ -162,8 +162,6 @@ export interface MatchResult {
   evaluation?: EvaluationFinding;
   /** Why the evidence couldn't decide, when `pass` is null. Shapes the inconclusive message. */
   gap?: Gap;
-  /** The requirement that was checked is marked critical. */
-  critical?: boolean;
 }
 function outcome(
   pass: boolean,
@@ -361,17 +359,20 @@ const builtins = {
       explanation: result.explanation,
       evidenceIds: result.evidence.map((e) => e.eventId),
       evaluation: result,
-      critical: typeof criterion !== 'string' && !!criterion.critical,
     };
   },
 };
 type Check = (subject: any, ...args: any[]) => MaybePromise<MatchResult>;
-function wrap(matcher: string, check: Check) {
+/** Only a judged requirement can be marked critical, so custom matchers can't opt in. */
+function isCriticalRequirement([criterion]: unknown[]) {
+  return !!(criterion as Partial<Criterion> | undefined)?.critical;
+}
+function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => boolean) {
   return function (this: { isNot: boolean }, subject: unknown, ...args: unknown[]) {
     const start = performance.now(),
       negated = !!this.isNot,
       scope = assertionScope.getStore();
-    function publish(verdict: Verdict, result: MatchResult) {
+    function publish(verdict: Verdict, result: MatchResult, critical = false) {
       const finding = snapshot(
         redactRecord(
           {
@@ -384,7 +385,7 @@ function wrap(matcher: string, check: Check) {
             evidenceIds: result.evidenceIds ?? [],
             durationMs: performance.now() - start,
             ...(result.evaluation ? { evaluation: result.evaluation } : {}),
-            ...(result.critical ? { critical: true } : {}),
+            ...(critical ? { critical: true } : {}),
           },
           scope?.redaction,
         ) as Finding,
@@ -422,6 +423,7 @@ function wrap(matcher: string, check: Check) {
       const f = publish(
         result.pass === null ? 'inconclusive' : result.pass !== negated ? 'pass' : 'fail',
         decided,
+        isCritical?.(args),
       );
       if (result.pass === null) throw new InconclusiveError(f.explanation);
       return {
@@ -447,8 +449,11 @@ function wrap(matcher: string, check: Check) {
     return result instanceof Promise ? result.then(finish, fail) : finish(result);
   };
 }
-expect.extend(Object.fromEntries(Object.entries(builtins).map(([name, fn]) => [name, wrap(name, fn)])));
-const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion);
+const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion, isCriticalRequirement);
+expect.extend({
+  ...Object.fromEntries(Object.entries(builtins).map(([name, fn]) => [name, wrap(name, fn)])),
+  toMeetCriterion: meetCriterion,
+});
 let warnedToSatisfy = false;
 // Vitest has its own toSatisfy(predicate, message?). Circuit's judge matcher used the same name
 // until 0.4.0, so toSatisfy serves both: a function is Vitest's predicate check, anything else is

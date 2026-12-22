@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { assertionScope, expect as circuitExpect } from '../src/matchers.js';
+import { assertionScope, defineMatcher, expect as circuitExpect } from '../src/matchers.js';
 import { InfrastructureError, runAgent, runTrials, type TrialEnvironment } from '../src/index.js';
 import type { Evaluator } from '../src/evaluation.js';
 
@@ -50,6 +50,19 @@ describe('critical criteria', () => {
     const report = await trials(async () =>
       circuitExpect(await record()).toMeetCriterion({ criterion: critical.criterion }, judge('fail')),
     );
+    expect(report).toMatchObject({ verdict: 'pass', failed: 1, criticalViolations: 0 });
+    expect(report.trials[0]!.findings[0]).not.toHaveProperty('critical');
+  });
+
+  test('the deprecated toSatisfy form counts too', async () => {
+    const report = await trials(async () => circuitExpect(await record()).toSatisfy(critical, judge('fail')));
+    expect(report).toMatchObject({ verdict: 'fail', criticalViolations: 1 });
+  });
+
+  test('a custom matcher cannot mark its finding critical', async () => {
+    const result = { pass: false, explanation: 'to be refused', expected: true, actual: false, critical: true };
+    defineMatcher('toBeRefused', { check: () => result });
+    const report = await trials(async () => (circuitExpect(await record()) as any).toBeRefused());
     expect(report).toMatchObject({ verdict: 'pass', failed: 1, criticalViolations: 0 });
     expect(report.trials[0]!.findings[0]).not.toHaveProperty('critical');
   });
