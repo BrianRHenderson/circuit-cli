@@ -22,7 +22,6 @@ import {
   type TestReport,
 } from '../src/index.js';
 import { validateExecution } from '../src/records.js';
-import { readJudgeCaseLines, writeJudgeCaseLines } from '../src/judge-cases.js';
 import { registerJudgeTests } from '../src/judge-tests.js';
 import { assertionScope } from '../src/matchers.js';
 import type { TrialEnvironment } from '../src/trials.js';
@@ -160,16 +159,17 @@ describe('judge case files', () => {
     const [three] = await appendJudgeCases(file, [{ ...generated, id: 'b', output: 'newest' }]);
     expect([two!.id, three!.id]).toEqual(['b-2', 'b-3']);
     expect(readJudgeCases(file).map((item) => item.id)).toEqual(['a', 'b', 'b-2', 'b-3']);
+    // A suffix that makes the ID too long fails before anything is written.
+    const long = { ...generated, id: 'g'.repeat(100) };
+    await appendJudgeCases(file, [{ ...long, output: 'first' }]);
+    const before = readFileSync(file, 'utf8');
+    await expect(appendJudgeCases(file, [{ ...long, output: 'second' }])).rejects.toThrow();
+    expect(readFileSync(file, 'utf8')).toBe(before);
   });
 
-  it('rewrites changed lines only', async () => {
-    const file = join(dir, 'rewrite.jsonl');
-    writeFileSync(file, '{"id":"a",  "criterion":"window","input":"q","output":"a","expected":"pass"}\n' + line({ ...base, id: 'b' }));
-    const [first, second] = readJudgeCaseLines(file);
-    await writeJudgeCaseLines(file, [first!, { case: { ...second!.case, reviewed: true } }]);
-    const text = readFileSync(file, 'utf8').split('\n');
-    expect(text[0]).toBe('{"id":"a",  "criterion":"window","input":"q","output":"a","expected":"pass"}');
-    expect(JSON.parse(text[1]!).reviewed).toBe(true);
+  it('reads files that circuit review wrote', () => {
+    const review = { proposal: 'fail', firstReviewDecision: 'ambiguous', reviewDecision: 'pass', reviewNote: 'Checked.' };
+    expect(parseJudgeCases(line({ ...base, ...review, reviewed: true }))).toEqual([{ ...base, ...review, reviewed: true }]);
   });
 });
 

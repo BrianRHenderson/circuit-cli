@@ -112,12 +112,6 @@ Reference: [Quick reference](https://brianrhenderson.github.io/circuit-cli/refer
 
 The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets, disposable fixtures and a state check that catches a refund tool that never writes.
 
-## Review judge cases
-
-Run `npx circuit review --judge support --blind` to label a case before seeing the proposed verdict or its note. Replace `support` with your judge's name. Choose pass, fail or ambiguous, then optionally add a note. Circuit saves the proposal and your decision separately.
-
-Ambiguous cases stay out of scoring until resolved. Resume just those cases with `npx circuit review --judge support --blind --ambiguous`. When using `--cases` with named rubric entries, also supply `--judge`.
-
 ## Limits
 
 Circuit sees only what goes through the adapter context. Direct SDK calls, network access and database writes outside that path are not mocked, budgeted or recorded. Neither worker threads nor `processAgent` child processes sandbox network traffic or undo external changes.

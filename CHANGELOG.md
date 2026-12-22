@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.25.0) - 2026-12-22
+
+### Breaking changes
+
+- `circuit review` is removed, with `--blind` and `--ambiguous`. Edit the case file instead: correct `expected`, then set `"reviewed": true`. See [Reviewing cases](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#reviewing-cases). Case files that `circuit review` wrote still work.
+- The `judges` setting is removed, because no command looks up a judge by name now. Delete it from `circuit.config.ts`, because Circuit refuses settings that it doesn't know.
+
 ## [0.24.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.24.0) - 2026-12-22
 
 ### Breaking changes

@@ -206,18 +206,6 @@ const configured = createEvaluator({
 
 Names ignore case and surrounding spaces. Findings and reports always record the canonical name, such as `anthropic`. An unknown name throws and lists the names above. `apiKey` wins over the environment variable. The environment variable is only used for the provider's own endpoint: with `baseURL`, the server gets the `apiKey` you pass or no key at all, so a gateway or local server never receives your provider key by accident. Without a key or a `baseURL`, `createEvaluator` throws. To keep keys out of your shell, load them with [`--env-file`](/reference/cli).
 
-## How the CLI finds judges
-
-Tests import judges directly. [`circuit review --blind`](/guide/judge-tests#blind-review) needs a judge's rubric, so it finds the judge by name. It does that by importing every file that matches `judges/**/*.judge.ts` and indexing the judges each one exports by `name`. A file may export several judges, and a judge re-exported from a second file is still one judge. Two different judges with the same name are an error that names both files.
-
-Keep judges somewhere else by setting `judges` in `circuit.config.ts` to a glob, or a list of globs:
-
-```ts
-export default defineConfig({ judges: 'evals/**/*.judge.ts' });
-```
-
-Judges can't live in `circuit.config.ts` itself, because the config reaches test workers as JSON and a judge holds a model client.
-
 ## Findings name the judge
 
 A finding from a judge carries `judge: { name, hash }` next to `evaluator`. The hash is a SHA-256 of the judge's instructions, the criterion, the provider and the model. It stays the same while those do, and changes when you edit the instructions or switch models. Renaming a judge doesn't change it.
