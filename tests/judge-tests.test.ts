@@ -485,6 +485,16 @@ describe('a judge with no reviewed case', () => {
       message: expect.stringContaining('Judge returns-desk: 0 of 2 cases reviewed in'),
     });
   });
+  it('keeps the test, now passing, once a case is reviewed', async () => {
+    const tests = new Map<string, (env: TrialEnvironment) => Promise<void>>();
+    registerJudgeTests(
+      { evaluationEnabled: true, group: (_, define) => define(), skip: () => {}, test: (name, _, run) => void tests.set(name, run) },
+      returnsDesk,
+      { cases: blockedFile },
+    );
+    expect([...tests.keys()]).toEqual(['has a reviewed case', 'unsure-case']);
+    await tests.get('has a reviewed case')!({} as TrialEnvironment);
+  });
   it('passes with allowUnreviewed, or when evaluation is off', () => {
     expect(registered({ allowUnreviewed: true }).size).toBe(0);
     expect(registered({}, false).size).toBe(0);

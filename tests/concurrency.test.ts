@@ -40,11 +40,14 @@ test('evaluateRequirements starts no other requirement after a failure', async (
   expect(seen).toMatchObject({ calls: 2, most: 1 });
 });
 
-test('judgeCase limits its repeats and keeps going after a failure', async () => {
+test('judgeCase limits its repeats, and starts no other after a failure', async () => {
   const { judge, seen } = slowJudge('x');
-  const run = await judgeCase(record, { criterion: 'x' }, judge, 6, { concurrency: 2 });
-  expect(run.errors).toHaveLength(6);
+  const run = await judgeCase(record, { criterion: 'y' }, judge, 6, { concurrency: 2 });
+  expect(run.findings).toHaveLength(6);
   expect(seen).toMatchObject({ calls: 6, most: 2 });
+  const failed = await judgeCase(record, { criterion: 'x' }, judge, 6, { concurrency: 2 });
+  expect(failed.errors).toHaveLength(2);
+  expect(seen.calls).toBe(8);
 });
 
 test('refuses a limit that would run nothing', async () => {

@@ -73,9 +73,12 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
     );
   const group = `judge ${judge.name}`;
   host.group(group, () => {
-    // Skipped tests alone would leave the run green, with a judge that nobody has checked.
-    if (host.evaluationEnabled && !options.allowUnreviewed && !cases.some((item) => item.reviewed))
+    // Skipped tests alone would leave the run green, with a judge that nobody has checked. The test
+    // stays once a case is reviewed, so --rerun finds it again.
+    const reviewed = cases.filter((item) => item.reviewed).length;
+    if (host.evaluationEnabled && !options.allowUnreviewed)
       host.test('has a reviewed case', { caseId: `${group} has a reviewed case`, fixture: null }, async () => {
+        if (reviewed) return;
         throw new JudgeTestFailure(
           `Judge ${judge.name}: 0 of ${cases.length} cases reviewed in ${caseFile}. Check each expected verdict and set "reviewed": true, or pass allowUnreviewed: true for now.`,
         );

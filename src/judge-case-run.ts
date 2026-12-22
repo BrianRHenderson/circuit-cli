@@ -19,7 +19,7 @@ export interface JudgeCaseRun {
   errors: unknown[];
 }
 
-/** Judges one case `repeats` times, `concurrency` at once. Never throws for a single repeat; see `errors`. */
+/** Judges one case `repeats` times, `concurrency` at once. After an error no other repeat starts. Never throws for a single repeat; see `errors`. */
 export async function judgeCase(
   record: Execution,
   requirement: Criterion,
@@ -28,14 +28,19 @@ export async function judgeCase(
   scope: EvaluationScope & { redaction?: Redaction; concurrency?: number } = {},
 ): Promise<JudgeCaseRun> {
   const { redaction, concurrency = DEFAULT_JUDGE_CONCURRENCY, ...evaluationScope } = scope;
-  const outcomes = await mapConcurrently(Array.from({ length: repeats }), concurrency, () =>
-    evaluate(record, requirement, evaluator, redaction, evaluationScope).then(
-      (finding) => ({ finding }),
-      (error: unknown) => ({ error }),
-    ),
-  );
+  let failed = false;
+  const outcomes = await mapConcurrently(Array.from({ length: repeats }), concurrency, async () => {
+    if (failed) return undefined;
+    try {
+      return { finding: await evaluate(record, requirement, evaluator, redaction, evaluationScope) };
+    } catch (error) {
+      failed = true;
+      return { error };
+    }
+  });
   const run: JudgeCaseRun = { findings: [], blocked: [], unusable: [], errors: [] };
   for (const outcome of outcomes) {
+    if (!outcome) continue;
     if ('error' in outcome) run.errors.push(outcome.error);
     else if (isBudgetBlockedFinding(outcome.finding)) run.blocked.push(outcome.finding);
     else if (isNoVerdictFinding(outcome.finding)) run.unusable.push(outcome.finding);
