@@ -212,7 +212,7 @@ Checks a whole execution record that you have as a value and returns it, or thro
 | `normalizeProvider(name)` | The canonical provider name for a name or alias, such as `'anthropic'` for `'Claude'` |
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |
 | `syntheticRecord({ input, output, toolCalls?, id? })` | A minimal, deterministic execution record for an output that was never recorded. See [Case files](/guide/judge-tests#case-files). |
-| `createStructuredModel({ provider, model, apiKey?, baseURL? })` | A client, `(prompt, { signal }?) => reply`, that sends one prompt and gets JSON in a given shape, keyed like `createEvaluator`. `circuit generate` uses it. |
+| `createStructuredModel({ provider, model, apiKey?, baseURL? })` | A client, `(prompt, { signal }?) => reply`, that sends one prompt and gets JSON in a given shape, keyed like `createEvaluator`. |
 | `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
 | `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
 | `calibrationReportFromRows(rows, version, redaction?)` | Build a report from outcomes you already have, such as `calibrate(...).rows` |
@@ -297,7 +297,7 @@ Merges config layers with Circuit's [precedence rules](/reference/config#precede
 
 ### Types
 
-`Config`, `CircuitConfig`, `BaselineChecks`, `GeneratorConfig`.
+`Config`, `CircuitConfig`, `BaselineChecks`.
 
 ## Errors
 

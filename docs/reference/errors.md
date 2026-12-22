@@ -105,7 +105,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
 | `Trial timed out after … ms. …` | Setup, the runs and the judge calls together took longer than the [trial limit](/guide/budgets#trial-limit) | Raise `trialTimeout`, or fix what hangs |
 | `Scripted replies were not used: …` | [`strictScripts`](/guide/scripting-models#unused-replies) is on and the agent made fewer calls than the test scripted | Check why the agent stopped early, or remove the extra replies |
-| `Model request timed out after … ms. …` | The provider of a judge or of `circuit generate`'s generator didn't answer in time | Raise the evaluator's `timeout` or `generator.timeout`. In a test, `retries` also helps |
+| `Model request timed out after … ms. …` | The provider of a judge or of a `createStructuredModel` client didn't answer in time | Raise its `timeout`. In a test, `retries` also helps |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |

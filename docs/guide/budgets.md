@@ -187,7 +187,7 @@ test('terminates a hung agent', { timeout: 2_000 }, async ({ run }) => {
 
 Run trusted projects only. Circuit loads project configuration, test files and any replay check you select with your account's permissions. `processAgent` starts a fixed Node worker that imports the selected module. The child inherits the environment, including keys loaded with `--env-file`. Keep secrets out of CI jobs that run untrusted contributions.
 
-Live calls can send prompts and inputs to the configured endpoint. Judges and generators can also send evidence and seed examples. Inspect saved artifacts and reports before sharing them. Configure redaction for sensitive content. Redaction of saved evidence does not filter outgoing requests.
+Live calls can send prompts and inputs to the configured endpoint. Judges can also send evidence. Inspect saved artifacts and reports before sharing them. Configure redaction for sensitive content. Redaction of saved evidence does not filter outgoing requests.
 
 ::: danger Not a sandbox
 Cancellation can stop a worker. It cannot undo external changes or restrict network access. Use mocks for anything with side effects.

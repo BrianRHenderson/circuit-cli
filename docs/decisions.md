@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: `circuit generate` is removed (0.24.0)
+
+- **Circuit doesn't write judge cases.** Any model can draft them, and a case file is plain JSONL. The command had its own prompt, reply format, call limit and model setting beside those of the judges, and none of it ran in `circuit test`. **Rejected:** keeping it as a hidden command, which costs the same to maintain.
+- **The `origin`, `generator` and `note` fields stay.** Case files are read strictly, so without them the files that the command wrote would stop loading.
+- **`createStructuredModel` stays.** It is documented, it is a thin layer over the judges' own clients, and a script that drafts cases can use it.
+
 ## 2026-12-22: Entry points list their exports (0.23.0)
 
 - **Each entry point names what it exports.** `export *` from source files made nearly every helper public, so any refactor could break a user. `tests/fixtures/exports.txt` holds the full list, and a test fails when it changes. The main entry point still uses `export *` for `core`, `evidence` and `config`, because those are lists themselves. **Rejected:** repeating those lists in the main entry point, which would let them drift apart.

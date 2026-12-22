@@ -139,7 +139,6 @@ When verdicts are mixed, the exit code follows the precedence `2` > `1` > `3` > 
 | `circuit inspect <file>` | Print a saved record |
 | `circuit replay <file\|dir> --check <module>` | Run a check against saved records |
 | `circuit diff <left> <right>` | Compare two saved traces |
-| `circuit generate --judge <name>` | Write unreviewed [judge cases](/guide/judge-tests) with the configured generator model |
 | `circuit review --judge <name>` | Accept, flip, skip or delete unreviewed judge cases |
 | `circuit init` | Create `circuit.config.ts` and keep Circuit tests out of your own Vitest script. `--yes` applies without asking |
 

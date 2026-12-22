@@ -75,7 +75,6 @@ See [Budgets and timeouts](/guide/budgets).
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `judges` | `string \| string[]` | `'judges/**/*.judge.ts'` | Where the CLI [finds judges](/guide/judges#how-the-cli-finds-judges) by name |
-| `generator` | `{ provider, model, baseURL?, apiKeyEnv?, timeout? }` | none | The model [`circuit generate`](/guide/judge-tests#the-generator-model) uses. `provider` is `anthropic`, `openai` or `ollama`, or an alias (`claude`, `chatgpt`, `chat-gpt`), stored as the canonical name. There is no default. A custom `baseURL` disables the provider's default environment key. Setting `apiKeyEnv` explicitly sends that variable's value to the selected endpoint. `timeout` is milliseconds per call, default `120000`. |
 
 ### Reporting
 

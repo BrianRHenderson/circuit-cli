@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.24.0) - 2026-12-22
+
+### Breaking changes
+
+- `circuit generate` is removed, with its options and the `generator` setting. Delete `generator` from `circuit.config.ts`, because Circuit refuses settings that it doesn't know. To draft cases, use any model and save its answers as JSONL. See [Drafting cases with a model](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#drafting-cases-with-a-model). Case files that `circuit generate` wrote still work.
+- The type `GeneratorConfig` is no longer exported.
+
 ## [0.23.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.23.0) - 2026-12-22
 
 ### Breaking changes

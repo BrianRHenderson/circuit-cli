@@ -105,16 +105,16 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 | Baselines, regression checks and reruns in CI | [CI and baselines](https://brianrhenderson.github.io/circuit-cli/guide/ci) |
 | Model-graded evaluation with a Claude, OpenAI, Ollama or other OpenAI-compatible judge, and calibration | [Model-graded evaluation](https://brianrhenderson.github.io/circuit-cli/guide/evaluation) |
 | Reusable AI judges with instructions, rubrics, the test's task and appeals to a stronger judge | [AI judges](https://brianrhenderson.github.io/circuit-cli/guide/judges) |
-| Judge tests over reviewed cases, and model-generated cases with `circuit generate` | [Judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests) |
+| Judge tests over reviewed cases | [Judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests) |
 | Live mode, single model calls, the Vercel AI SDK adapter and adapter conformance checks | [Live mode](https://brianrhenderson.github.io/circuit-cli/guide/live-mode), [Vercel AI SDK](https://brianrhenderson.github.io/circuit-cli/guide/ai-sdk), [Adapter conformance](https://brianrhenderson.github.io/circuit-cli/guide/adapter-conformance) |
 
 Reference: [Quick reference](https://brianrhenderson.github.io/circuit-cli/reference/quick-reference) · [CLI](https://brianrhenderson.github.io/circuit-cli/reference/cli) · [Configuration](https://brianrhenderson.github.io/circuit-cli/reference/config) · [Matchers](https://brianrhenderson.github.io/circuit-cli/reference/matchers) · [API](https://brianrhenderson.github.io/circuit-cli/reference/api) · [Execution schema](https://brianrhenderson.github.io/circuit-cli/reference/execution-schema) · [Errors and exit codes](https://brianrhenderson.github.io/circuit-cli/reference/errors)
 
 The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets, disposable fixtures and a state check that catches a refund tool that never writes.
 
-## Review generated cases
+## Review judge cases
 
-Run `npx circuit review --judge support --blind` to label a case before seeing the generator's verdict or rationale. Replace `support` with your judge's name. Choose pass, fail or ambiguous, then optionally add a note. Circuit saves the proposal and your decision separately.
+Run `npx circuit review --judge support --blind` to label a case before seeing the proposed verdict or its note. Replace `support` with your judge's name. Choose pass, fail or ambiguous, then optionally add a note. Circuit saves the proposal and your decision separately.
 
 Ambiguous cases stay out of scoring until resolved. Resume just those cases with `npx circuit review --judge support --blind --ambiguous`. When using `--cases` with named rubric entries, also supply `--judge`.
 

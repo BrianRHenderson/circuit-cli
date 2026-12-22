@@ -208,7 +208,7 @@ Names ignore case and surrounding spaces. Findings and reports always record the
 
 ## How the CLI finds judges
 
-Tests import judges directly. The CLI commands that work with a judge by name, such as [`circuit generate`](/guide/judge-tests#generating-cases), find it by importing every file that matches `judges/**/*.judge.ts` and indexing the judges each one exports by `name`. A file may export several judges, and a judge re-exported from a second file is still one judge. Two different judges with the same name are an error that names both files.
+Tests import judges directly. The CLI commands that work with a judge by name, such as [`circuit review`](/guide/judge-tests#reviewing-cases), find it by importing every file that matches `judges/**/*.judge.ts` and indexing the judges each one exports by `name`. A file may export several judges, and a judge re-exported from a second file is still one judge. Two different judges with the same name are an error that names both files.
 
 Keep judges somewhere else by setting `judges` in `circuit.config.ts` to a glob, or a list of globs:
 

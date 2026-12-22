@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { budgetSchema, ConfigurationError, MAX_TIMER_MS } from './internal.js';
-import { providerSchema } from './providers/names.js';
 const positive = z.int().positive();
 const budget = budgetSchema;
 const runLimit = budget.omit({ steps: true });
@@ -25,20 +24,6 @@ const baselineChecks = z
     'Configure at least one baseline rule.',
   );
 export type BaselineChecks = z.infer<typeof baselineChecks>;
-/** The model `circuit generate` writes cases with. Plain data: the API key comes from the environment. */
-const generator = z.strictObject({
-  provider: providerSchema,
-  model: z.string().trim().min(1),
-  baseURL: z.url().optional(),
-  /** Milliseconds per generator call. Default 120000, since one reply holds every variant. */
-  timeout: z.int().positive().optional(),
-  /**
-   * The name of the environment variable that holds the key, such as `GATEWAY_KEY`. Needed for a
-   * `baseURL` server that wants a key, since the provider's own key never goes to a custom server.
-   */
-  apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).optional(),
-});
-export type GeneratorConfig = z.infer<typeof generator>;
 const schema = z.strictObject({
   baselineChecks: baselineChecks.optional(),
   include: z.array(z.string()),
@@ -67,8 +52,6 @@ const schema = z.strictObject({
   evaluation: z.boolean(),
   /** Where the CLI looks for judges. Default `judges/**\/*.judge.ts`. */
   judges: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
-  /** The model `circuit generate` uses. There is no default. */
-  generator: generator.optional(),
   /** How state is compared in `circuit diff` and baselines. */
   state: z.strictObject({
     /** State paths to leave out, such as `order.updatedAt` or `order.items.*.id`. */

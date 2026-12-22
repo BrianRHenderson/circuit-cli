@@ -74,25 +74,6 @@ npx circuit diff .circuit/before.json .circuit/after.json
 
 Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.
 
-### `circuit generate --judge <name>`
-
-Writes good and bad variants of real outputs as unreviewed cases in the judge's case file, using the generator model from `generator` in `circuit.config.ts` or `--generator`. There is no default model. Never runs during `circuit test`. See [Generating cases](/guide/judge-tests#generating-cases).
-
-```sh
-npx circuit generate --judge refund-tone --from recordings/ --variants 5
-npx circuit generate --judge refund-tone --generator claude:<model id> --max-calls 20
-```
-
-| Flag | Description |
-| --- | --- |
-| `--judge <name>` | **Required.** The judge, found by [discovery](/guide/judges#how-the-cli-finds-judges) |
-| `--from <path>` | Seed records (file or directory) or a case file. Default: the reviewed cases in the judge's case file. |
-| `--variants <n>` | Variants per seed and criterion. Default `3`. |
-| `--criterion <key>` | Only this rubric entry. Repeatable. |
-| `--out <path>` | Case file. Default `judges/<name>/cases.jsonl`. |
-| `--generator <provider>:<model>` | Overrides `generator` for this run. The provider ignores case and accepts aliases. |
-| `--max-calls <n>` | Refuse to start above this many generator calls. `0` prints the plan and exits `0`. |
-
 ### `circuit compare <left.json> <right.json>`
 
 Compare two version 1 JSON test reports offline. Circuit does not load project configuration or call a provider. The default reporter is `terminal`. Use `--reporter json` for machine-readable results.
@@ -136,7 +117,7 @@ Circuit looks for `circuit.config.ts`, `.mts`, `.js` and `.mjs`, in that order. 
 
 ### `circuit help`
 
-Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test`, `compare`, `generate` or `review`, lists that command's options.
+Prints a usage summary. `circuit help <command>`, or `--help` after `init`, `test`, `compare` or `review`, lists that command's options.
 
 ## Options
 
@@ -191,7 +172,7 @@ npx circuit test --reporter terminal,junit --outputFile reports/circuit.xml
 | --- | --- |
 | `0` | Everything passed |
 | `1` | An assertion failed, or the agent threw, timed out or exhausted its budget |
-| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection, or a failed `compare`, `generate` or `review` |
+| `2` | Infrastructure, evidence, configuration or harness error, including an empty test selection, or a failed `compare` or `review` |
 | `3` | At least one result was inconclusive |
 
 With mixed results, the code with the highest precedence wins: `2`, then `1`, then `3`, then `0`. `circuit replay` and `circuit diff` use the same codes.
