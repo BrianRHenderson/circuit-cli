@@ -1,6 +1,7 @@
 // The terminal reporter. Compact by default: a one-trial pass is one line, a failure prints its
 // cause once, and a summary closes the run. `verbose` prints every count, both intervals and every
 // failed trial's timeline.
+import { unitsToCost } from './run-budget.js';
 import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
 import type { StateEntry } from './records.js';
@@ -240,7 +241,7 @@ function baselineLines(run: RunReport): string[] {
 }
 /** A cost from the run budget's ledger, which counts in billionths. */
 function cost(units: string) {
-  return readable(Number(units) / 1e9);
+  return readable(unitsToCost(BigInt(units)));
 }
 /** The run budget: one line per scope that was limited or used, then what it stopped. */
 function runBudgetLines(budget: NonNullable<RunReport['runBudget']>): string[] {

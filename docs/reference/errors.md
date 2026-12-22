@@ -17,12 +17,12 @@ try {
   if (error instanceof ExecutionError) {
     error.execution.status; // 'failed' | 'cancelled' | 'timed_out'
     error.execution.events; // everything captured before the failure
-    error.origin; // 'agent' | 'infrastructure' | 'harness' | 'evidence'
+    error.origin; // 'agent' | 'infrastructure' | 'harness' | 'evidence' | 'budget'
   }
 }
 ```
 
-`origin` is `'agent'` when the agent's own code threw, timed out or exhausted a `budget` or `testBudget`. It's `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
+`origin` is `'agent'` when the agent's own code threw or timed out. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
 
 - an `InfrastructureError`
 - a network failure: Node's `fetch failed`, or a code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`
@@ -61,7 +61,7 @@ What the agent receives when it calls a tool blocked with `tools.forbid`. The tr
 | Thrown | Trial verdict |
 | --- | --- |
 | Vitest assertion failure, `AssertionError` | `fail` |
-| `ExecutionError` with `origin: 'agent'`: the agent threw, timed out or exhausted its budget | `fail` |
+| `ExecutionError` with `origin: 'agent'` (the agent threw or timed out) or `origin: 'budget'` (it reached a `budget` or `testBudget`) | `fail` |
 | `InconclusiveError` | `inconclusive` |
 | `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'harness'` or `origin: 'evidence'` | `error` |
 | `ConfigurationError`, also when the test caught it | `error`; the remaining trials are blocked |
@@ -85,8 +85,9 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `No live model provider connected.` | Live mode with no provider | `model.connect(…)` or pass `model` to the adapter |
 | `Agent failed: Invalid budget: …` | A `budget` passed straight to `runAgent`, to the native `run` fixture, or to `new BudgetLedger` has an unknown key, a negative value, or a fractional `steps` or `modelCalls`. (A bad `budget` or `testBudget` in config, or in `run` inside a Circuit test, fails earlier with a `ZodError` from config validation.) | Use only `steps` and `modelCalls` (whole numbers) and `cost` |
 | `Invalid modelCalls limit.` (and other metrics) | A metric matcher such as `toHaveModelCallsAtMost` got a negative or fractional count | Pass a whole number. `toCostAtMost` and `toCompleteWithin` accept decimals |
-| `Step or model call budget exhausted.` | A `steps` or `modelCalls` limit was hit | Raise the limit or fix the loop |
-| `Cost budget exhausted or usage unknown.` | Cost limit hit, or usage not reported | Report usage from your provider |
+| `budget.modelCalls 8 reached (set in …).` (or `testBudget`, `steps`) | The next model call would pass this limit | Raise the limit in the place it names, or fix the loop |
+| `budget.cost 0.5 reached …` or `… exceeded …` (or `testBudget`) | The limit was already spent before a call, or a call went past it | Raise the limit, or make the agent cheaper |
+| `budget.cost 0.5 can't be checked …` | A successful model call reported no cost | Report `usage.cost` from your provider |
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
 | `Trial timed out after … ms. …` | Setup, the runs and the judge calls together took longer than the [trial limit](/guide/budgets#trial-limit) | Raise `trialTimeout`, or fix what hangs |
 | `Model request timed out after … ms. …` | The provider of a judge or of `circuit generate`'s generator didn't answer in time | Raise the evaluator's `timeout` or `generator.timeout`. In a test, `retries` also helps |

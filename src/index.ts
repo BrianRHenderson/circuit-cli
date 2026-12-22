@@ -13,6 +13,7 @@ import {
   ExecutionError,
   fingerprint,
   runAgent,
+  type Budget,
   type Execution,
   type MaybePromise,
   type Metadata,
@@ -24,6 +25,7 @@ import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { classify, ConfigurationError, runTrials, type Attempt, type TrialEnvironment, type TrialReport } from './trials.js';
 import { liveCapabilityMessage } from './internal.js';
 import { testLimit, trialLimit } from './trial-limits.js';
+import { budgetSources } from './budget-ledger.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from './run-budget.js';
 import { registerJudgeTests, type JudgeTestOptions } from './judge-tests.js';
 import type { AnyJudge } from './judge-shape.js';
@@ -181,9 +183,17 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       throw Error('runBudget requires the Circuit CLI coordinator.');
     const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
     const timeout = testLimit(config);
+    /** Names the layer behind each limit of `key`, so a budget stop says which setting to change. */
+    const setIn = (key: 'budget' | 'testBudget', runBudget?: Budget) =>
+      budgetSources([
+        ['the project config', project?.[key]],
+        ['suiteTest', suite[key]],
+        ["the test's options", local[key]],
+        ["run's options", runBudget],
+      ]);
     async function execute(ctx: TestContext, fn: Callback) {
       const testId = stableId(taskPath(ctx.task), caseId),
-        ledger = new BudgetLedger(config.testBudget);
+        ledger = new BudgetLedger(config.testBudget, { name: 'testBudget', setIn: setIn('testBudget') });
       const selection = settings().selection;
       if (selection) {
         const expected = selection[ctx.task.id];
@@ -231,7 +241,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                     mode: limits.mode,
                     signal,
                     timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
-                    budget: limits.budget,
+                    // Passed below, as a ledger that knows where each limit was set.
+                    budget: undefined,
                     testId,
                     trial: env.trial,
                     trialId: env.trialId,
@@ -243,7 +254,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                       fixtureHash,
                     },
                   },
-                  env,
+                  { ...env, budgets: [...(env.budgets ?? []), new BudgetLedger(limits.budget, { setIn: setIn('budget', opts.budget) })] },
                 );
                 await capture(env, result);
                 return result;

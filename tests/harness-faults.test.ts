@@ -113,7 +113,7 @@ test('a swallowed observation capture error still fails the execution', async ()
 });
 
 // 34-3: the first fault stays the primary diagnostic.
-test('a caught local budget refusal stays an agent fault after a capture failure', async () => {
+test('a caught local budget refusal stays the fault after a capture failure', async () => {
   const caught: unknown[] = [];
   const agent = defineAdapter({
     name: 'limited',
@@ -135,8 +135,8 @@ test('a caught local budget refusal stays an agent fault after a capture failure
     },
   });
   await expect(runAgent(agent, { input: null, mode: 'live', budget: { modelCalls: 1 } })).rejects.toMatchObject({
-    origin: 'agent',
-    execution: { status: 'failed', error: { message: 'Step or model call budget exhausted.' } },
+    origin: 'budget',
+    execution: { status: 'failed', error: { message: 'budget.modelCalls 1 reached.' } },
   });
   expect(caught).toEqual([expect.any(Error), expect.any(EvidenceError)]);
 });

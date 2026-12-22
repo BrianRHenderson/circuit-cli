@@ -1,9 +1,10 @@
 import { mutableCopy } from './plain-json.js';
 import { snapshot, type Usage } from './records.js';
-import { budgetSchema, MAX_TIMER_MS } from './internal.js';
-import { z } from 'zod';
+import { MAX_TIMER_MS } from './internal.js';
+import type { BudgetLedger } from './budget-ledger.js';
 import type { BudgetEndpoint, startBudgetSession } from './run-budget-ipc.js';
 
+export { BudgetError, BudgetLedger, type Budget, type BudgetLabel } from './budget-ledger.js';
 export type MaybePromise<T> = T | Promise<T>;
 export type ToolHandler = (input: unknown, signal: AbortSignal) => MaybePromise<unknown>;
 type MockAction = { kind: 'resolve' | 'reject'; value: unknown } | { kind: 'dynamic'; value: ToolHandler };
@@ -163,39 +164,6 @@ export class ModelController {
     const action = this.queue.shift();
     if (!action) throw Error('No scripted model response remains; live fallback is disabled.');
     return action();
-  }
-}
-export interface Budget {
-  steps?: number;
-  modelCalls?: number;
-  cost?: number;
-}
-export class BudgetLedger {
-  calls = 0;
-  cost: number | null = 0;
-  private awaitingCost = false;
-  constructor(readonly limit: Budget = {}) {
-    const parsed = budgetSchema.safeParse(limit);
-    if (!parsed.success) throw Error('Invalid budget: ' + z.prettifyError(parsed.error));
-  }
-  attempt() {
-    this.calls++;
-    if (this.calls > (this.limit.modelCalls ?? Infinity) || this.calls > (this.limit.steps ?? Infinity))
-      throw Error('Step or model call budget exhausted.');
-    if (
-      this.limit.cost !== undefined &&
-      (this.awaitingCost || this.cost === null || this.cost >= this.limit.cost)
-    )
-      throw Error('Cost budget exhausted or usage unknown.');
-  }
-  dispatch() {
-    this.awaitingCost = true;
-  }
-  charge(cost?: number) {
-    this.awaitingCost = false;
-    this.cost = cost === undefined || this.cost === null ? null : this.cost + cost;
-    if (this.limit.cost !== undefined && (this.cost === null || this.cost > this.limit.cost))
-      throw Error('Cost budget exceeded or usage unknown.');
   }
 }
 export interface Environment {

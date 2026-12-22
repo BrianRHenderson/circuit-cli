@@ -40,7 +40,10 @@ Budgets gate controlled model requests through `context.callModel`.
 
 - Before each request, Circuit checks the step and call counts. If the next call would exceed a limit, it's blocked and the run fails.
 - A provider reports cost only **after** a request. So the first request that pushes spend over the cap fails, and every later request is blocked.
-- With a `cost` limit, a request is also blocked while the previous request's cost is still pending or unknown. Circuit won't spend money it can't count.
+- With a `cost` limit, parallel requests overlap only when each one's `maxModelCallCost` is declared and they fit in what is left. Otherwise each request waits for the cost of the one before it. Waiting counts toward `timeout`, and with a `testBudget` it also applies between trials that run at once.
+- A request that fails costs what the provider reported, or nothing, so an outage doesn't use up the budget. A request that succeeds without reporting a cost stops the run, because Circuit won't spend money it can't count.
+
+A run that a budget stops fails its trial. The message names the limit and where it was set, such as `testBudget.modelCalls 8 reached (set in the project config).`, and the [`ExecutionError`](/reference/errors#executionerror) has the origin `'budget'`.
 
 ::: warning The adapter boundary
 Circuit can only police calls that go through the context. A direct SDK call in your agent is invisible to budgets.

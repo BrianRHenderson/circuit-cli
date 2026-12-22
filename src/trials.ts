@@ -88,14 +88,14 @@ function isTransportFailureCause(error: unknown) {
   return false;
 }
 /**
- * Maps a thrown value to a trial verdict. An `ExecutionError` from the agent's own code (it threw,
- * timed out or ran out of budget) is a behavioural failure and counts against the pass rate. One
+ * Maps a thrown value to a trial verdict. An `ExecutionError` from the agent's own code (it threw
+ * or timed out) or from its `budget` or `testBudget` counts against the pass rate. One
  * caused by infrastructure (an `InfrastructureError` or a transport failure) or by the harness
  * around the agent is an error.
  */
 export function classify(error: unknown): Verdict {
   if (error instanceof Error && error.constructor.name === 'JestExtendError') return 'fail';
-  if (error instanceof ExecutionError) return error.origin === 'agent' ? 'fail' : 'error';
+  if (error instanceof ExecutionError) return error.origin === 'agent' || error.origin === 'budget' ? 'fail' : 'error';
   // Also when an adapter or test wrapped the capture failure in its own error's `cause`.
   if (evidenceErrorOf(error)) return 'error';
   return verdictForName(serializeError(error).name);

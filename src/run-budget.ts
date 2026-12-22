@@ -41,6 +41,11 @@ export function costUnits(value: number, rounding: 'down' | 'up'): bigint {
   return digits / divisor + (rounding === 'up' && digits % divisor !== 0n ? 1n : 0n);
 }
 
+/** The inverse of `costUnits`, for people to read. */
+export function unitsToCost(units: bigint): number {
+  return Number(units) / 1e9;
+}
+
 type Scope = { calls: number; spent: bigint; pending: bigint; missing: number };
 type Reservation = {
   category: BudgetCategory;
