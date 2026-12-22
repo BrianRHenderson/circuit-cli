@@ -2,6 +2,15 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Both OpenAI APIs are routed (0.22.0)
+
+- **The SDK's own `parse` runs around the routed call.** It runs on a copy of the client whose `fetch` is Circuit's `create` call. Its input checks come before anything is paid for. Scripted and live replies take the same path, and a reply that the schema refuses is still in the record. **Rejected:** our own parsing, which would have to follow the SDK's rules for schemas, refusals and strict tools.
+- **An unrouted live request lowers coverage.** It isn't an error, because the agent works in production. The record is just not complete. **Rejected:** a warning only, because a limit on model calls would still pass.
+- **A `GET` doesn't count.** It lists or reads, and runs no model. Every other request might.
+- **OpenAI's built-in tools lower tool coverage.** Circuit sees that they ran, not what they were asked or returned in a form it can record.
+- **Live requests are watched on a copy of the client only when the copy has the same settings and stubs.** Otherwise the client is left alone, because a live call with the wrong key or address is worse than a missed check.
+- **Streaming and `runTools` stay unsupported.** They need a scripted stream, which no finding asked for.
+
 ## 2026-12-22: Decided results stand, and forbidden tools stay forbidden (0.21.0)
 
 - **A met pass rate is a pass.** With 4 of 5 passed at `minPassRate: 0.6`, the fifth trial can't change the result. **Rejected:** inconclusive on any unclear trial, which made long live runs fail over one unsure judge.

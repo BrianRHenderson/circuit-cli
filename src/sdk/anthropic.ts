@@ -40,7 +40,7 @@ export interface WrapAnthropicOptions {
   pricing?: Pricing;
 }
 
-const path = ['messages', 'create'] as const;
+const path = 'messages.create';
 
 function normalize(reply: AnthropicMessage, pricing?: Pricing) {
   if (!['end_turn', 'tool_use', 'stop_sequence', 'refusal'].includes(reply.stop_reason ?? ''))
@@ -89,14 +89,15 @@ function synthesize(response: ModelResponse, model: string, usage: Readonly<Usag
 /**
  * The same client, with `messages.create` going through Circuit: scripted replies in mock mode,
  * the real API in live mode. Replies keep Anthropic's shape. Streaming is unsupported.
- * In mock mode, any other method that would send a request fails the execution instead.
+ * In mock mode, any other method that would send a request fails the execution instead. In live mode
+ * it is sent, and model coverage drops to `partial`.
  */
 export function wrapAnthropic<T extends AnthropicLike>(
   client: T,
   ctx: ExecutionContext,
   options: WrapAnthropicOptions = {},
 ): T {
-  return wrapClient(client, ctx, 'wrapAnthropic', path, (real) => async (params: AnthropicParams, requestOptions?: { signal?: AbortSignal }) => {
+  const create = (real: T) => async (params: AnthropicParams, requestOptions?: { signal?: AbortSignal }) => {
     if (params.stream) throw Error('Streaming is unsupported by wrapAnthropic.');
     return routeModelCall<AnthropicMessage>(ctx, {
       input: {
@@ -109,5 +110,6 @@ export function wrapAnthropic<T extends AnthropicLike>(
       normalize: (reply) => normalize(reply, options.pricing),
       synthesize: (response, usage) => synthesize(response, params.model, usage),
     });
-  });
+  };
+  return wrapClient(client, ctx, 'wrapAnthropic', (real) => ({ [path]: create(real) }));
 }

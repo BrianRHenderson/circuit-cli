@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.22.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.22.0) - 2026-12-22
+
+### Breaking changes
+
+- In live mode, a request from an SDK method that `wrapOpenAI` or `wrapAnthropic` doesn't route, such as `embeddings.create`, lowers the record's model coverage to `partial`. Checks that need a full count, such as `toHaveModelCallsAtMost`, are then inconclusive. They used to pass without counting that request.
+
+### Added
+
+- `wrapOpenAI` routes `chat.completions.parse`, `responses.create` and `responses.parse`. They use scripted replies in mock mode and are recorded in live mode. Scripts for these calls need no new format.
+- `ExecutionContext` has an optional `unrecorded(kind)`, for adapters that see a tool or model call they can't record.
+
 ## [0.21.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.21.0) - 2026-12-22
 
 ### Breaking changes

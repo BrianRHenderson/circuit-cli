@@ -85,6 +85,12 @@ export interface ExecutionContext {
    * Callers must also throw: this doesn't stop the call, and without it only the throw does.
    */
   fault?(error: Error): void;
+  /**
+   * Lowers coverage to `partial`, for a call that Circuit saw but couldn't record. Checks that need
+   * a full record, such as a limit on model calls, are then inconclusive instead of passing.
+   * Optional for the same reason as `fault`.
+   */
+  unrecorded?(kind: 'tools' | 'models'): void;
 }
 export interface RunOptions<I> {
   input: I;
@@ -339,6 +345,9 @@ export async function runAgent<I, O>(
       return lastModel;
     },
     fault: harnessFatal,
+    unrecorded(kind) {
+      caps = { ...caps, [kind]: 'partial' };
+    },
     observe(event) {
       signal.throwIfAborted();
       if (event.type === 'message') {

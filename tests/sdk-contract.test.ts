@@ -187,12 +187,13 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     const { fetch, requests } = fakeFetch({});
     const agent = adapter(async (ctx) => {
       const client = wrapOpenAI(new OpenAI({ apiKey: 'test', fetch }), ctx);
-      return client.responses.create({ model: 'm', input: 'hi' }).then(() => 'sent', () => 'recovered');
+      return client.embeddings.create({ model: 'm', input: 'hi' }).then(() => 'sent', () => 'recovered');
     });
     await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toMatchObject({
       origin: 'harness',
       message: expect.stringContaining(
-        'wrapOpenAI blocked POST https://api.openai.com/v1/responses in mock mode. Only chat.completions.create can be scripted.',
+        'wrapOpenAI blocked POST https://api.openai.com/v1/embeddings in mock mode. ' +
+          'Only chat.completions.create, responses.create, chat.completions.parse, responses.parse can be scripted.',
       ),
     });
     expect(requests).toHaveLength(0);
