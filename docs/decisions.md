@@ -2,7 +2,7 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
-## 2026-12-22: Mock mode blocks unrouted SDK calls (0.9.1)
+## 2026-12-22: Mock mode blocks unrouted SDK calls (0.10.0)
 
 - **Block at `fetch`.** In mock mode, `wrapOpenAI` and `wrapAnthropic` wrap a copy of the client, made with `withOptions`, whose `fetch` refuses every request. The SDKs' other methods keep their own reference to the client, so replacing methods one by one can't stop them. **Rejected:** a list of blocked methods, which goes stale with each SDK release; patching the global `fetch`, which affects unrelated code and misses clients with their own; and changing the user's client, which would leak into live runs and other tests.
 - **A blocked call is a `harness` fault (exit 2).** The SDKs turn a throwing `fetch` into a connection error that agents often catch, so the fault is recorded on the execution. The test setup can't answer the call, so counting it as an agent failure would distort pass rates. **Rejected:** only throwing, which a caught error hides.

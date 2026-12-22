@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.9.1) - 2026-12-22
+## [0.10.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.10.0) - 2026-12-22
 
 ### Breaking changes
 
