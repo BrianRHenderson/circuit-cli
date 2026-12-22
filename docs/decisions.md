@@ -6,7 +6,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 - **`trialTimeout` is separate from `timeout`.** `timeout` covers one execution. A trial also holds setup, more runs and judge calls, so it needs its own limit. **Rejected:** stopping the trial's clock during runs and judge calls, because the limit would no longer be a time anyone can predict, and Vitest needs one.
 - **The default is 5 minutes.** It leaves room for several runs and two calls to a built-in judge, whose own limit is up to 2 minutes. A run that hangs still ends after `timeout`, so only a hang in the test's own code waits that long. **Rejected:** a multiple of `timeout`, since a judge's speed has nothing to do with the agent's limit.
-- **A judge's limit is the evaluator's own `timeout`.** The built-in judges already have one, and the trial limit no longer cuts it short. A custom evaluator is stopped through `context.signal`. **Rejected:** a `judgeTimeout` setting, which would be a second limit on the same request.
+- **A judge's limit is the evaluator's own `timeout`.** The built-in judges already have one, and the trial limit no longer cuts it short. A custom evaluator gets `context.signal` and has to pass it on. Circuit can't stop one that ignores it, but refuses its later model calls. **Rejected:** a `judgeTimeout` setting, which would be a second limit on the same request.
 
 ## 2026-12-22: An HTTP status is an outage only from a model call (0.14.0)
 

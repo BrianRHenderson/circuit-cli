@@ -51,7 +51,10 @@ export interface Evaluator {
 export interface EvaluationScope {
   /** What the test asked the agent to do. Passed to the evaluator in `context.brief`. */
   task?: string;
-  /** Stops the evaluation when it aborts. Circuit tests pass the trial's signal. */
+  /**
+   * Passed to the evaluator, and no model call starts once it aborts. The built-in judges cancel their
+   * request on it; a custom evaluator has to use it itself. Circuit tests pass the trial's signal.
+   */
   signal?: AbortSignal;
   /** The run's `maxAppeals` counter. Circuit tests set it when the CLI coordinates the run. */
   appeals?: { endpoint: BudgetEndpoint; generation: string };
