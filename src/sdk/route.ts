@@ -43,7 +43,10 @@ function blockNetwork<T extends object>(client: T, ctx: ExecutionContext, wrappe
   if (!isConfigurable(client)) return client;
   const guard = async (url: string | URL | Request, init?: RequestInit) => {
     const request = url instanceof Request ? url : undefined;
-    const { origin, pathname } = new URL(request?.url ?? String(url));
+    const href = request?.url ?? String(url);
+    // Both SDKs probe `fetch` with a data: URL before an upload. It never reaches the network.
+    if (href.startsWith('data:')) return new Response();
+    const { origin, pathname } = new URL(href);
     const error = Error(
       `${wrapper} blocked ${init?.method ?? request?.method ?? 'GET'} ${origin}${pathname} in mock mode. ` +
         `Only ${path.join('.')} can be scripted.`,

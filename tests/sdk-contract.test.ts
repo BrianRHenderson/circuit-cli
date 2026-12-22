@@ -166,6 +166,25 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     expect(requests).toHaveLength(0);
   });
 
+  const file = () => new File(['x'], 'notes.txt');
+  test.each([
+    [
+      'wrapOpenAI blocked POST https://api.openai.com/v1/files',
+      (ctx: ExecutionContext, fetch: typeof globalThis.fetch) =>
+        wrapOpenAI(clients.openai(fetch), ctx).files.create({ file: file(), purpose: 'assistants' }),
+    ],
+    [
+      'wrapAnthropic blocked POST https://api.anthropic.com/v1/files',
+      (ctx: ExecutionContext, fetch: typeof globalThis.fetch) =>
+        wrapAnthropic(clients.anthropic(fetch), ctx).beta.files.upload({ file: file() }),
+    ],
+  ])('an upload names its POST: %s', async (message, upload) => {
+    const { fetch, requests } = fakeFetch({});
+    const agent = adapter((ctx) => upload(ctx, fetch));
+    await expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow(message);
+    expect(requests).toHaveLength(0);
+  });
+
   test('withOptions keeps the wrapping, even with its own fetch', async () => {
     const { fetch, requests } = fakeFetch({});
     const env = createEnvironment();
