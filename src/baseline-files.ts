@@ -119,7 +119,10 @@ export async function openBaselines({ directory, save, update, compare, checks, 
         fail(report, 'Baseline comparison failed: ' + errorMessage(error));
       }
     },
-    /** Works out what to save, before the reports are written. Undefined when saving wasn't asked for. */
+    /**
+     * Works out what to save. Undefined when saving wasn't asked for, or on a later watch rerun.
+     * It can fail the report, for example on duplicate case IDs, so call it before the reports are written.
+     */
     prepare(report: RunReport, interrupted: boolean): PendingBaseline | undefined {
       // Only the first run is a candidate: a watch rerun reports just the files that ran again.
       if (!save || finishedRun) return;
