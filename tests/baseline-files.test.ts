@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,15 +69,24 @@ test('a run can be compared with the baseline it replaces', async () => {
 });
 
 test('says why a run was not saved', async () => {
-  const baselines = await openBaselines({ directory: dir, save: 'main' });
-  const reasonFor = async (run: RunReport, interrupted = false) =>
-    (await baselines.write(baselines.prepare(run, interrupted)!)).message;
+  // A fresh session per case, since only a session's first run can be saved.
+  const reasonFor = async (run: RunReport, interrupted = false) => {
+    const baselines = await openBaselines({ directory: dir, save: 'main' });
+    return (await baselines.write(baselines.prepare(run, interrupted)!)).message;
+  };
   expect(await reasonFor(runOf(testCase('a', 'error'), testCase('b')))).toBe('Baseline not saved: 1 test errored.');
   expect(await reasonFor({ ...runOf(testCase('a')), errors: ['x', 'y'], exitCode: 2 })).toBe('Baseline not saved: the run had 2 errors.');
   expect(await reasonFor({ ...runOf(testCase('a', 'error')), exitCode: 2 }, true)).toBe('Baseline not saved: the run was interrupted.');
   // A failing or inconclusive run is still a valid reference, as before.
   expect(await reasonFor({ ...runOf(testCase('a', 'fail')), exitCode: 1 })).toContain('Saved baseline main');
-  expect(await reasonFor(runOf(testCase('a')))).toBe('Baseline not saved: an earlier run in this watch session already saved it.');
+});
+
+test('only the first run of a session can be saved, whatever its outcome', async () => {
+  const baselines = await openBaselines({ directory: dir, save: 'main' });
+  await baselines.write(baselines.prepare(runOf(testCase('a', 'error'), testCase('b')), false)!);
+  // A clean rerun may hold only the files that changed, so it is not saved and nothing is said.
+  expect(baselines.prepare(runOf(testCase('a')), false)).toBeUndefined();
+  expect(existsSync(file('main'))).toBe(false);
 });
 
 test('duplicate case IDs become a report error instead of a crash', async () => {

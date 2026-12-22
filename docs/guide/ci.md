@@ -88,7 +88,7 @@ npx circuit test --save-baseline main --update-baseline
 
 You can combine `--compare main` with those two flags. The run is compared with the old baseline, then replaces it.
 
-After the reports, Circuit prints `Saved baseline main (…)` or `Baseline not saved: …` with the reason on stderr. A run that exits `2`, for example because a test errored, is never saved. A run with failing or inconclusive tests is. With `--watch`, only the first run that can be saved is kept. If the baseline file itself can't be written, `circuit test` exits `2`, while the report keeps the exit code of the tests.
+After the reports, Circuit prints `Saved baseline main (…)` or `Baseline not saved: …` with the reason on stderr. A run that exits `2`, for example because a test errored, is never saved. A run with failing or inconclusive tests is. With `--watch`, only the first run can be saved. A rerun reports only the files that ran again, so if the first run errors or can't be written, restart the command to try again. If the baseline file itself can't be written, `circuit test` exits `2`, while the report keeps the exit code of the tests.
 
 A comparison reports, per case:
 

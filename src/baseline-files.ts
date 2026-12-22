@@ -104,7 +104,7 @@ function unusableReason(report: RunReport, interrupted: boolean) {
 export async function openBaselines({ directory, save, update, compare, checks, ignoreState }: BaselineOptions) {
   if (save) checkBaselineTarget(directory, save, update);
   const reference = compare ? await loadBaseline(directory, compare) : undefined;
-  let saved = false;
+  let finishedRun = false;
   const fail = (report: RunReport, message: string) => {
     report.errors.push(message);
     report.exitCode = 2;
@@ -121,9 +121,9 @@ export async function openBaselines({ directory, save, update, compare, checks, 
     },
     /** Works out what to save, before the reports are written. Undefined when saving wasn't asked for. */
     prepare(report: RunReport, interrupted: boolean): PendingBaseline | undefined {
-      if (!save) return;
-      // A watch rerun may cover only the files that changed.
-      if (saved) return { reason: 'an earlier run in this watch session already saved it.' };
+      // Only the first run is a candidate: a watch rerun reports just the files that ran again.
+      if (!save || finishedRun) return;
+      finishedRun = true;
       const reason = unusableReason(report, interrupted);
       if (reason) return { reason };
       try {
@@ -138,7 +138,6 @@ export async function openBaselines({ directory, save, update, compare, checks, 
       if ('reason' in pending) return { message: 'Baseline not saved: ' + pending.reason, failed: false };
       try {
         const path = await saveBaseline(directory, save!, pending.data, { update });
-        saved = true;
         return { message: `Saved baseline ${save} (${path})`, failed: false };
       } catch (error) {
         return { message: 'Baseline not saved: ' + errorMessage(error), failed: true };
