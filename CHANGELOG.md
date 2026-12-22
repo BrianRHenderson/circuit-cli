@@ -5,7 +5,7 @@
 ### Breaking changes
 
 - An execution stopped by `budget` or `testBudget` has the origin `'budget'` on its `ExecutionError`, not `'agent'`. It still fails the trial. Update code that checks for `'agent'`, and tests that match the old messages.
-- `BudgetLedger` has new methods. Code that only creates one for `env.budgets` works as before.
+- `BudgetLedger` changed. `attempt()` and `dispatch()` are gone, and `cost` is read-only. Code that drives a ledger itself now calls `count()`, then `await reserve(signal, maximum)`, then `charge(cost)`, and finally the function that `reserve()` returned. Code that only creates one for `env.budgets` works as before.
 
 ### Fixed
 
