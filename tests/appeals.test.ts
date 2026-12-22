@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { startBudgetCoordinator, budgetRequest } from '../src/run-budget-ipc.js';
+import { abortingCoordinator } from './support/aborting-coordinator.js';
 import { hasRunBudgetLimits, needsBudgetCoordinator } from '../src/run-budget.js';
 import { baselineData, terminal, type RunReport } from '../src/report.js';
 import {
@@ -271,6 +272,51 @@ describe('appeals', () => {
       expect(both.snapshot().appeals).toEqual({ admitted: 0, refused: 0, limit: 1 });
     } finally {
       await both.close();
+    }
+  });
+
+  it.each([
+    ['after the first verdict', 'first', 'none', 0],
+    ['while the slot is taken', 'none', 'appeal', 0],
+    ['while the appeals call is reserved', 'none', 'reserve', 0],
+    ['before the appeals judge calls its model', 'appeals', 'none', 0],
+    ['during the appeals call', 'call', 'none', 1],
+  ])('take no maxAppeals slot for an unstarted call: the trial ends %s', async (_, ender, action, admitted) => {
+    const trial = new AbortController();
+    const coordinator = await abortingCoordinator({ maxAppeals: 1 }, action, trial);
+    try {
+      const { endpoint, generation } = coordinator;
+      const judgeFor = (name: string, verdict: Verdict): Evaluator => {
+        const { evaluator } = scripted(name, verdict);
+        return {
+          budgetAware: true,
+          async evaluate(evidence, criterion, context) {
+            if (ender === name) trial.abort();
+            if (name === 'appeals')
+              await context!.modelCall(async () => {
+                if (ender === 'call') trial.abort();
+                trial.signal.throwIfAborted();
+                return { value: null };
+              });
+            return evaluator.evaluate(evidence, criterion, context);
+          },
+        };
+      };
+      const judge = defineJudge({
+        name: 'support',
+        evaluator: judgeFor('first', 'inconclusive'),
+        appeal: { judge: judgeFor('appeals', 'pass') },
+      });
+      // Only the reserve step needs the run budget; without it no reserve is made.
+      const scope = {
+        signal: trial.signal,
+        appeals: { endpoint, generation },
+        ...(action === 'reserve' && { budget: { endpoint, generation } }),
+      };
+      await expect(evaluate(record, 'Answers', judge, undefined, scope)).rejects.toBeInstanceOf(AppealError);
+      expect(coordinator.snapshot().appeals).toEqual({ admitted, refused: 0, limit: 1 });
+    } finally {
+      await coordinator.close();
     }
   });
 
