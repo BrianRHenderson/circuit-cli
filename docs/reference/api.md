@@ -274,9 +274,9 @@ checkAdapterConformance<I, O>(fixtures: {
   cancellation?: () => CancellationScenario<I, O>;
   blockedTool?: () => BlockScenario<I, O>;
   parallelTools?: () => ParallelScenario<I, O>;
-  modelUsage?: () => Scenario<I, O>;
+  modelUsage?: () => ModelScenario<I, O>;
   timeout?: number;
-}): Promise<{ scenario: string; status: 'pass' | 'fail' | 'unsupported'; diagnostic: string }[]>
+}): Promise<{ scenario: string; status: 'pass' | 'fail' | 'unverified' | 'unsupported'; diagnostic: string }[]>
 ```
 
 Runs offline probes against an adapter's declared capabilities. See [Adapter conformance](/guide/adapter-conformance).

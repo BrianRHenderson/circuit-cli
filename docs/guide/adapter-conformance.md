@@ -40,13 +40,13 @@ Each result is `{ scenario, status, diagnostic }`, where `status` is one of:
 | Status | Meaning |
 | --- | --- |
 | `pass` | The probe saw the declared behaviour |
-| `fail` | The probe saw something else, or a declared capability has no fixture |
+| `fail` | The probe saw something else, or a declared capability in the table below has no fixture |
 | `unverified` | Declared, but an offline probe can't check it. Verify it separately. |
 | `unsupported` | Not declared |
 
 ## Probes
 
-Each probe runs when the adapter declares the matching capability. Provide a fixture for every capability you declare: a declared capability with no fixture **fails**. An undeclared capability is reported as `unsupported`.
+Each probe runs when the adapter declares the matching capability. Provide a fixture for each of these capabilities you declare: without one, the probe **fails**. Other declared capabilities, such as `live`, take no fixture and are `unverified`. An undeclared capability is reported as `unsupported`.
 
 | Fixture | Runs when the adapter declares | Checks |
 | --- | --- | --- |
