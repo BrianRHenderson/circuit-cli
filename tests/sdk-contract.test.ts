@@ -11,11 +11,24 @@ import { wrapAnthropic } from '../src/anthropic.js';
 function fakeFetch(body: unknown) {
   const requests: { url: string; body: unknown; signal?: AbortSignal | null }[] = [];
   const fetch = async (url: string | URL | Request, init?: RequestInit) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body ?? 'null')), signal: init?.signal });
+    const sent = init?.body ?? null;
+    requests.push({ url: String(url), body: typeof sent === 'string' ? JSON.parse(sent) : sent, signal: init?.signal });
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   return { fetch, requests };
 }
+/** The client's own methods that send a request. Its other top-level methods don't. */
+const requestMethods = ['get', 'post', 'patch', 'put', 'delete', 'request'];
+/** Resource methods take different arguments; an ID or a body first gets most of them to send. */
+const resourceArguments = {
+  idFirst: ['id', { model: 'm', messages: [], stream: false }, {}],
+  bodyFirst: [{ model: 'm', messages: [], input: 'x' }, {}],
+};
+/** `post` and its siblings take a path; `request` takes it inside its options. */
+const requestArguments = {
+  pathFirst: ['/things', {}],
+  optionsOnly: [{ method: 'get', path: '/things' }],
+};
 /** Every method of the client and its resources, such as `chat.completions.parse`, with its owner. */
 function publicMethods(root: object) {
   const methods: { name: string; call: () => unknown }[] = [];
@@ -27,9 +40,9 @@ function publicMethods(root: object) {
       for (const key of Object.getOwnPropertyNames(proto)) {
         const method = Object.getOwnPropertyDescriptor(proto, key)!.value;
         if (typeof method !== 'function' || key === 'constructor' || key.startsWith('_')) continue;
-        // Resource methods take different arguments; plain objects and IDs get most of them to send.
-        if (path.length) methods.push({ name: [...path, key].join('.'), call: () => owner[key]('id', { model: 'm', messages: [], stream: false }, {}) });
-        if (path.length) methods.push({ name: [...path, key].join('.'), call: () => owner[key]({ model: 'm', messages: [], input: 'x' }, {}) });
+        if (!path.length && !requestMethods.includes(key)) continue;
+        for (const args of Object.values(path.length ? resourceArguments : requestArguments))
+          methods.push({ name: [...path, key].join('.'), call: () => owner[key](...args) });
       }
     for (const [key, value] of Object.entries(owner))
       if (value && typeof value === 'object' && '_client' in value) walk(value, [...path, key]);
@@ -133,9 +146,9 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     client instanceof OpenAI ? wrapOpenAI(client, ctx) : wrapAnthropic(client, ctx);
 
   test.each([
-    ['openai', ['chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create']],
-    ['anthropic', ['messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list']],
-  ] as const)('%s', async (name, expected) => {
+    ['openai', ['post', 'request', 'chat.completions.parse', 'chat.completions.stream', 'responses.create', 'embeddings.create'], '/v1/embeddings'],
+    ['anthropic', ['post', 'request', 'messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list'], '/v1/messages/count_tokens'],
+  ] as const)('%s', async (name, expected, path) => {
     // The unwrapped client shows that the walk really does send requests.
     const control = fakeFetch({});
     const names = await ignoringOrphans(() => callAll(clients[name](control.fetch)));
@@ -143,12 +156,21 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     expect(control.requests.length).toBeGreaterThan(20);
 
     const { fetch, requests } = fakeFetch({});
+    const refused: string[] = [];
     const agent = adapter(async (ctx) => {
-      await callAll(wrap(clients[name](fetch), ctx));
+      const fault = (error: Error) => {
+        refused.push(error.message);
+        ctx.fault!(error);
+      };
+      await callAll(wrap(clients[name](fetch), { ...ctx, fault }));
       return 'done';
     });
     await ignoringOrphans(() => expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow());
     expect(requests).toHaveLength(0);
+    // A method that crashes before sending would also send nothing, so count the refusals.
+    expect(refused).toEqual(expect.arrayContaining([expect.stringContaining(path + ' in mock mode')]));
+    const sent = control.requests.filter((r) => !r.url.startsWith('data:'));
+    expect(Math.abs(refused.length - sent.length)).toBeLessThanOrEqual(sent.length * 0.05);
   });
 
   test('names the blocked request, even when the agent catches the SDK error', async () => {
