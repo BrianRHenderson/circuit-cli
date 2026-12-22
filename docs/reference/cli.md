@@ -74,27 +74,6 @@ npx circuit diff .circuit/before.json .circuit/after.json
 
 Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.
 
-### `circuit compare <left.json> <right.json>`
-
-Compare two version 1 JSON test reports offline. Circuit does not load project configuration or call a provider. The default reporter is `terminal`. Use `--reporter json` for machine-readable results.
-
-```sh
-npx circuit compare before.json after.json --reporter json
-```
-
-Circuit checks stable case IDs, input fingerprints and fixture hashes separately from model identity. Missing or redacted inputs leave the match uncertain. The report flags unmatched cases and known changes in trial counts, judges, rubrics and configuration. It shows pass counts, denominators, errors, median times, percentage-point changes and available trial artifact paths. Agent summaries group by adapter.
-
-Each agent summary keeps the raw totals for each report (`before`, `after` and `rawPassRateChangePoints`, weighted by trial). Those move when cases are added or removed, so the headline change, `passRateChangePoints`, uses only shared comparable cases (`comparable` in JSON):
-
-- **Included:** cases with a stable ID in both reports, the same single adapter on both sides, matching known inputs and fixture (two tests without a fixture match), unchanged judges and rubrics (two tests without a judge match), and a complete pass count. The model may differ. Configuration differences appear in `cases[].changes.config` and do not exclude a case. Trial counts may differ because each case has equal weight.
-- **Excluded:** configuration-blocked cases, added (`addedCases`) and removed (`removedCases`) cases, and shared cases whose identity, inputs, fixture, judge, rubric or adapter changed or can't be confirmed (`excludedCases`). They stay listed per case.
-- **Weighting:** each comparable case counts once on each side. `comparable.before` and `comparable.after` are the mean of per-case pass rates (`passed / planned`), so changing a case's trial count doesn't move the change. Errors and inconclusive trials count as not passed, as in the raw totals.
-- **No comparable cases:** the change is `null` (`unavailable` in the terminal), never 0.
-
-Each case's `passRateChangePoints` is the raw difference whenever both rates are available, even if the case is excluded from the agent comparison. Cases with no recorded adapter or multiple adapters have separate summaries with `id: null` and `group` set to `unknown` or `multiple`.
-
-Judge identity uses the first evaluator when a verdict was appealed, as baselines do, so an appeal in only one report doesn't show as a judge change. Cases whose inputs or fixture changed or are unknown print a `changed test conditions` block that lists the agent input and the fixture separately. The exit code stays 0 whatever changed.
-
 ### `circuit init [--yes]`
 
 Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, it leaves it as it is and says if it sets no `include` (a commented-out `include` doesn't count). If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.

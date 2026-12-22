@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.31.0) - 2026-12-22
+
+### Breaking changes
+
+- `circuit compare` is removed. To compare two runs, save the first as a [baseline](https://brianrhenderson.github.io/circuit-cli/guide/ci) with `circuit test --save-baseline <name>`, and run the second with `circuit test --compare <name>`. Two JSON reports from earlier runs can no longer be compared with each other. Version 0.30.0 still can.
+
 ## [0.30.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.30.0) - 2026-12-22
 
 ### Breaking changes

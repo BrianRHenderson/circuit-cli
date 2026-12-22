@@ -54,7 +54,6 @@ Commands:
   inspect <file>             Print a saved execution, with redaction applied
   replay <file|dir> --check <module.mjs> [--reporter json]
                              Re-check saved executions without calling the agent
-  compare <left> <right> [--reporter terminal|json]  Compare saved JSON test reports offline
   diff <left> <right>        Compare two saved executions
 
 Run circuit help <command> for a command's options.`;
@@ -69,7 +68,6 @@ it only prints the change.
 
 Options:
   --yes   Add the exclude without asking`;
-const compareUsage = 'Usage: circuit compare <left.json> <right.json> [--reporter terminal|json]';
 const testUsage = `Usage: circuit test [files] [options]
 
 Circuit options:
@@ -141,26 +139,13 @@ async function main() {
     return;
   }
   if (command === '--help' || command === '-h' || command === 'help') {
-    const topics: Record<string, string> = { init: initUsage, test: testUsage, compare: compareUsage };
+    const topics: Record<string, string> = { init: initUsage, test: testUsage };
     console.log(topics[args[0] ?? ''] ?? usage);
     return;
   }
   if ((command === 'test' || command === 'list') && (args.includes('--help') || args.includes('-h'))) {
     if (args.includes('--vitest')) printVitestHelp();
     else console.log(testUsage);
-    return;
-  }
-  if (command === 'compare') {
-    if (args.includes('--help') || args.includes('-h')) {
-      console.log(compareUsage);
-      return;
-    }
-    const reporter = take('--reporter') ?? 'terminal';
-    const unknown = args.find(a => a.startsWith('-'));
-    if (unknown) throw Error('Unknown option ' + unknown + '. Run circuit compare --help.');
-    if (args.length !== 2) throw Error('Specify exactly two JSON test reports.');
-    const { compareCommand } = await import('./commands/compare.js');
-    await compareCommand(args[0]!, args[1]!, reporter);
     return;
   }
   loadEnvFile();
