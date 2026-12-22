@@ -136,10 +136,16 @@ describe('redaction inside matchers', () => {
   });
 });
 
-test('a schema matcher does not print the input its validator reported', async () => {
+test.each([
+  ['object', {}],
+  ['function', () => {}],
+])('a schema matcher does not print the input its validator reported (%s schema)', async (_, base) => {
   const validate = (value: unknown) => ({ issues: [{ message: 'Invalid login', input: value, password: 'hunter3' }] });
-  const schema = { '~standard': { version: 1, vendor: 'test', validate } };
+  const schema = Object.assign(base, { '~standard': { version: 1, vendor: 'test', validate } });
   const record = await saved();
+  const nested = { id: vitestExpect.not.schemaMatching(schema) };
+  expect(record).toHaveCalledToolWith('save', vitestExpect.objectContaining(nested));
+  vitestExpect(lastFinding(record).expected).toBe('ObjectContaining {"id": SchemaNotMatching}');
   const check = () => expect(record).toHaveCalledToolWith('save', vitestExpect.schemaMatching(schema));
   vitestExpect(check).toThrow(/Expected "SchemaMatching"/);
   vitestExpect(lastFinding(record).expected).toBe('SchemaMatching');

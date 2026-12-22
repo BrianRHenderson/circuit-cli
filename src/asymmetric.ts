@@ -19,8 +19,12 @@ const copyWith = (matcher: AsymmetricMatcher, changes: object) =>
 function withSample(matcher: AsymmetricMatcher, rewrite: (sample: unknown) => unknown) {
   const { sample } = matcher as { sample?: unknown };
   if (sample === undefined) return matcher; // expect.anything()
-  // A schema is code that a walk would break. Its last result prints too, and can hold the input.
-  return copyWith(matcher, isSchema(sample) ? { result: undefined } : { sample: rewrite(sample) });
+  return copyWith(matcher, {
+    // A schema matcher prints its last result, which can hold the input.
+    ...('result' in matcher ? { result: undefined } : {}),
+    // A schema is code that a walk would break.
+    ...(isSchema(sample) ? {} : { sample: rewrite(sample) }),
+  });
 }
 
 /** A pattern stays a pattern unless `rewrite` changes its text. */
