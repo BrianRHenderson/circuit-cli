@@ -21,7 +21,7 @@ const toolCallSchema = z.strictObject({
 
 const caseSchema = z
   .strictObject({
-    /** Stable across runs, so calibration reports can be compared. */
+    /** Names the case's test. Stable across runs, so reports and baselines can match it. */
     id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, 'use letters, digits, ".", "_" and "-"'),
     /** A rubric key on the judge, or an inline criterion. */
     criterion: z.union([text, criterionSchema]),

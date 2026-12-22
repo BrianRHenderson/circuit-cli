@@ -29,7 +29,7 @@ A case file has one JSON object per line. By default `test.judge` reads `judges/
 
 | Field | Description |
 | --- | --- |
-| `id` | **Required.** Letters, digits, `.`, `_` and `-`. Keep it stable, so calibration reports can be compared across runs. |
+| `id` | **Required.** Letters, digits, `.`, `_` and `-`. Keep it stable, so you can find the same case in two reports. |
 | `criterion` | **Required.** A rubric key on the judge, such as `"apology"`, or an inline [requirement](/guide/evaluation#requirements) object |
 | `expected` | **Required.** `pass`, `fail` or `inconclusive` |
 | `input`, `output` | The short form: what the agent got and what it answered. Any JSON. |
@@ -70,12 +70,10 @@ test.judge(judge, options?)
 | `repeats` | `1` | Times each case is judged, to catch verdicts that change between runs |
 | `minAgreement` | `1` | Share of repeats that must give `expected`, from `0` to `1` |
 | `appeal` | `'pipeline'` | Which judge to test. See [Testing with appeals](#testing-with-appeals). |
-| `calibrationReport` | | Write a [calibration report](/guide/evaluation#comparing-evaluator-versions) to this path after the cases run |
-| `evaluatorVersion` | The judge's name, models and a hash of its prompt | The version recorded in the calibration report |
 
 Each case runs once, whatever `trials` and `minPassRate` are set to in the config, the suite or on the command line. `repeats` is how you judge a case more than once, and `minAgreement` decides it.
 
-A case passes when at least `minAgreement` of its repeats give the expected verdict. A **critical** case (`critical: true` on its criterion) also fails if any repeat passes output it should fail, whatever `minAgreement` is. A judge error, such as a provider outage, makes the test an error, and Circuit [retries](/guide/trials#retries) it when `retries` is set. When the [run budget](/guide/budgets#run-budgets) stops a judge call, the case is inconclusive: the placeholder verdict never counts as agreement, and the calibration report records that repeat as an error.
+A case passes when at least `minAgreement` of its repeats give the expected verdict. A **critical** case (`critical: true` on its criterion) also fails if any repeat passes output it should fail, whatever `minAgreement` is. A judge error, such as a provider outage, makes the test an error, and Circuit [retries](/guide/trials#retries) it when `retries` is set. When the [run budget](/guide/budgets#run-budgets) stops a judge call, the case is inconclusive: the placeholder verdict never counts as agreement.
 
 Judge tests are Circuit tests. Each verdict is a finding with matcher `judge` in the JSON report, evaluator cost counts against [run budgets](/guide/budgets#run-budgets), and records are [redacted](/guide/redaction). With `evaluation: false`, every case is skipped and no judge is called. `test.skip.judge` and `test.only.judge` work too.
 
@@ -105,20 +103,15 @@ In `'pipeline'`, appealed verdicts show in the report's appeal counts and overtu
 
 ### Comparing judge versions
 
-Write a calibration report on each run, and compare two of them to see what a prompt or model change did:
+To see what a new prompt or model changes, run both judges over the same case file. Give them different names, so each gets its own group in the report:
 
 ```ts
-test.judge(refundTone, { repeats: 3, calibrationReport: 'calibration/refund-tone.json' });
+const cases = 'judges/refund-tone/cases.jsonl';
+test.judge(refundTone, { cases, repeats: 3 });
+test.judge(refundToneNext, { cases, repeats: 3 });
 ```
 
-```ts
-import { readFile } from 'node:fs/promises';
-import { compareCalibrationReports, parseCalibrationReport } from 'circuit-cli/evidence';
-
-const before = parseCalibrationReport(await readFile('calibration/refund-tone.main.json', 'utf8'));
-const after = parseCalibrationReport(await readFile('calibration/refund-tone.json', 'utf8'));
-console.log(compareCalibrationReports(before, after).overallDelta);
-```
+A case that fails in only one group is one where the judges differ. The [JSON report](/guide/ci) has every verdict and explanation.
 
 ## Drafting cases with a model
 

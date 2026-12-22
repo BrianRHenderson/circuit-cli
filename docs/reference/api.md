@@ -23,7 +23,7 @@ A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials]
 
 `options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`. `test.each` takes the same options for all its rows, except `caseId` and `fixture`, which come from each row.
 
-`test.judge(judge, { cases?, repeats?, minAgreement?, appeal?, calibrationReport?, evaluatorVersion? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
+`test.judge(judge, { cases?, repeats?, minAgreement?, appeal? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
 
 #### Test context
 
@@ -213,14 +213,8 @@ Checks a whole execution record that you have as a value and returns it, or thro
 | `providerNames` | `['anthropic', 'openai', 'ollama']` |
 | `syntheticRecord({ input, output, toolCalls?, id? })` | A minimal, deterministic execution record for an output that was never recorded. See [Case files](/guide/judge-tests#case-files). |
 | `createStructuredModel({ provider, model, apiKey?, baseURL?, timeout? })` | A client, `(prompt, { signal }?) => reply`, that sends one prompt and gets JSON in a given shape, keyed like `createEvaluator`. `timeout` is milliseconds per call. The default is `120000`, or `30000` for `openai`, which can be too short for long replies. |
-| `calibrate(cases, evaluator, repeats?)` | Measure a judge's agreement |
-| `createCalibrationReport(cases, evaluator, version, repeats?, redaction?)` | Build a versioned [calibration report](/guide/evaluation#comparing-evaluator-versions) |
-| `calibrationReportFromRows(rows, version, redaction?)` | Build a report from outcomes you already have, such as `calibrate(...).rows` |
-| `serializeCalibrationReport(report)` | Validate a report and return it as JSON |
-| `parseCalibrationReport(json)` | Parse and validate a saved report |
-| `compareCalibrationReports(left, right)` | Compare two reports. Deltas are right minus left. |
 
-Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `EvaluatorIdentity`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `StructuredCallOptions`, `SyntheticRecordOptions`, `SyntheticToolCall`, `CalibrationReport`, `CalibrationResultRow`, `Redaction`.
+Types: `Evaluator`, `EvaluationContext`, `EvaluationScope`, `Criterion`, `EvaluationFinding`, `Judge`, `AppealingJudge`, `JudgeOptions`, `AppealOptions`, `SampleRates`, `Appeal`, `JudgeBrief`, `EvaluatorIdentity`, `Rubric`, `AnthropicEvaluatorOptions`, `OpenAIEvaluatorOptions`, `CreateEvaluatorOptions`, `Provider`, `ProviderName`, `StructuredModel`, `StructuredPrompt`, `StructuredCallOptions`, `SyntheticRecordOptions`, `SyntheticToolCall`, `Redaction`.
 
 An `Evaluator` may set `budgetAware: true` and receives an `EvaluationContext` as the third argument of `evaluate`: `brief`, `signal` and `modelCall`. See [Budgets](/guide/evaluation#budgets). It may also set `identity: { provider, model }` (type `EvaluatorIdentity`), which provider evaluators and judges set for you. As an appeals judge, that identity is part of the first judge's hash, so [baselines](/guide/ci) notice when the appeals judge changes.
 

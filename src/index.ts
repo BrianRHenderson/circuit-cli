@@ -2,7 +2,7 @@ import { redactRecord } from './redaction.js';
 import type { WorkerSettings } from './worker-settings.js';
 import { startBudgetSession } from './run-budget-ipc.js';
 import type { DatasetCase, DatasetSelection, DatasetSelectionManifest } from './datasets.js';
-import { afterAll, describe, test as base, type TestContext } from 'vitest';
+import { describe, test as base, type TestContext } from 'vitest';
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { stableId } from './identity.js';
@@ -434,7 +434,6 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         evaluationEnabled: resolveConfig(project ?? {}, suite, cli ?? {}).evaluation,
         group: (name, define) => describe(name, define),
         skip: (name) => base.skip(name, () => {}),
-        afterAll: (callback) => afterAll(callback),
         // repeats is the judge-test knob, so trials and minPassRate can't multiply or decide it.
         test(name, testOptions, callback) {
           const { timeout, execute, registration } = prepare(testOptions, undefined, { trials: 1, minPassRate: 1 });

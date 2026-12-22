@@ -9,7 +9,6 @@ import {
   evaluate,
   isBudgetBlockedFinding,
   judgeAgreement,
-  parseCalibrationReport,
   parseJudgeCases,
   readJudgeCases,
   runAgent,
@@ -27,7 +26,7 @@ import { assertionScope } from '../src/matchers.js';
 import type { TrialEnvironment } from '../src/trials.js';
 
 // Grouping, skips and after-all hooks as Circuit's own test API supplies them.
-const hostBase = { group: describe, skip: (name: string) => it.skip(name, () => {}), afterAll };
+const hostBase = { group: describe, skip: (name: string) => it.skip(name, () => {}) };
 
 const dir = mkdtempSync(join(tmpdir(), 'circuit-judge-tests-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -206,7 +205,6 @@ describe('test.judge registration', () => {
 const caseFile = join(dir, 'returns-desk', 'cases.jsonl');
 const recording = await runAgent(() => 'Sorry, returns close after 14 days.', { input: 'Can I return these?' });
 writeFileSync(join(dir, 'recording.json'), JSON.stringify(recording));
-const reportFile = join(dir, 'calibration', 'returns-desk.json');
 mkdirSync(join(dir, 'returns-desk'), { recursive: true });
 writeFileSync(
   caseFile,
@@ -236,7 +234,7 @@ writeFileSync(
     .join('\n'),
 );
 const judgeTest = suiteTest({ artifacts: 'never' });
-judgeTest.judge(countedDesk, { cases: caseFile, repeats: 2, calibrationReport: reportFile, evaluatorVersion: 'v1' });
+judgeTest.judge(countedDesk, { cases: caseFile, repeats: 2 });
 suiteTest({ evaluation: false }).judge(countedDesk, { cases: caseFile });
 
 // trials and minPassRate from the suite must not apply: one trial per case, decided by minAgreement.
@@ -257,42 +255,12 @@ writeFileSync(
   trialsFile,
   JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
 );
-const trialsReport = join(dir, 'calibration', 'trials.json');
-suiteTest({ artifacts: 'never', trials: 4, minPassRate: 0.25 }).judge(alternating, {
-  cases: trialsFile,
-  calibrationReport: trialsReport,
-  evaluatorVersion: 'v',
-});
-
-// The report is written after the cases, outside their scope, and must still use the suite's redaction.
-const redactedFile = join(dir, 'redacted.jsonl');
-writeFileSync(
-  redactedFile,
-  JSON.stringify({ id: 'says-window', criterion: 'window', input: 'q', output: 'You have 30 days.', expected: 'pass', reviewed: true }),
-);
-const redactedReport = join(dir, 'calibration', 'redacted.json');
-suiteTest({ artifacts: 'never', redaction: { secrets: ['30-day'] } }).judge(
-  defineJudge({ ...deskOptions, name: 'redacted-desk', evaluator: windowChecker() }),
-  { cases: redactedFile, calibrationReport: redactedReport, evaluatorVersion: 'desk-30-day' },
-);
+suiteTest({ artifacts: 'never', trials: 4, minPassRate: 0.25 }).judge(alternating, { cases: trialsFile });
 
 afterAll(() => {
   // Four reviewed cases, judged twice each. The unreviewed case and the evaluation: false suite cost nothing.
   expect(calls.judgeRun).toBe(8);
-  const report = parseCalibrationReport(readFileSync(reportFile, 'utf8'));
-  expect(report.evaluatorVersion).toBe('v1');
-  expect(report.rows.map((row) => [row.caseId, row.expected, row.results])).toEqual([
-    ['says-window', 'pass', ['pass', 'pass']],
-    ['wrong-window', 'fail', ['fail', 'fail']],
-    ['from-recording', 'fail', ['fail', 'fail']],
-    ['inline', 'pass', ['pass', 'pass']],
-  ]);
-  expect(report.rows[0]!.critical).toBe(true);
   expect(alternation).toBe(1);
-  expect(parseCalibrationReport(readFileSync(trialsReport, 'utf8')).rows[0]!.results).toEqual(['pass']);
-  const redacted = readFileSync(redactedReport, 'utf8');
-  expect(redacted).not.toContain('30-day');
-  expect(parseCalibrationReport(redacted).rows).toHaveLength(1);
 });
 
 circuitTest('a judge test reports its findings like any Circuit test', async ({ task }) => {

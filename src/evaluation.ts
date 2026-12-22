@@ -5,7 +5,7 @@ import { BudgetBlockedError } from './run-budget.js';
 import type { z } from 'zod';
 import { safeEvidence } from './artifacts.js';
 import type { Redaction } from './redaction.js';
-import { citedIn, fingerprint, snapshot, type Execution } from './records.js';
+import { citedIn, snapshot, type Execution } from './records.js';
 import { criterionSchema, evaluatorFindingSchema, findingSchema, text } from './evaluation-schema.js';
 import { AppealError, appealRate, decided, picked, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
@@ -350,57 +350,4 @@ export async function evaluateRequirements(
   scope?: EvaluationScope | EvaluationScope['budget'],
 ) {
   return Promise.all(requirements.map((c) => evaluate(record, c, evaluator, options, scope)));
-}
-export interface CalibrationCase {
-  id?: string;
-  record: Execution;
-  requirement: Criterion;
-  expected: EvaluationFinding['verdict'];
-}
-
-export async function calibrate(cases: CalibrationCase[], evaluator: Evaluator, repeats = 2) {
-  if (!Number.isSafeInteger(repeats) || repeats < 1 || !cases.length)
-    throw Error('Expected reference cases and positive repeats.');
-  const identities = new Set<string>();
-  for (const item of cases) {
-    const identity = JSON.stringify([
-      text.parse(item.id ?? item.record.id),
-      text.parse(item.requirement.criterion),
-    ]);
-    if (identities.has(identity)) throw Error('Duplicate calibration reference and criterion.');
-    identities.add(identity);
-  }
-  const rows = await Promise.all(
-    cases.map(async (c) => {
-      const results = await Promise.all(
-        Array.from({ length: repeats }, () =>
-          evaluate(c.record, c.requirement, evaluator).then(
-            (f) => ({ verdict: f.verdict, evaluator: f.evaluator }),
-            () => ({ verdict: 'error' as const }),
-          ),
-        ),
-      );
-      const verdicts = results.map((result) => result.verdict);
-      return {
-        caseId: c.id ?? c.record.id,
-        recordingHash: fingerprint(c.record),
-        requirementHash: fingerprint(c.requirement),
-        critical: !!c.requirement.critical,
-        evaluatorMetadata: results.flatMap((result) => ('evaluator' in result ? [result.evaluator] : [])),
-        criterion: c.requirement.criterion,
-        expected: c.expected,
-        results: verdicts,
-        inconsistent: new Set(verdicts).size > 1,
-        criticalViolation: !!c.requirement.critical && verdicts.some((r) => r !== c.expected),
-      };
-    }),
-  );
-  return {
-    rows,
-    agreement:
-      rows.reduce((sum, row) => sum + row.results.filter((v) => v === row.expected).length, 0) /
-      (rows.length * repeats),
-    criticalViolations: rows.filter((row) => row.criticalViolation).length,
-    inconsistent: rows.filter((row) => row.inconsistent).length,
-  };
 }

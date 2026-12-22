@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.26.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.26.0) - 2026-12-22
+
+### Breaking changes
+
+- `calibrate` and calibration reports are removed. Use [judge tests](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests), which check a judge against the same kind of reviewed cases and report each one. To compare two versions of a judge, run both over one case file. See [Comparing judge versions](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#comparing-judge-versions).
+  - Removed functions: `calibrate`, `createCalibrationReport`, `calibrationReportFromRows`, `serializeCalibrationReport`, `parseCalibrationReport` and `compareCalibrationReports`.
+  - Removed types: `CalibrationCase`, `CalibrationReport` and `CalibrationResultRow`.
+  - Removed `test.judge` options: `calibrationReport` and `evaluatorVersion`. Vitest doesn't check types, so a test that still passes them runs and writes no report.
+
 ## [0.25.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.25.0) - 2026-12-22
 
 ### Breaking changes

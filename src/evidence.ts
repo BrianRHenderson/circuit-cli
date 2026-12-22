@@ -11,11 +11,9 @@ export {
 } from './artifacts.js';
 export { redact, type Redaction } from './redaction.js';
 export {
-  calibrate,
   evaluate,
   evaluateRequirements,
   isBudgetBlockedFinding,
-  type CalibrationCase,
   type Criterion,
   type EvaluationContext,
   type EvaluationFinding,
@@ -52,12 +50,3 @@ export {
   type TransportReply,
 } from './providers/index.js';
 export { syntheticRecord, type SyntheticRecordOptions, type SyntheticToolCall } from './synthetic.js';
-export {
-  calibrationReportFromRows,
-  compareCalibrationReports,
-  createCalibrationReport,
-  parseCalibrationReport,
-  serializeCalibrationReport,
-  type CalibrationReport,
-  type CalibrationResultRow,
-} from './calibration.js';

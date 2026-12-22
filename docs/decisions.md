@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-22: Calibration reports are removed (0.26.0)
+
+- **Judge tests are the one way to check a judge.** They answer the same question, whether the judge gives the expected verdict on reviewed cases, and their results are in the normal report. Calibration had a second format with its own versions, counts and comparison. **Rejected:** keeping `calibrate` alone, because it would still be a second way with no retries, budgets or redaction.
+- **There is no replacement for the stored comparison.** Running both judges over one case file costs more calls than reading an old report, but compares them on the same outputs at the same time.
+
 ## 2026-12-22: `circuit review` is removed (0.25.0)
 
 - **People review judge cases in an editor.** `test.judge` needs only `expected` and `reviewed`, and a case file is plain JSONL. Blind labels, ambiguous cases and a history of decisions belong in a labelling tool. **Rejected:** keeping only the simple accept and flip loop, which saves little over an editor.
