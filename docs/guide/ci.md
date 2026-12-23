@@ -245,7 +245,7 @@ To total cost or tokens, retries included, add up `attempts`. To judge the resul
 | `blocked` | The setup was refused, such as live mode without a live adapter. The reasons are in the case's `configurationErrors`. Runs from before the refusal are still in `records`. |
 | `missing` | No agent run was recorded, such as when the test failed before its first `run`. |
 
-A case has `disagreements` when one of its verdicts contradicts the rest of it, such as a failed case whose trials all passed. Each has a `path` in the report and a `message`. It isn't listed when the report explains the verdict, such as with a critical criterion or the message of a failed hook. Circuit doesn't write such reports, so look at how the file was changed.
+A case has `disagreements` when one of its verdicts contradicts the rest of it, such as a failed case whose trials all passed. Each has a `path` in the report and a `message`. It isn't listed when the report explains the verdict, such as with a critical criterion or the message of a failed hook. Circuit itself writes one in two cases: a hook that throws an error without a message, and a test that Vitest's `fails` option turns around. Otherwise, look at how the file was changed.
 
 `counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
 

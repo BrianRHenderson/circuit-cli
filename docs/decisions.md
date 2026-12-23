@@ -5,7 +5,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 ## 2026-12-23: Saved reports have to agree with themselves (0.43.0)
 
 - **What would give a wrong score is an error.** Trial numbers are unique and at most `planned`, a stable case has the ID of its own report, and a record that names the test names its attempt. **Rejected:** clamping the pass rate, because it hides that the file is wrong.
-- **A verdict that isn't explained is a diagnostic, not an error.** Hooks, critical criteria and undecided ones can all override the trials, and older versions had other rules. So `disagreements` lists only what no rule of any version allows, and a message explains a case that is worse than its report. **Rejected:** computing the verdict again and comparing, which would flag reports from before 0.21.0.
+- **A verdict that isn't explained is a diagnostic, not an error.** Hooks, critical criteria and undecided ones can all override the trials, and older versions had other rules. So `disagreements` lists only what no rule of any version allows, and a message explains a case that is worse than its report. **Rejected:** computing the verdict again and comparing, which would flag reports from before 0.21.0. Two kinds of unedited report are still listed, because nothing in them tells them from an edit: a hook that throws an error without a message, and a test under Vitest's `fails`.
 - **Records of other tests aren't checked against the attempt.** `records` is open to the test, which can add one that it made with `runAgent`. Only `run` promises that the IDs match.
 - **`pairReports` checks the rate itself.** A caller can build or change a `SavedReport`, so it can't rely on `parseReport`.
 
