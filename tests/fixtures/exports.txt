@@ -303,9 +303,11 @@ circuit-cli/report
   loadReport
   pairReports
   parseReport
+  runConditions
   type CaseMetrics
   type CasePair
   type ComparedField
+  type ConditionSummary
   type Disagreement
   type EvaluatorMetrics
   type Evidence
@@ -318,6 +320,9 @@ circuit-cli/report
   type PairSummary
   type PairingReason
   type ReportPairing
+  type RequirableField
+  type Requirements
+  type RunCondition
   type SavedAppeals
   type SavedAttempt
   type SavedCase

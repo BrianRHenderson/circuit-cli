@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineAdapter, defineJudge, runAgent, runTrials, type Criterion, type Evaluator } from '../src/index.js';
 import { assertionScope } from '../src/matchers.js';
-import { fingerprint } from '../src/records.js';
+import { fingerprint, type Metadata } from '../src/records.js';
 import { redactRecord, type Redaction } from '../src/redaction.js';
-import { pairReports, type CasePair, type PairOptions } from '../src/report-pairing.js';
+import { pairReports, runConditions, type CasePair, type PairOptions } from '../src/report-pairing.js';
 import { parseReport } from '../src/report-reader.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -41,6 +41,10 @@ interface CaseSpec {
   /** The answer of each trial. An Error is thrown by the agent, before anything is judged. */
   answers?: (string | Error)[];
   config?: string;
+  /** Metadata such as the commit. */
+  metadata?: Partial<Metadata>;
+  /** The commit of each input's run, for a test whose agents have their own. */
+  commits?: (string | null)[];
 }
 /** Runs a case through the real trials, agent and matcher, and gives it as a report holds it. */
 async function savedCase(spec: CaseSpec = {}) {
@@ -59,8 +63,14 @@ async function savedCase(spec: CaseSpec = {}) {
       });
       const { task, redaction } = spec;
       await assertionScope.run({ findings: env.findings, task, redaction }, async () => {
-        for (const input of inputs) {
-          const metadata = { requestedModel: model, modelVersion: spec.modelVersion ?? null, testHash: 'test' };
+        for (const [index, input] of inputs.entries()) {
+          const metadata = {
+            requestedModel: model,
+            modelVersion: spec.modelVersion ?? null,
+            testHash: 'test',
+            ...spec.metadata,
+            ...(spec.commits && { gitCommit: spec.commits[index]!, gitDirty: false }),
+          };
           const record = await runAgent(agent, { input, metadata }).catch((error) => {
             env.records.push(error.execution);
             throw error;
@@ -552,6 +562,145 @@ describe('identity', () => {
     const { pairs } = pairReports(saved(item), saved(item));
     expect(pairs.map(({ status, reasons }) => [status, reasons])).toEqual(
       Array(2).fill(['uncertain', [{ field: 'id', problem: 'unstable' }]]),
+    );
+  });
+});
+
+describe('stricter comparisons', () => {
+  const code = { gitCommit: 'aaa', gitDirty: false, lockHash: 'lock' };
+  /** Changes what no option sets: Circuit's version on every record. */
+  function withFramework(item: Awaited<ReturnType<typeof savedCase>>, framework: string) {
+    const copy = JSON.parse(JSON.stringify(item)) as RawCase;
+    for (const { attempts } of copy.report.trials)
+      for (const { records } of attempts) for (const record of records) record.provenance.framework = framework;
+    return copy;
+  }
+
+  it('keeps a pair by default, and names each condition that changed on its own', async () => {
+    const [base, edited, configured, relocked, moved] = await Promise.all([
+      savedCase({ metadata: code }),
+      savedCase({ metadata: { ...code, testHash: 'edited' } }),
+      savedCase({ metadata: code, config: 'other' }),
+      savedCase({ metadata: { ...code, lockHash: 'other' } }),
+      savedCase({ metadata: { ...code, gitCommit: 'bbb' } }),
+    ]);
+    const variants = { test: edited, config: configured, lockfile: relocked, commit: moved };
+    for (const [field, after] of Object.entries({ ...variants, framework: withFramework(base, '0.0.1') })) {
+      const { pairs, conditions } = pairReports(saved(base), saved(after));
+      expect(pairs[0]).toMatchObject({ status: 'matched', reasons: [], noted: [field] });
+      expect(pairs[0]!.unverified).not.toContain(field);
+      for (const [name, condition] of Object.entries(conditions))
+        expect(condition).toMatchObject(
+          name === field ? { changed: ['case'], unknown: [], same: 0 } : { changed: [], unknown: [], same: 1 },
+        );
+      // Each can be required alone, and then only it excludes the pair.
+      const strict = pairReports(saved(base), saved(after), { require: { [field]: 'unchanged' } });
+      expect(strict.pairs[0]).toMatchObject({ status: 'changed', reasons: [{ field, problem: 'changed' }], noted: [] });
+      expect(strict.summary).toMatchObject({ cases: { matched: 0, changed: 1 }, passRateChange: null });
+      expect(strict.conditions).toEqual(conditions);
+      const others = Object.fromEntries(
+        runConditions.filter((name) => name !== field).map((name) => [name, 'verified']),
+      );
+      expect(pairReports(saved(base), saved(after), { require: others }).pairs[0]!.status).toBe('matched');
+    }
+    const { commit } = pairReports(saved(base), saved(moved)).conditions;
+    expect([commit.before, commit.after]).toEqual([['aaa'], ['bbb']]);
+  });
+
+  it.each<[string, Partial<Metadata>, Partial<Metadata>, 'same' | 'changed' | 'unknown']>([
+    ['no commit on one side', code, { ...code, gitCommit: null }, 'unknown'],
+    ['no commit on either side', { ...code, gitCommit: null }, { ...code, gitCommit: null }, 'unknown'],
+    ['one commit, clean', code, code, 'same'],
+    ['one commit with changes on both sides', { ...code, gitDirty: true }, { ...code, gitDirty: true }, 'unknown'],
+    ['one commit, with changes on one side', code, { ...code, gitDirty: true }, 'changed'],
+    ['one commit, from a report without the state of the files', { gitCommit: 'aaa' }, code, 'unknown'],
+    ['two commits, whatever the state of the files', { gitCommit: 'bbb' }, { ...code, gitDirty: true }, 'changed'],
+  ])('compares %s', async (_, before, after, result) => {
+    const [left, right] = (await Promise.all([savedCase({ metadata: before }), savedCase({ metadata: after })])).map(
+      (item) => saved(item),
+    );
+    const { pairs, conditions } = pairReports(left!, right!);
+    expect(pairs[0]!.status).toBe('matched');
+    expect(pairs[0]!.noted.includes('commit')).toBe(result === 'changed');
+    expect(pairs[0]!.unverified.includes('commit')).toBe(result === 'unknown');
+    expect(conditions.commit).toMatchObject({
+      changed: result === 'changed' ? ['case'] : [],
+      unknown: result === 'unknown' ? ['case'] : [],
+      same: result === 'same' ? 1 : 0,
+    });
+    const status = (level: 'unchanged' | 'verified') =>
+      pairReports(left!, right!, { require: { commit: level } }).pairs[0]!.status;
+    expect(status('unchanged')).toBe(result === 'changed' ? 'changed' : 'matched');
+    expect(status('verified')).toBe({ same: 'matched', changed: 'changed', unknown: 'uncertain' }[result]);
+  });
+
+  it('finds a new commit among several runs, although another run has none', async () => {
+    const inputs = ['one', 'two', 'three'];
+    const whole = { inputs, commits: ['aaa', 'aaa', 'aaa'] };
+    const gap = { inputs, commits: ['aaa', 'bbb', null] };
+    const options = { require: { commit: 'unchanged' } } as const;
+    const changed = { status: 'changed', reasons: [{ field: 'commit', problem: 'changed' }] };
+    expect(await pair(whole, gap, options)).toMatchObject(changed);
+    expect(await pair(gap, whole, options)).toMatchObject(changed);
+    // With a gap on both sides, the missing value may be the one that the other report has.
+    const other = { inputs, commits: ['aaa', null, 'aaa'] };
+    expect(await pair(other, gap, options)).toMatchObject({ status: 'matched', noted: [], reasons: [] });
+  });
+
+  it("doesn't take a commit that no trial reached for a change", async () => {
+    const inputs = ['one', 'two'];
+    const whole = { inputs, commits: ['aaa', 'bbb'] };
+    const stopped = { ...whole, answers: [Error('down')] };
+    const options = { require: { commit: 'unchanged' } } as const;
+    for (const result of [await pair(whole, stopped, options), await pair(stopped, whole, options)]) {
+      expect(result).toMatchObject({ status: 'uncertain', noted: [] });
+      expect(result.unverified).toContain('commit');
+    }
+    // A trial that ran to the end shows that the second commit is gone.
+    const moved = await pair(whole, { inputs, commits: ['aaa', 'aaa'] }, options);
+    expect(moved).toMatchObject({ status: 'changed', reasons: [{ field: 'commit', problem: 'changed' }] });
+  });
+
+  it('can require a value that is only listed as unverified by default', async () => {
+    const options = { require: { agentHash: 'verified', commit: 'verified' } } as const;
+    const result = await pair({}, {}, options);
+    expect(result).toMatchObject({
+      status: 'uncertain',
+      reasons: [
+        { field: 'agentHash', problem: 'unknown' },
+        { field: 'commit', problem: 'unknown' },
+      ],
+    });
+    expect(result.unverified).toContain('promptHash');
+    expect(result.unverified).not.toContain('agentHash');
+    const metadata = { ...code, agentHash: 'agent' };
+    expect((await pair({ metadata }, { metadata }, options)).status).toBe('matched');
+  });
+
+  it('takes a threshold change out of the summary only when asked', async () => {
+    const [strict, loose] = await Promise.all(
+      [1, 0.5].map(async (minPassRate) => {
+        const item = await savedCase({ answers: ['good', 'bad'], config: `rate ${minPassRate}` });
+        const verdict = minPassRate === 1 ? 'fail' : 'pass';
+        const message = verdict === 'fail' ? '1/2 passed.' : '';
+        return saved({ ...item, verdict, message, report: { ...item.report, verdict, minPassRate } });
+      }),
+    );
+    const open = pairReports(strict!, loose!);
+    expect(open.pairs[0]!.noted).toEqual(['config']);
+    expect(open.summary).toMatchObject({ before: { passRate: 0.5 }, after: { passRate: 0.5 }, passRateChange: 0 });
+    const closed = pairReports(strict!, loose!, { require: { config: 'unchanged' } });
+    expect(closed.summary).toMatchObject({ cases: { changed: 1 }, after: { trials: { planned: 0 } } });
+    expect(closed.summary.passRateChange).toBeNull();
+  });
+
+  it('refuses a requirement that would do nothing or contradict the experiment', () => {
+    const run = (options: object) => () => pairReports(saved(), saved(), options);
+    expect(run({ require: { comit: 'unchanged' } })).toThrow('Can\'t require "comit". Use config, test, framework,');
+    expect(run({ require: { input: 'verified' } })).toThrow('Can\'t require "input".');
+    expect(run({ require: { commit: true } })).toThrow('Invalid requirement true for commit. Use unchanged or');
+    expect(run({ require: { modelVersion: 'verified' }, experiment: ['requestedModel'] })).toThrow(
+      "modelVersion can't be required and part of the experiment",
     );
   });
 });

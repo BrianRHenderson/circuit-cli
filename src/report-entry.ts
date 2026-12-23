@@ -5,8 +5,10 @@ export type { Execution } from './records.js';
 export {
   experimentVariables,
   pairReports,
+  runConditions,
   type CasePair,
   type ComparedField,
+  type ConditionSummary,
   type ExperimentVariable,
   type Fingerprints,
   type PairingReason,
@@ -14,6 +16,9 @@ export {
   type PairStatus,
   type PairSummary,
   type ReportPairing,
+  type RequirableField,
+  type Requirements,
+  type RunCondition,
   type SideTotals,
 } from './report-pairing.js';
 export type { Disagreement } from './report-consistency.js';
