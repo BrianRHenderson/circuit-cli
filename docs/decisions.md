@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Runs that checked nothing (0.53.0)
+
+- **A matcher that is still checking when the test function returns is an error.** Its result would come after the verdict. Vitest 5 does the same for `resolves` and `rejects`, but not for async custom matchers, which `toMeetCriterion` is too. **Rejected:** waiting for the result, which hides the missing `await`: the test goes on before the check is done, and `soft` and `try` don't see its failure.
+- **A matcher that finished without `await` isn't reported.** It passed, or its failure is an unhandled error, which already fails the run.
+- **`-t` is checked with the same capitals as in Vitest.** A pattern that Vitest doesn't match selects nothing, and that is exit code 2. **Rejected:** ignoring capitals in Circuit's check only, which let a run without tests pass.
+
 ## 2026-12-23: Vitest 5 (0.52.0)
 
 - **Vitest 5 comes before 1.0.** `npm install circuit-cli` failed in a new project with npm 10, which comes with Node 20 and 22, and with npm 11 before 11.6. Vitest 4.1 sets that off, and Vitest 5 doesn't. Its new types and Node versions would also have been a breaking change soon after 1.0. **Rejected:** Vitest 4.0, which installs but gets no more fixes, and asking users for `--legacy-peer-deps`.

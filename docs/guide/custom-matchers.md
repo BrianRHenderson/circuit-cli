@@ -71,4 +71,5 @@ List the coverage keys your matcher depends on: `'output'`, `'tools'`, `'models'
 - `.not` negates boolean results only. A `null` stays inconclusive.
 - Every ID in `evidenceIds` must exist in the record. Citing a missing event is an error.
 - Built-in matcher names can't be replaced.
+- If `check` is async, await the matcher: `await expect(record).toStartWithTool('getOrder')`. A test that returns before the check has finished is an error.
 - If `check` throws, the finding is recorded with verdict `error` and the error propagates.

@@ -262,9 +262,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
               }
             },
           });
+          const running = new Set<{ matcher: string }>();
           await assertionScope.run(
             {
               findings: env.findings,
+              running,
               signal: env.signal,
               redaction: config.redaction,
               evaluator,
@@ -274,6 +276,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             },
             async () => fn(context),
           );
+          // Its result would come after the verdict, so a failed check would count as passed.
+          for (const { matcher } of running)
+            softErrors.push(
+              Error(`${matcher} was not awaited, so its result is lost. Write await expect(…).${matcher}(…).`),
+            );
           for (const verdict of ['error', 'fail', 'inconclusive']) {
             const error = softErrors.find((e) => classify(e) === verdict);
             if (error) throw error;

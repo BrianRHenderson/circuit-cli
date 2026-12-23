@@ -92,7 +92,7 @@ export class RunReporter implements RunListener {
     if (
       pattern &&
       report.cases.every((c) => c.verdict === 'skip') &&
-      !report.cases.some((c) => new RegExp(pattern, 'i').test(c.name))
+      !report.cases.some((c) => new RegExp(pattern).test(c.name))
     ) {
       report.errors.push('No tests selected.');
       report.exitCode = 2;

@@ -37,6 +37,8 @@ export interface Finding {
 }
 export interface AssertionScope {
   findings: Finding[];
+  /** The matchers whose check hasn't finished. One left when the test function returns wasn't awaited. */
+  running?: Set<{ matcher: string }>;
   redaction?: Redaction;
   evaluator?: Evaluator;
   /** Aborts when the trial ends. Passed to evaluators, so a slow judge stops with its trial. */
@@ -347,7 +349,7 @@ type Check = (subject: any, ...args: any[]) => MaybePromise<MatchResult>;
 function isCriticalRequirement([criterion]: unknown[]) {
   return !!(criterion as Partial<Criterion> | undefined)?.critical;
 }
-function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => boolean) {
+function wrap(matcher: string, compute: Check, isCritical?: (args: unknown[]) => boolean) {
   return function (this: MatcherContext, subject: unknown, ...args: unknown[]) {
     const start = performance.now(),
       negated = !!this.isNot,
@@ -423,11 +425,14 @@ function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => b
     }
     let result;
     try {
-      result = check(subject, ...args);
+      result = compute(subject, ...args);
     } catch (error) {
       return fail(error);
     }
-    return result instanceof Promise ? result.then(finish, fail) : finish(result);
+    if (!(result instanceof Promise)) return finish(result);
+    const check = { matcher };
+    scope?.running?.add(check);
+    return result.finally(() => scope?.running?.delete(check)).then(finish, fail);
   };
 }
 const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion, isCriticalRequirement);
