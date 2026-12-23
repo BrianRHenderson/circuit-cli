@@ -100,6 +100,7 @@ try {
   await writeFile(
     join(dir, 'consumer.circuit.test.ts'),
     `import { test, expect, defineAdapter, InfrastructureError } from '${packageName}';
+import { pairReports, type SavedReport } from '${packageName}/report';
 import { checkAdapterConformance } from '${packageName}/testing';
 const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
 test('installed package passes', async ({ run, conversation }) => {
@@ -122,6 +123,9 @@ test('installed package passes', async ({ run, conversation }) => {
     await run(adapter, { input: 'wrong' });
     // @ts-expect-error conversation inputs retain the adapter's declared type
     await conversation(adapter).send('wrong');
+    const change: number | null = pairReports({} as SavedReport, {} as SavedReport).summary.passRateChange;
+    // @ts-expect-error the change is null when no case can be compared
+    change.toFixed(1);
   }
   expect([number, object.value, adaptedValue]).toEqual([2, 2, 7]);
 });
@@ -187,11 +191,14 @@ test('trial override', async ({run}) => {
   await writeFile(join(dir, 'failure.json'), JSON.stringify(failure));
   await writeFile(
     join(dir, 'counts.mjs'),
-    `import { loadReport } from '${packageName}/report';
-const { cases } = await loadReport('failure.json');
-console.log('failed trials:', cases.reduce((total, { counts }) => total + counts.failed, 0));`,
+    `import { readFileSync } from 'node:fs';
+import { loadReport, pairReports, parseReport } from '${packageName}/report';
+const report = await loadReport('failure.json');
+console.log('failed trials:', report.cases.reduce((total, { counts }) => total + counts.failed, 0));
+const { pairs } = pairReports(report, parseReport(JSON.parse(readFileSync('failure.json', 'utf8'))));
+console.log('pairs:', pairs.length === report.cases.length);`,
   );
-  assert.match(run('counts.mjs', [], dir), /failed trials: 1/);
+  assert.match(run('counts.mjs', [], dir), /failed trials: 1\npairs: true/);
   const failedTrial = failure.cases.find((c) => c.name === 'soft checks').report.trials[0];
   assert.equal(failedTrial.attempts[0].findings.length, 2);
   assert.equal(failedTrial.verdict, 'fail');

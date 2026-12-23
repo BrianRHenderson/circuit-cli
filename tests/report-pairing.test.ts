@@ -2,12 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pairReports, parseReport, runConditions, type CasePair, type PairOptions } from 'circuit-cli/report';
 import { defineAdapter, defineJudge, runAgent, runTrials, type Criterion, type Evaluator } from '../src/index.js';
 import { assertionScope } from '../src/matchers.js';
 import { fingerprint, type Metadata } from '../src/records.js';
 import { redactRecord, type Redaction } from '../src/redaction.js';
-import { pairReports, runConditions, type CasePair, type PairOptions } from '../src/report-pairing.js';
-import { parseReport } from '../src/report-reader.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 /** A judge that passes output starting with "good". */

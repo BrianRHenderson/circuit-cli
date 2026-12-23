@@ -46,8 +46,8 @@
       "import": "./dist/evidence.js"
     },
     "./report": {
-      "types": "./dist/report-entry.d.ts",
-      "import": "./dist/report-entry.js"
+      "types": "./dist/report.d.ts",
+      "import": "./dist/report.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
