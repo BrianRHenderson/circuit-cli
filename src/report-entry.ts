@@ -23,8 +23,16 @@ export {
   type Evidence,
   type SavedAttempt,
   type SavedCase,
+  type SavedEvidenceError,
   type SavedReport,
   type SavedTrial,
   type TrialCounts,
 } from './report-reader.js';
+export type {
+  CaseMetrics,
+  EvaluatorMetrics,
+  SavedAppeals,
+  SavedJudgeAppeals,
+  SavedTokenCounts,
+} from './saved-metrics.js';
 export { REPORT_VERSIONS } from './report-version.js';

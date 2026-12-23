@@ -273,10 +273,11 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `fixtureHash`, `configHash` | Fingerprints, or `null` when the report has none |
 | `configurationErrors` | `{ message, blockedTrials }` for each reason that blocked trials |
 | `counts` | Trials by final verdict: `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `blocked`. Blocked trials are also in `errors`. |
+| `metrics?` | Totals over all attempts, as recorded: `executions`, `median`, `p95` (milliseconds for one agent run), `modelCalls`, `toolCalls`, `tokens`, `cost`, `averageCost`, token counts by kind, and `evaluator` with `calls`, `tokens`, `cost`, `averageCost` and `appeals`. `null` is a value that couldn't be measured. See [what they count](/guide/ci#reading-a-report-in-a-script). |
 | `disagreements?` | `{ path, message }` for each verdict that nothing in the report explains |
 | `trials` | `{ trial, verdict, critical, evidence, attempts }` for each trial |
 
-An attempt has `trialId`, `verdict`, `critical`, `error?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`.
+An attempt has `trialId`, `verdict`, `critical`, `error?`, `evidenceError?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`.
 
 `pairReports` returns `{ pairs, summary }`.
 
@@ -294,7 +295,7 @@ An attempt has `trialId`, `verdict`, `critical`, `error?`, `cleanupErrors`, `evi
 
 `summary` has `cases` (a count per status), `before` and `after` (`{ passRate, trials }`), `passRateChange` and `unequalTrials`.
 
-Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Disagreement`, `Evidence`, `Execution`, `Finding`, `Verdict`, `ReportPairing`, `CasePair`, `PairStatus`, `PairingReason`, `PairOptions`, `PairSummary`, `SideTotals`, `ExperimentVariable`, `ComparedField`, `Fingerprints`.
+Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Disagreement`, `CaseMetrics`, `EvaluatorMetrics`, `SavedTokenCounts`, `SavedAppeals`, `SavedJudgeAppeals`, `SavedEvidenceError`, `Evidence`, `Execution`, `Finding`, `Verdict`, `ReportPairing`, `CasePair`, `PairStatus`, `PairingReason`, `PairOptions`, `PairSummary`, `SideTotals`, `ExperimentVariable`, `ComparedField`, `Fingerprints`.
 
 ## `circuit-cli/testing`
 

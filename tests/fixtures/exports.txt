@@ -298,9 +298,11 @@ circuit-cli/report
   loadReport
   pairReports
   parseReport
+  type CaseMetrics
   type CasePair
   type ComparedField
   type Disagreement
+  type EvaluatorMetrics
   type Evidence
   type Execution
   type ExperimentVariable
@@ -311,9 +313,13 @@ circuit-cli/report
   type PairSummary
   type PairingReason
   type ReportPairing
+  type SavedAppeals
   type SavedAttempt
   type SavedCase
+  type SavedEvidenceError
+  type SavedJudgeAppeals
   type SavedReport
+  type SavedTokenCounts
   type SavedTrial
   type SideTotals
   type TrialCounts

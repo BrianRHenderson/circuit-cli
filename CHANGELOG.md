@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.46.0) - 2026-12-23
+
+### Added
+
+- A case that `loadReport` or `parseReport` returns has `metrics`: agent runs, time, model and tool calls, tokens and cost, and the same for its judges under `evaluator`, with appeals. They are the recorded numbers. `null` is a value that the run couldn't measure, and `0` is a measured zero. ([#94](https://github.com/BrianRHenderson/circuit-cli/issues/94))
+- An attempt has `evidenceError` when a value couldn't be recorded: its `code`, `path`, `reason` and `hint`, without the value. ([#94](https://github.com/BrianRHenderson/circuit-cli/issues/94))
+
 ## [0.45.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.45.0) - 2026-12-23
 
 ### Changed
