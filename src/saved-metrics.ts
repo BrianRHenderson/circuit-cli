@@ -46,10 +46,11 @@ export interface SavedAppeals {
 export interface EvaluatorMetrics extends SavedTokenCounts {
   /**
    * Recorded verdicts. An appealed verdict counts once, although two models were asked, and so does one that
-   * the run budget stopped before the call. A check that a trial didn't reach isn't here.
+   * the run budget stopped before the call. A check that a trial didn't reach isn't here,
+   * and neither is one that ended in an error, such as an outage of the judge or its appeals judge.
    */
   calls?: number;
-  /** Tokens and cost of every evaluator, appeals included. */
+  /** Tokens and cost of the verdicts in `calls`, appeals included. What a check that ended in an error used isn't here. */
   tokens?: Measured;
   cost?: Measured;
   /** `cost` for each of `calls`. */
