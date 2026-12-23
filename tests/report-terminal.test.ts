@@ -277,7 +277,7 @@ describe('readable numbers', () => {
       'Baseline comparison',
       '  a: matched',
       '    pass rate 90.0% to 100.0%, median ms 12.3 to 11.0, cost ? to 0.3',
-      '    WARNING judge or criterion changed',
+      '    WARNING judge, criterion or task changed',
       '  b: matched',
       '    no measured change',
       '  c: added',

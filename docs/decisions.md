@@ -2,6 +2,14 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: A baseline knows the judge's task (0.49.0)
+
+- **The task is part of what identifies an evaluator.** It's hashed together with the judge and the requirement, so a task that moves to another judge is a change too. The requirement is what `pairReports` compares as the rubric: the expected value, the criterion that the judge got, and whether the check was negated. **Rejected:** a field of its own with its own reason, because the effect is the same as for another judge or criterion.
+- **A task that the report doesn't have, or that was redacted, is compared as it is.** Two runs without a recorded task are equal, and so are two redacted ones with the same hash. `pairReports` treats the first the same way, and calls the second uncertain. **Rejected:** making both inconclusive, because a test with such a task could then never pass a check, however often its baseline is saved. Masked rubrics are compared like this already.
+- **A committed baseline can confirm a guess at a task.** The hash has no salt, and its other parts are often known. It's made after redaction, so only what redaction missed is at risk, as in a report (0.44.0). **Rejected:** a salt or a key. A salt in the file doesn't stop guessing, and a secret key would have to be the same on every machine that compares.
+- **Format 6, although the shape is the same.** With format 5, a judged test would look like one whose judge changed, and nothing would say that the baseline is old.
+- **What a check that ended in an error cost stays out of the evaluator totals.** A model call that throws has no reply, so its cost never reaches Circuit. Only the first verdict before a failed appeal has a known cost. The guide says that both are left out. A report can get a field for it later, because its reader ignores the ones it doesn't know.
+
 ## 2026-12-23: Stricter comparisons are opt-in (0.48.0)
 
 - **The caller names each field and how strict it is.** `unchanged` and `verified` differ only in what a gap does, which depends on the gate. **Rejected:** one `strict: true`, because a commit usually changes on purpose between two reports, so nearly every pair would be excluded.

@@ -91,7 +91,7 @@ When a requirement has them, the judge decides by them. They work on inline requ
 
 The `task` test option says what this test asks the agent to do. The judge gets it with every `toMeetCriterion` in the test. Instructions are shared by every test of the agent, while the task belongs to one test.
 
-The task is [redacted](/guide/redaction) with the test's policy, like the evidence. The report has a hash of it, not the text, so that [two reports](/guide/ci#comparing-two-reports) with different tasks aren't compared. Outside a test, pass it to `evaluate` as the fifth argument:
+The task is [redacted](/guide/redaction) with the test's policy, like the evidence. The report has a hash of it, not the text, so that verdicts on different tasks aren't compared, between [two reports](/guide/ci#comparing-two-reports) or with a [baseline](/guide/ci#changes-between-runs). Outside a test, pass it to `evaluate` as the fifth argument:
 
 ```ts
 await evaluate(record, supportJudge.rubric.window, supportJudge, redaction, {
@@ -212,7 +212,7 @@ Names ignore case and surrounding spaces. Findings and reports always record the
 
 A finding from a judge carries `judge: { name, hash }` next to `evaluator`. The hash is a SHA-256 of the judge's instructions, the criterion, the provider and the model. It stays the same while those do, and changes when you edit the instructions or switch models. Renaming a judge doesn't change it.
 
-[Baselines](/guide/ci) treat a new hash as a changed evaluator, so pass-rate checks across a judge edit are inconclusive rather than quietly comparing two different judges.
+[Baselines](/guide/ci#changes-between-runs) treat a new hash as a changed evaluator, so pass-rate checks across a judge edit are inconclusive rather than quietly comparing two different judges. A new [task](#the-task-under-test) counts as a changed evaluator too, although it isn't part of this hash.
 
 ## Custom models
 

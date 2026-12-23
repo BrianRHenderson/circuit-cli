@@ -60,14 +60,14 @@ export const workloadOf = (saved: SavedCase) =>
   );
 
 type JudgedFinding = Finding & { evaluation: NonNullable<Finding['evaluation']> };
-const isJudged = (finding: Finding): finding is JudgedFinding => finding.evaluation !== undefined;
+export const isJudged = (finding: Finding): finding is JudgedFinding => finding.evaluation !== undefined;
 
 const attemptsOf = (saved: SavedCase) => saved.trials.flatMap((trial) => trial.attempts);
 const recordsOf = (saved: SavedCase) => attemptsOf(saved).flatMap((attempt) => attempt.records);
 const judgedFindings = (saved: SavedCase) => attemptsOf(saved).flatMap((attempt) => attempt.findings.filter(isJudged));
 
 /** What a judge was asked: the requirement, and which answer passes. */
-const rubricOf = ({ expected, negated, evaluation }: JudgedFinding) =>
+export const rubricOf = ({ expected, negated, evaluation }: JudgedFinding) =>
   fingerprint([expected ?? null, negated, evaluation.criterion]);
 
 /**
