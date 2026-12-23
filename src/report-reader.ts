@@ -91,6 +91,8 @@ export interface SavedReport {
   exitCode: number;
   /** Faults of the run itself, outside any test. */
   errors: string[];
+  /** When the run started: an ISO 8601 time in UTC. Absent in reports from before 0.50.0. */
+  startedAt?: string;
   /** Absent in version 1. */
   durationMs?: number;
   cases: SavedCase[];
@@ -99,12 +101,21 @@ export interface SavedReport {
 // Loose, because reports carry more than this view, such as comparisons.
 const verdict = z.enum(['pass', 'fail', 'error', 'inconclusive']);
 const count = z.int().nonnegative();
-const evaluation = z.looseObject({
+/** What a judge said, also before an appeal replaced it. */
+const judged = {
   verdict: verdict.exclude(['error']),
-  criterion: z.string(),
   explanation: z.string(),
-  evidence: z.array(z.looseObject({ eventId: z.string() })),
+  evidence: z.array(z.looseObject({ eventId: z.string(), excerpt: z.string().optional() })),
   evaluator: z.looseObject({ provider: z.string(), model: z.string() }),
+};
+const appeal = z.discriminatedUnion('status', [
+  z.looseObject({ status: z.enum(['upheld', 'overturned']), original: z.looseObject(judged) }),
+  z.looseObject({ status: z.literal('skipped') }),
+]);
+const evaluation = z.looseObject({
+  ...judged,
+  criterion: z.string(),
+  appeal: appeal.optional(),
   judge: z.looseObject({ name: z.string(), hash: z.string() }).optional(),
   taskFingerprint: z.looseObject({ hash: z.string().nullable(), redacted: z.boolean().optional() }).optional(),
 });
@@ -162,6 +173,7 @@ const runReport = z.looseObject({
   version: z.literal(REPORT_VERSIONS),
   exitCode: z.int(),
   errors: z.array(z.string()),
+  startedAt: z.iso.datetime().optional(),
   durationMs: z.number().optional(),
   cases: z.array(caseReport),
 });
@@ -257,11 +269,12 @@ export function parseReport(value: unknown): SavedReport {
     throw Error(
       'Invalid report: ' + parsed.error.issues.map((issue) => issue.path.join('.') + ' ' + issue.message).join(', '),
     );
-  const { version, exitCode, errors, durationMs, cases } = parsed.data;
+  const { version, exitCode, errors, startedAt, durationMs, cases } = parsed.data;
   return {
     version,
     exitCode,
     errors,
+    ...(startedAt === undefined ? {} : { startedAt }),
     ...(durationMs === undefined ? {} : { durationMs }),
     cases: cases.map((item, index) => readCase(item, `cases.${index}`)),
   };

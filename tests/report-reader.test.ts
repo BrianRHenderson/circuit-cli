@@ -301,6 +301,14 @@ describe('parseReport', () => {
     expect(skipped.counts.planned).toBe(0);
   });
 
+  it('reads when the run started, and refuses a time that is not one', () => {
+    const startedAt = '2026-12-23T04:30:05.602Z';
+    expect(parseReport({ ...raw(), startedAt }).startedAt).toBe(startedAt);
+    for (const version of [1, 2] as const) expect(parseReport(raw(version))).not.toHaveProperty('startedAt');
+    for (const wrong of ['yesterday', '2026-02-30T00:00:00Z', '2026-12-23T04:30:05+01:00', 1797986382000])
+      expect(() => parseReport({ ...raw(), startedAt: wrong }), String(wrong)).toThrow('Invalid report: startedAt ');
+  });
+
   it('works out where an ID came from when the report is too old to say', () => {
     const report = raw(1);
     for (const item of report.cases) delete item.idSource;
@@ -327,6 +335,37 @@ describe('parseReport', () => {
     const badRecord = raw();
     badRecord.cases[1].report.trials[0].attempts[1].records[0].events.pop();
     expect(() => parseReport(badRecord)).toThrow(/cases\.1\.report\.trials\.0\.attempts\.1\.records\.0: Invalid exec/);
+  });
+
+  it('reads what a judge said, and says where it is damaged', () => {
+    const original = {
+      verdict: 'fail',
+      explanation: 'Rude.',
+      evidence: [{ eventId: 'e1', excerpt: 'No.' }],
+      evaluator: { provider: 'local', model: 'small' },
+    };
+    const judged = { ...original, criterion: 'Is polite' };
+    const read = (fields: object) => {
+      const report = raw();
+      const [attempt] = report.cases[0].report.trials[0].attempts;
+      attempt.findings[0].evaluation = { ...judged, ...fields };
+      return parseReport(report).cases[0]!.trials[0]!.attempts[0]!.findings[0]!.evaluation;
+    };
+    for (const fields of [
+      { evidence: [{ eventId: 'e1' }] },
+      { appeal: { status: 'upheld', original } },
+      { appeal: { status: 'skipped', reason: 'budget' } },
+    ])
+      expect(read(fields)).toEqual({ ...judged, ...fields });
+    for (const [fields, path] of [
+      [{ evidence: [{ eventId: 'e1', excerpt: {} }] }, 'evidence.0.excerpt'],
+      [{ appeal: { status: 'upheld', original: null } }, 'appeal.original'],
+      [{ appeal: { status: 'upheld', original: { ...original, evaluator: 'small' } } }, 'appeal.original.evaluator'],
+      [{ appeal: { original } }, 'appeal.status'],
+    ] as const)
+      expect(() => read(fields), path).toThrow(
+        `Invalid report: cases.0.report.trials.0.attempts.0.findings.0.evaluation.${path} `,
+      );
   });
 });
 

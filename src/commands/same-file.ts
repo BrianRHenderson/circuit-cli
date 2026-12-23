@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 function statOf(path: string) {
   try {
@@ -30,6 +30,21 @@ function isSameEntry(a: string, b: string) {
   return realpathSync.native(a) === realpathSync.native(b);
 }
 
+/**
+ * The absolute path without `..`, as the system finds it: it follows a link before the `..` after it goes up.
+ * Windows goes up first.
+ */
+function locate(path: string, from = process.cwd()): string {
+  if (process.platform === 'win32') return resolve(from, path);
+  let place = isAbsolute(path) ? '/' : from;
+  for (const part of path.split('/')) {
+    if (part !== '..') place = resolve(place, part);
+    // A folder that is missing can't be a link.
+    else place = dirname(existsSync(place) ? realpathSync.native(place) : place);
+  }
+  return place;
+}
+
 /** The path that a write to `path` creates: a link to a missing file creates its target. */
 function followLinks(path: string, linksLeft = 40): string {
   // Links can form a circle. Nothing can be written there.
@@ -37,7 +52,7 @@ function followLinks(path: string, linksLeft = 40): string {
   try {
     const target = readlinkSync(path);
     // A relative target starts at the folder that really holds the link.
-    return followLinks(resolve(realpathSync.native(dirname(path)), target), linksLeft - 1);
+    return followLinks(locate(target, realpathSync.native(dirname(path))), linksLeft - 1);
   } catch {
     return path; // Not a link.
   }
@@ -85,7 +100,7 @@ function collide(folder: string, a: string[], b: string[]) {
 
 /** Whether writing to `a` and to `b` would write one file. Leaves both as they are. */
 export function isSameFile(a: string, b: string): boolean {
-  const [left, right] = [resolve(a), resolve(b)];
+  const [left, right] = [locate(a), locate(b)];
   if (left === right) return true;
   const [leftStat, rightStat] = [statOf(left), statOf(right)];
   // If only one exists, the other name doesn't lead to it. Two names of a device, such as a terminal, are fine.

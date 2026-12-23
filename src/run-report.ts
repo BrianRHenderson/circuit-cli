@@ -32,6 +32,8 @@ export interface RunReport {
   cases: CaseReport[];
   errors: string[];
   exitCode: number;
+  /** When the run started, in UTC. Absent when `--rerun` was refused before the run. */
+  startedAt?: string;
   /** Wall time of the whole run. Tests that run at the same time make it less than their sum. */
   durationMs?: number;
   comparison?: Comparison[];
