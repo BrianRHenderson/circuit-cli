@@ -36,7 +36,7 @@ function percent(value: number) {
   return (100 * value).toFixed(1) + '%';
 }
 /** A measured number without floating-point noise such as 0.30000000000000004. Small values keep their digits. */
-function readable(value: number) {
+export function readable(value: number) {
   return String(Number(value.toPrecision(12)));
 }
 export function plural(count: number, word: string) {
@@ -294,7 +294,7 @@ function runBudgetLines({ modelCalls, cost, limit, blocked, reason }: NonNullabl
   ];
 }
 /** "5 tests: 3 passed, 1 failed, 1 inconclusive (1.2 s)", leaving out zero counts. */
-export function runSummary(run: RunReport, durationMs?: number) {
+export function runSummary(run: { cases: readonly Pick<CaseReport, 'verdict'>[] }, durationMs?: number) {
   if (!run.cases.length) return undefined;
   const order = [
     ['pass', 'passed'],

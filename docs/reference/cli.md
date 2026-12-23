@@ -74,6 +74,21 @@ npx circuit diff .circuit/runs/before.json .circuit/runs/after.json
 
 Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.
 
+### `circuit report <report.json> --out <page.html>`
+
+Writes a saved [JSON report](#the-json-report) as one HTML page. See [Reading a report in a browser](/guide/ci#reading-a-report-in-a-browser).
+
+```sh
+npx circuit test --output json=run.json
+npx circuit report run.json --out run.html
+```
+
+| Flag | Description |
+| --- | --- |
+| `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never the report itself. |
+
+Exits `0` when the page is written, also when tests in the report failed, and `2` when the report can't be read or the page can't be written. It doesn't load your config.
+
 ### `circuit init`
 
 Creates a starter `circuit.config.ts` that includes `**/*.circuit.test.*` files. When any config file already exists, `init` leaves it as it is. If the folder has a `.gitignore`, `init` adds `.circuit/`, where Circuit saves evidence, unless it's already listed.
@@ -98,7 +113,7 @@ These commands exit with `2` and print what to do instead:
 
 ## Options
 
-These apply to `test` and `list`, and `--env-file` and `--circuit-config` also to `inspect`, `replay` and `diff`. Those three and `init` refuse any option that isn't theirs. CLI flags take precedence over every config layer.
+These apply to `test` and `list`, and `--env-file` and `--circuit-config` also to `inspect`, `replay` and `diff`. Those three, `report` and `init` refuse any option that isn't theirs. CLI flags take precedence over every config layer.
 
 | Flag | Config key | Description |
 | --- | --- | --- |
@@ -146,7 +161,7 @@ npx circuit test --output json=reports/circuit.json --output junit=reports/circu
 
 ### The JSON report
 
-`version` is `2`, and `durationMs` is the time of the whole run. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error` and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
+`version` is `2`, `startedAt` is when the run started, in UTC, and `durationMs` is the time of the whole run. With `--watch`, each run has its own. A report of a `--rerun` that was refused has neither. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error` and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
 
 ```sh
 npx circuit test --output json=report.json

@@ -55,6 +55,7 @@ Rules accumulate across config layers. A test can add rules; it can't remove the
 | Files that a test [attaches](/guide/execution-records#attaching-files) | ❌ no, copied as they are |
 | JSON and JUnit reports, `circuit list --reporter json` | ✅ always |
 | `circuit inspect` and `circuit replay` output | ✅ always |
+| `circuit report` pages | As in the JSON report they are made from. Nothing is added |
 | Evidence sent to an evaluator | ✅ always |
 | A test's [`task`](/guide/judges#the-task-under-test) sent to an evaluator | ✅ always |
 | A judge's [instructions](/guide/judges#instructions) | ❌ no, sent as written |

@@ -208,6 +208,31 @@ npx circuit test --save-baseline main --update-baseline
 
 A baseline doesn't cover the [state](/guide/fixtures#checking-the-record-not-just-the-trace) an agent leaves. Assert it with `toHaveState`, which decides every execution.
 
+## Reading a report in a browser
+
+`circuit report` writes a saved JSON report as one HTML page:
+
+```sh
+npx circuit test --output json=reports/circuit.json
+npx circuit report reports/circuit.json --out reports/circuit.html
+```
+
+The page starts with the result of the run and a table with every test: its verdict, how its trials ended, time, calls, tokens and cost. Below that, each trial that didn't pass has its errors, findings, input, output, state and events, with every attempt. Trials that passed are only counted, so the page stays small.
+
+The file has no scripts and loads nothing, so you can open it offline, keep it as a CI artifact or send it to someone. A value that couldn't be measured is `?`, and not 0.
+
+::: warning Review before sharing
+The page shows what is in the report, including tool inputs and outputs. [Redaction](/guide/redaction) was applied when the report was written. The page doesn't add any.
+:::
+
+In CI, write the page also when the tests failed. For GitHub Actions:
+
+```yaml
+- run: npx circuit test --output json=reports/circuit.json
+- if: ${{ !cancelled() }}
+  run: npx circuit report reports/circuit.json --out reports/circuit.html
+```
+
 ## Reading a report in a script
 
 `circuit-cli/report` reads a saved JSON report without running a test or loading Vitest. This script prints how each case's trials ended:

@@ -2,6 +2,16 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Reports can be read as a page (0.50.0)
+
+- **One file without scripts.** Links, `details` elements and a table do what the page needs, and it works in a viewer that blocks scripts. A content security policy in the page refuses scripts and requests too, in case a later change lets markup from a report through. **Rejected:** a local server or a bundled app, which would need care long after 1.0 and can't be sent as a file.
+- **Every value is escaped by the template that places it.** Only the template function makes markup, so a new field can't be forgotten. **Rejected:** a call to an escape function at each place.
+- **Only trials that didn't pass have details.** With 100 cases of 100 trials, a report is about 30 MB, and nearly all of it is trials that passed. They are counted, and nothing of them is hidden in the page. The JSON file has them.
+- **The page shows the report's values and doesn't redact again.** The report was redacted with the settings of its run, which this command doesn't have. A second pass with other settings would look like a promise. So the page asks to be reviewed before it's shared.
+- **`--out` replaces a file, except the report.** The same command is run again after each run, like `--output` of `circuit test`. **Rejected:** refusing any file that exists.
+- **Exit code 0 means that the page was written.** The exit code of `circuit test` already says how the run went.
+- **`startedAt` is optional and the format stays 2.** Readers ignore fields that they don't know. A time that isn't valid is refused, because it would put a run in the wrong place. **Rejected:** the time of the file, which changes when it's copied, and an ID for each run, which nothing needs yet.
+
 ## 2026-12-23: A file that can't be loaded is named (0.49.1)
 
 - **The runner adds the path, not `circuit list`.** `circuit test` and the reports show the same errors and had the same gap. An import that throws its own error often doesn't say which file it was. The path is absolute, like `file` in `circuit list` and `location` in a report. A rejection that nothing handled gets the path that Vitest recorded, and has none when Vitest doesn't know the file.
