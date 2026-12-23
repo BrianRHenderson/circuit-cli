@@ -224,7 +224,7 @@ npx circuit test --output json=reports/circuit.json
 node trial-counts.mjs
 ```
 
-It reads the two versions of the report that exist, and returns the same shape for both. Version 2 came with Circuit 0.37.0. Any other version is an error that names the version found and the versions supported, before anything is counted. A damaged record is an error too.
+It reads the two versions of the report that exist, and returns the same shape for both. Version 2 came with Circuit 0.37.0. Any other version is an error that names the version found and the versions supported, before anything is counted. A damaged record is an error too, and so is a report that can't be right: a trial number that repeats or is above the planned number, a case whose report names another test, or a record that belongs to another attempt.
 
 Each case has `trials`, and each trial has one final `verdict` and its `attempts` in order. Records and findings are only on attempts:
 
@@ -244,6 +244,8 @@ To total cost or tokens, retries included, add up `attempts`. To judge the resul
 | `recorded` | The agent ran. A completed run has `outputAvailable: true` even when the output is empty. A failed run has `false`. |
 | `blocked` | The setup was refused, such as live mode without a live adapter. The reasons are in the case's `configurationErrors`. Runs from before the refusal are still in `records`. |
 | `missing` | No agent run was recorded, such as when the test failed before its first `run`. |
+
+A case has `disagreements` when one of its verdicts contradicts the rest of it, such as a failed case whose trials all passed. Each has a `path` in the report and a `message`. It isn't listed when the report explains the verdict, such as with a critical criterion or the message of a failed hook. Circuit itself writes one in two cases: a hook that throws an error without a message, and a test that Vitest's `fails` option turns around. Otherwise, look at how the file was changed.
 
 `counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
 
@@ -271,7 +273,7 @@ console.log(`${summary.cases.matched} comparable cases, change in pass rate: ${s
 | `uncertain` | The reports can't show that the conditions are equal |
 | `added`, `removed` | Only the later or only the earlier report has the case |
 
-`reasons` has a `field` and a `problem`: `changed`, `unknown` when a report doesn't say, or `redacted` when two values are equal only because both were [redacted](/guide/redaction). For the `id` field the problem is `duplicate`, or `unstable` for an ID that can change between runs. Those cases are never paired, and neither are cases that only share a name. A test that was skipped has an unstable ID, so it's uncertain in one report and added or removed in the other.
+`reasons` has a `field` and a `problem`: `changed`, `unknown` when a report doesn't say, or `redacted` when two values are equal only because both were [redacted](/guide/redaction). For the `id` field the problem is `duplicate`, or `unstable` for an ID that can change between runs. For the `counts` field the problem is `invalid`: the counts give no pass rate from 0 to 1, which only happens in a report that your script built or changed. Cases with an `id` problem are never paired, and neither are cases that only share a name. A test that was skipped has an unstable ID, so it's uncertain in one report and added or removed in the other.
 
 ### Declaring the experiment
 

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Finding, Verdict } from './matchers.js';
 import { errorMessage, validateExecution, type Execution } from './records.js';
+import { checkCase, findDisagreements, type Disagreement } from './report-consistency.js';
 import { REPORT_VERSIONS } from './report-version.js';
 import { ENGINE_ID_SOURCE } from './runner/types.js';
 
@@ -65,6 +66,8 @@ export interface SavedCase {
   /** Why trials were blocked, with how many each reason stopped. */
   configurationErrors: { message: string; blockedTrials: number }[];
   counts: TrialCounts;
+  /** Verdicts that nothing in the report explains. Absent when they all agree. The counts are still usable. */
+  disagreements?: Disagreement[];
   /** Empty for a skipped test, a plain Vitest test and a test that ended before it could report. */
   trials: SavedTrial[];
 }
@@ -112,10 +115,16 @@ const attempt = z.looseObject({
   artifacts: z.array(z.string()),
 });
 // Version 1 also has the last attempt's records and findings here. They are left alone: `attempts` has them.
-const trial = z.looseObject({ trial: z.int().positive(), attempts: z.array(attempt).min(1) });
+const trial = z.looseObject({
+  trial: z.int().positive(),
+  verdict: verdict.optional(),
+  attempts: z.array(attempt).min(1),
+});
 const testReport = z.looseObject({
   testId: z.string(),
   planned: count,
+  minPassRate: z.number().optional(),
+  verdict: verdict.optional(),
   fixtureHash: z.string().nullable(),
   configHash: z.string(),
   configurationErrors: z.array(z.looseObject({ message: z.string(), blockedTrials: count })).optional(),
@@ -187,7 +196,7 @@ function countTrials(trials: readonly SavedTrial[], planned: number): TrialCount
     failed: count('fail'),
     errors: count('error'),
     inconclusive: count('inconclusive'),
-    missing: Math.max(0, planned - trials.length),
+    missing: planned - trials.length,
     blocked: trials.filter((item) => item.evidence === 'blocked').length,
   };
 }
@@ -195,6 +204,9 @@ function countTrials(trials: readonly SavedTrial[], planned: number): TrialCount
 function readCase(saved: z.infer<typeof caseReport>, where: string): SavedCase {
   const { id, name, location, durationMs, verdict, message, report } = saved;
   const trials = (report?.trials ?? []).map((item, index) => readTrial(item, `${where}.report.trials.${index}`));
+  checkCase(saved, trials, where);
+  const counts = countTrials(trials, report?.planned ?? 0);
+  const disagreements = findDisagreements(saved, trials, counts, where);
   return {
     id,
     // The first reports had no source. There, only a Circuit test's own ID is stable.
@@ -210,7 +222,8 @@ function readCase(saved: z.infer<typeof caseReport>, where: string): SavedCase {
       message,
       blockedTrials,
     })),
-    counts: countTrials(trials, report?.planned ?? 0),
+    counts,
+    ...(disagreements.length ? { disagreements } : {}),
     trials,
   };
 }

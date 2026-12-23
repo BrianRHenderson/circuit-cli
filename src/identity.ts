@@ -1,6 +1,11 @@
 import { relative } from 'node:path';
 import { fingerprint } from './records.js';
 
+/** A case with a stable ID has the same one in its own report. Older reports don't say where the ID is from. */
+export function hasInconsistentId(saved: { id: string; idSource?: string; report?: { testId: string } }) {
+  return saved.idSource === 'stable' && !!saved.report && saved.report.testId !== saved.id;
+}
+
 export interface Registration {
   caseId?: string;
   fixtureHash: string | null;

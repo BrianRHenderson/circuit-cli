@@ -16,6 +16,7 @@ export {
   type ReportPairing,
   type SideTotals,
 } from './report-pairing.js';
+export type { Disagreement } from './report-consistency.js';
 export {
   loadReport,
   parseReport,
