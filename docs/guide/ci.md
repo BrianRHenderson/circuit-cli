@@ -320,7 +320,7 @@ const { summary, conditions } = pairReports(before, after, {
 
 You can require `config`, `test`, `framework`, `lockfile` and `commit`, and also `rubric`, `judge`, `task` and any variable that you didn't declare in `experiment`. A difference in those already excludes a pair, so only `verified` makes them stricter: it also excludes what would be in `unverified`. An excluded pair has the field in its `reasons` and counts in `summary.cases`, but not in the pass rates. If no pair is left, `passRateChange` is `null`.
 
-`config` covers `trials` and `minPassRate`. A lower `minPassRate` can turn a failed case into a passed one, while its pass rate stays the same.
+`config` covers all the [settings that a comparison watches](/reference/config#settings-that-a-comparison-watches), such as `trials`, `minPassRate`, `timeout` and `mode`. The report has only their hash, which can't show which one changed. So don't require `config` when one of them is what you compare, such as mock against live mode. A lower `minPassRate` can turn a failed case into a passed one, while its pass rate stays the same.
 
 `conditions` sums up what changed around the run, whatever you require. It covers the cases that both reports have:
 
