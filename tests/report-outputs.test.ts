@@ -116,7 +116,7 @@ describe('isSameFile', () => {
 
   // Links to files need special rights on Windows.
   test.skipIf(process.platform === 'win32')(
-    'follows links to a file that does not exist yet',
+    'follows links to a file that does not exist yet, and a `..` after a link',
     inFolder((folder) => {
       const path = (...names: string[]) => join(folder, ...names);
       mkdirSync(path('real', 'deep'), { recursive: true });
@@ -126,6 +126,12 @@ describe('isSameFile', () => {
       expect(isSameFile(path('link', 'latest'), path('real', 'r'))).toBe(true);
       expect(isSameFile(path('newest'), path('link', 'latest'))).toBe(true);
       expect(isSameFile(path('newest'), path('r'))).toBe(false);
+      // The system goes up from where a link leads to, also when another link goes that way.
+      expect(isSameFile(folder + '/link/../new', path('real', 'new')), 'link/../new is real/new').toBe(true);
+      expect(isSameFile(folder + '/link/../new', path('new')), 'link/../new is new').toBe(false);
+      symlinkSync('link/../new', path('up'));
+      expect(isSameFile(path('up'), path('real', 'new')), 'a link to link/../new').toBe(true);
+      expect(isSameFile(folder + '/missing/../new', path('new')), 'missing/../new is new').toBe(true);
       symlinkSync('circle', path('circle'));
       expect(isSameFile(path('circle'), path('r'))).toBe(false);
       expect(existsSync(path('real', 'r'))).toBe(false);
