@@ -235,7 +235,18 @@ for (const trial of report.cases[0].trials) {
 }
 ```
 
-To total cost or tokens, retries included, add up `attempts`. To judge the result, look at the trial or at `counts`.
+To judge the result, look at the trial or at `counts`. For the time, calls, tokens and cost of a case, use its `metrics`:
+
+```js
+const { metrics } = report.cases[0];
+console.log(metrics?.cost, metrics?.evaluator?.calls, metrics?.evaluator?.cost);
+```
+
+They cover every attempt of every trial, retries included. The agent's numbers don't include its judges, which are in `metrics.evaluator`. Three values look alike but aren't: `0` was measured, `null` couldn't be measured, such as the cost when a provider doesn't report it, and a missing field isn't in the report. A total is also `null` when there was nothing to add up: with `evaluator.calls: 0`, a `null` cost means that no judge gave a verdict, not that the cost is unknown. The same goes for the agent's numbers with `executions: 0`. Don't work out judge calls from the number of trials, because a trial that fails before its judge makes none.
+
+`evaluator.calls` counts verdicts. An appealed verdict is one call there, although two models were asked, and so is a verdict that the [run budget](/guide/budgets#run-budgets) stopped before the call. `evaluator.appeals` has the appeals: `upheld` and `overturned` made a second call, and `skipped` didn't. `evaluator.tokens` and `evaluator.cost` include those second calls. A check that ended in an error, such as a judge's outage, isn't in any of these totals, whatever it cost. If the appeals judge failed, that includes the first verdict. The time of one judged check is `durationMs` on its finding. For [judge tests](/guide/judge-tests), which don't measure it, that is `0`.
+
+An attempt that failed because a value couldn't be recorded has `evidenceError`, with the `path`, `reason` and `hint` from the [error](/reference/errors#executionerror). It never has the value.
 
 `evidence`, on trials and attempts, says whether the agent ran, and if not, why:
 

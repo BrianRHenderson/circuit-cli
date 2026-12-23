@@ -6,6 +6,7 @@ import type { Finding, Verdict } from './matchers.js';
 import { errorMessage, validateExecution, type Execution } from './records.js';
 import { checkCase, findDisagreements, type Disagreement } from './report-consistency.js';
 import { REPORT_VERSIONS } from './report-version.js';
+import { caseMetrics, type CaseMetrics } from './saved-metrics.js';
 import { ENGINE_ID_SOURCE } from './runner/types.js';
 
 /**
@@ -15,6 +16,15 @@ import { ENGINE_ID_SOURCE } from './runner/types.js';
  */
 export type Evidence = 'recorded' | 'blocked' | 'missing';
 
+/** Which value couldn't be recorded as plain JSON, and how to fix it. The value itself isn't here. */
+export interface SavedEvidenceError {
+  code: string;
+  /** Where the value was, such as `$.metadata`. */
+  path: string;
+  reason: string;
+  hint: string;
+}
+
 /** One try of a trial, with only its own records and findings. */
 export interface SavedAttempt {
   trialId: string;
@@ -22,6 +32,8 @@ export interface SavedAttempt {
   critical: boolean;
   /** Absent for a pass. For a blocked attempt, the reason is in the case's `configurationErrors`. */
   error?: string;
+  /** Set when the attempt failed because a value couldn't be recorded. */
+  evidenceError?: SavedEvidenceError;
   cleanupErrors: string[];
   evidence: Evidence;
   records: Execution[];
@@ -66,6 +78,8 @@ export interface SavedCase {
   /** Why trials were blocked, with how many each reason stopped. */
   configurationErrors: { message: string; blockedTrials: number }[];
   counts: TrialCounts;
+  /** Absent when the case has no report, such as a skipped one. */
+  metrics?: CaseMetrics;
   /** Verdicts that nothing in the report explains. Absent when they all agree. The counts are still usable. */
   disagreements?: Disagreement[];
   /** Empty for a skipped test, a plain Vitest test and a test that ended before it could report. */
@@ -82,7 +96,7 @@ export interface SavedReport {
   cases: SavedCase[];
 }
 
-// Loose, because reports carry more than this view, such as metrics and comparisons.
+// Loose, because reports carry more than this view, such as comparisons.
 const verdict = z.enum(['pass', 'fail', 'error', 'inconclusive']);
 const count = z.int().nonnegative();
 const evaluation = z.looseObject({
@@ -109,6 +123,8 @@ const attempt = z.looseObject({
   configurationError: z.boolean().optional(),
   critical: z.boolean(),
   error: z.string().optional(),
+  // Not loose: only these are known to be free of the rejected value.
+  evidenceError: z.object({ code: z.string(), path: z.string(), reason: z.string(), hint: z.string() }).optional(),
   cleanupErrors: z.array(z.string()),
   // Each one is checked with validateExecution, which also checks that its parts agree.
   records: z.array(z.unknown()),
@@ -126,6 +142,7 @@ const testReport = z.looseObject({
   planned: count,
   minPassRate: z.number().optional(),
   verdict: verdict.optional(),
+  metrics: caseMetrics.optional(),
   fixtureHash: z.string().nullable(),
   configHash: z.string(),
   configurationErrors: z.array(z.looseObject({ message: z.string(), blockedTrials: count })).optional(),
@@ -168,13 +185,15 @@ function readRecord(value: unknown, where: string) {
 }
 
 function readAttempt(saved: z.infer<typeof attempt>, where: string): SavedAttempt {
-  const { trialId, verdict, configurationError, critical, error, cleanupErrors, findings, artifacts } = saved;
+  const { trialId, verdict, configurationError, critical, error, evidenceError, cleanupErrors, findings, artifacts } =
+    saved;
   const records = saved.records.map((record, index) => readRecord(record, `${where}.records.${index}`));
   return {
     trialId,
     verdict,
     critical,
     ...(error === undefined ? {} : { error }),
+    ...(evidenceError && { evidenceError }),
     cleanupErrors,
     evidence: configurationError ? 'blocked' : records.length ? 'recorded' : 'missing',
     records,
@@ -224,6 +243,7 @@ function readCase(saved: z.infer<typeof caseReport>, where: string): SavedCase {
       blockedTrials,
     })),
     counts,
+    ...(report?.metrics && { metrics: report.metrics }),
     ...(disagreements.length ? { disagreements } : {}),
     trials,
   };

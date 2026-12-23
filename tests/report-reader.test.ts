@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { redactRecord } from '../src/redaction.js';
 import { loadReport, parseReport, type SavedCase, type SavedReport } from '../src/report-reader.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -99,6 +100,54 @@ describe('parseReport', () => {
     const report = raw();
     report.cases[0].report.trials.pop();
     expect(parseReport(report).cases[0]!.counts).toMatchObject({ planned: 2, passed: 1, failed: 0, missing: 1 });
+  });
+
+  it.each([1, 2] as const)('gives the metrics as recorded, in version %i', (version) => {
+    const report = raw(version);
+    const { metrics } = report.cases[0].report;
+    // Zero, unavailable, and a field that an older version didn't have.
+    Object.assign(metrics.evaluator, { calls: 1, cost: 0, tokens: null, partialInputTokens: 5 });
+    delete metrics.evaluator.averageCost;
+    const [saved, ...others] = parseReport(report).cases;
+    const { pricing: _pricing, ...expected } = metrics;
+    expect(saved!.metrics).toStrictEqual(expected);
+    expect(saved!.metrics!.evaluator).toMatchObject({ calls: 1, cost: 0, tokens: null });
+    expect(saved!.metrics!.evaluator).not.toHaveProperty('averageCost');
+    expect(others.find((item) => item.name === 'skipped')).not.toHaveProperty('metrics');
+    delete report.cases[0].report.metrics;
+    expect(parseReport(report).cases[0]).not.toHaveProperty('metrics');
+    report.cases[0].report.metrics = { evaluator: { calls: -1 } };
+    expect(() => parseReport(report)).toThrow('cases.0.report.metrics.evaluator.calls');
+  });
+
+  it('reads the appeals of a judge whose name redaction masks', () => {
+    const report = raw();
+    const tone = { appealed: 1, overturned: 0, overturnRate: 0 };
+    const byJudge = { tone, credentials: { ...tone, overturned: 1, overturnRate: 1 } };
+    report.cases[0].report.metrics.evaluator.appeals = {
+      upheld: 1,
+      overturned: 1,
+      skipped: 0,
+      overturnRate: 0.5,
+      byJudge,
+    };
+    const redacted = redactRecord(report) as any;
+    const saved = redacted.cases[0].report.metrics.evaluator.appeals;
+    expect(saved.byJudge.credentials).toBe('[REDACTED]');
+    const { appeals } = parseReport(redacted).cases[0]!.metrics!.evaluator!;
+    expect(appeals).toStrictEqual({ upheld: 1, overturned: 1, skipped: 0, overturnRate: 0.5, byJudge: { tone } });
+    saved.byJudge.credentials = 'many';
+    expect(() => parseReport(redacted)).toThrow('appeals.byJudge.credentials');
+  });
+
+  it('keeps the diagnostic of a value that could not be recorded, on its own attempt', () => {
+    const report = raw();
+    const diagnostic = { code: 'EVIDENCE_SERIALIZATION', path: '$.at', reason: 'undefined', hint: 'Omit it.' };
+    const saved = report.cases.find((item: { name: string }) => item.name === 'passes on retry');
+    saved.report.trials[0].attempts[0].evidenceError = { ...diagnostic, value: 'not for reports' };
+    const [first, second] = named(parseReport(report), 'passes on retry').trials[0]!.attempts;
+    expect(first!.evidenceError).toStrictEqual(diagnostic);
+    expect(second).not.toHaveProperty('evidenceError');
   });
 
   // Each edit is made to a case with two trials, the first of which passed.
@@ -295,6 +344,46 @@ describe('the built entry point', () => {
     writeFileSync(path, '{');
     await expect(loadReport(path)).rejects.toThrow(path);
   });
+
+  it('has the diagnostic and the evaluator use of a new report, from a file or a value', async () => {
+    writeFileSync(
+      join(sandbox.dir, 'usage.test.js'),
+      `import { expect, test } from './dist/index.js';
+       const evaluator = { async evaluate(record, { criterion }) {
+         const evidence = [{ eventId: record.events.at(-1).id }];
+         return { verdict: 'pass', criterion, explanation: 'ok', evidence, evaluator: { provider: 'local', model: 'm' },
+           usage: { inputTokens: 3, outputTokens: 1, cost: 0, source: 'provider' } };
+       } };
+       test('capture', async ({ run }) => {
+         await run(() => ({ answer: 'ok', metadata: undefined, password: 'hunter2' }), { input: 'q' });
+       });
+       test('judged once', { trials: 2, evaluator }, async ({ run, trial }) => {
+         const record = await run(() => 'ok', { input: 'q' });
+         expect(trial).toBe(2);
+         await expect(record).toMeetCriterion('Is fine');
+       });`,
+    );
+    const path = join(sandbox.dir, 'usage.json');
+    const args = [sandbox.cli, 'test', 'usage.test.js', '--output', 'json=usage.json'];
+    spawnSync(process.execPath, args, { cwd: sandbox.dir, encoding: 'utf8' });
+    const text = readFileSync(path, 'utf8');
+    const report = await loadReport(path);
+    expect(parseReport(JSON.parse(text))).toEqual(report);
+    expect(text).not.toContain('hunter2');
+    expect(named(report, 'capture').trials[0]!.attempts[0]!.evidenceError).toEqual({
+      code: 'EVIDENCE_SERIALIZATION',
+      path: '$.metadata',
+      reason: 'undefined',
+      hint: expect.stringContaining('Omit undefined'),
+    });
+    const { counts, metrics } = named(report, 'judged once');
+    expect(counts.planned).toBe(2);
+    expect(metrics).toMatchObject({
+      executions: 2,
+      tokens: null,
+      evaluator: { calls: 1, tokens: 4, inputTokens: 3, cost: 0, averageCost: 0, appeals: { upheld: 0, skipped: 0 } },
+    });
+  }, 60_000);
 
   it('reads a report in plain Node, without loading Vitest', () => {
     const script = join(sandbox.dir, 'counts.mjs');

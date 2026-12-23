@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: The report reader has metrics and capture errors (0.46.0)
+
+- **Metrics are the recorded ones.** Sums over the records can't tell a judge that was never called from one that reported nothing, and planned trials say even less. **Rejected:** adding up the findings in the reader, which would be a second place that decides what an unknown cost means.
+- **Absent, `null` and `0` stay apart.** Absent is a report without the field, `null` is a value that couldn't be measured, and `0` was measured. The run also records `null` for a total of nothing, and the count next to it is 0 then. So every field is optional, and a report from an older version is still read.
+- **`evidenceError` has four known fields.** The reader drops anything else there, because the point of the diagnostic is to describe a value without showing it.
+- **A masked judge is left out of `byJudge`.** Judge names are property names there, so redaction replaces the counts of a judge named `credentials`. The totals still have its appeals. **Rejected:** refusing the report, which would lose every case for one name.
+
 ## 2026-12-23: Pairs need the same workload (0.45.0)
 
 - **The unit is a trial's sequence of agent runs, and sides are compared by shares.** The order inside a trial can matter, and the order of independent trials can't. Shares let 10 trials be compared with 100. **Rejected:** comparing how often each input ran in total, which misses the order.
