@@ -104,7 +104,7 @@ describe('retired commands', () => {
       [
         '--save-baseline <name>',
         'circuit test --compare <name>',
-        'cannot compare two report files',
+        'circuit report before.json after.json --out comparison.html',
         'ci#baselines',
         'ci#comparing-two-reports',
       ],

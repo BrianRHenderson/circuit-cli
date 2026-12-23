@@ -1,69 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { takeFlags } from '../src/cli-flags.js';
 import { reportCommand } from '../src/commands/report.js';
-import { defineAdapter, defineJudge, runAgent, runTrials } from '../src/index.js';
-import { assertionScope } from '../src/matchers.js';
 import { parseReport } from '../src/report-reader.js';
 import { renderReport } from '../src/viewer.js';
+import { escaping, run, savedCase } from './support/saved-report.js';
 import { sourceCliArgs } from './support/source-cli.js';
 
-/**
- * A case from real trials, as a report holds it. Each answer is one trial, and fails when it starts with
- * "bad". `text` is every name and value that a test or an agent can choose.
- */
-async function savedCase(answers: string[], text = 'plain') {
-  const agent = defineAdapter<string, string>({
-    name: text,
-    capabilities: 'controlled',
-    async execute(answer, ctx) {
-      await ctx.callTool(text, { note: text });
-      await ctx.callTool('broken', {}).catch(() => {});
-      return answer;
-    },
-  });
-  const judge = defineJudge({
-    name: 'tone',
-    instructions: 'Be fair.',
-    evaluator: {
-      async evaluate(record, { criterion }) {
-        const evidence = [
-          { eventId: record.events.find((event) => event.type === 'tool.succeeded')!.id, excerpt: text },
-        ];
-        const verdict = String(record.output).startsWith('bad') ? 'fail' : 'pass';
-        return { verdict, criterion, explanation: text, evidence, evaluator: { provider: text, model: text } };
-      },
-    },
-  });
-  const report = await runTrials(
-    async (env) => {
-      await assertionScope.run({ findings: env.findings }, async () => {
-        env.tools.mock(text, { reply: text });
-        env.tools.mock('broken').reject(Object.assign(Error(text), { name: text }));
-        const input = answers[env.trial - 1]!;
-        const record = await runAgent(agent, { input, state: () => ({ [text]: text }) }, env);
-        env.records.push(record);
-        await expect(record).toMeetCriterion(text, judge);
-      });
-    },
-    { trials: answers.length },
-  );
-  const { verdict } = report;
-  const saved = { id: 'case', idSource: 'stable', name: text, location: text + ':1', verdict, message: '' };
-  return { ...saved, report: { ...report, testId: 'case', fixtureHash: null, configHash: 'config' } };
-}
-/** Any, so a test can change one field. */
-const run = (cases: unknown[], fields: object = {}): any =>
-  JSON.parse(JSON.stringify({ version: 2, exitCode: 1, errors: [], cases, ...fields }));
 const render = (report: unknown) => renderReport('run.json', parseReport(report));
 const trialsShown = (page: string) => page.match(/<summary>Trial \d+/g) ?? [];
 
 describe('renderReport', () => {
   it('shows text from a report as text, wherever it is', async () => {
-    const page = async (text: string) => {
+    const { left, plain, times } = await escaping(async (text) => {
       const report = run([await savedCase(['bad'], text)], { errors: [text] });
       const [item] = report.cases;
       const { evaluation } = item.report.trials[0].attempts[0].findings[0];
@@ -78,16 +39,10 @@ describe('renderReport', () => {
       saved.cases[0]!.disagreements = [{ path: text, message: text }];
       // Times differ between two runs.
       return renderReport(text, saved).replace(/[\d.]+ ms/g, 'n ms');
-    };
-    const escape = (text: string) =>
-      text.replace(/[&<>"']/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#39' }[c]};`);
-    const hostile = `</script></style></pre></title><script>alert("1")</script><img src=x onerror='x'> & Zoë 🧾`;
-    const shown = await page(hostile);
-    // Once the escaped text is replaced, nothing is left of it, and the markup is that of a harmless text.
-    expect(
-      shown.replaceAll(escape(JSON.stringify(hostile).slice(1, -1)), 'plain').replaceAll(escape(hostile), 'plain'),
-    ).toBe(await page('plain'));
-    expect(shown.split(escape(hostile)).length).toBeGreaterThan(20);
+    });
+    // Nothing is left of the text, and the markup is that of a harmless one.
+    expect(left).toBe(plain);
+    expect(times).toBeGreaterThan(20);
   });
 
   it('has no script and loads nothing', async () => {
@@ -240,10 +195,47 @@ describe('circuit report', () => {
     }
   });
 
+  it('compares two files in the order given, and takes a folder as a history', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    mkdirSync(path('runs'));
+    for (const [file, day] of [
+      ['b.json', 1],
+      ['a.json', 2],
+    ] as const)
+      writeFileSync(path('runs/' + file), JSON.stringify(run([], { startedAt: `2026-12-0${day}T00:00:00Z` })));
+    writeFileSync(path('runs/notes.txt'), 'not a report');
+    const page = async (...words: string[]) => {
+      await report(...words, '--out', path('page.html'));
+      return readFileSync(path('page.html'), 'utf8');
+    };
+    const [a, b] = [path('runs/a.json'), path('runs/b.json')];
+    expect(await page(a, b)).toContain(`<th scope="col">Before: ${a}</th><th scope="col">After: ${b}</th>`);
+    expect(await page(a, b, '--experiment', 'seed,mode')).toContain('Changed on purpose: seed, mode.');
+    await expect(page(a, b, '--experiment', 'sed')).rejects.toThrow('Unknown experiment variable "sed"');
+    const history = await page(path('runs'), '--experiment', 'seed');
+    expect(history).toContain('<title>Circuit history: runs</title>');
+    expect(history).toContain('Changed on purpose: seed.');
+    expect(history.match(/[ab]\.json(?=<)/g)).toEqual(['b.json', 'a.json']);
+  });
+
+  it('refuses a folder as a whole when one report is wrong, and one without reports', async () => {
+    mkdirSync(path('runs'));
+    await expect(report(path('runs'), '--out', path('page.html'))).rejects.toThrow('No JSON reports in ');
+    writeFileSync(path('runs/a.json'), JSON.stringify(run([])));
+    writeFileSync(path('runs/b.json'), '{"version":9}');
+    await expect(report(path('runs'), '--out', path('page.html'))).rejects.toThrow(
+      'b.json: Unsupported report version',
+    );
+    await expect(report(path('runs'), '--out', path('runs/b.json'))).rejects.toThrow('--out would replace the report');
+    expect(existsSync(path('page.html'))).toBe(false);
+  });
+
   it.each([
     [['--out', 'x.html'], 'Specify one JSON report'],
-    [['a.json', 'b.json', '--out', 'x.html'], 'Specify one JSON report'],
+    [['a.json', 'b.json', 'c.json', '--out', 'x.html'], 'Specify one JSON report, two to compare, or a folder'],
     [['a.json'], 'Add --out <path>'],
+    [['a.json', '--experiment', 'seed', '--out', 'x.html'], '--experiment needs two reports, or a folder'],
+    [['a.json', './a.json', '--out', 'x.html'], 'Both reports are the same file: a.json.'],
   ])('refuses %j', async (words, message) => {
     await expect(report(...words)).rejects.toThrow(message);
   });

@@ -2,6 +2,17 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Pages that compare runs (0.51.0)
+
+- **Two files are compared in the order given, and a folder is ordered by start time.** The number of files never changes what an order means. **Rejected:** a pattern such as `reports/*.json`. Most shells expand it before Circuit sees it, so two matches would look like an explicit before and after, in alphabetical order. More than two files are refused, with a hint to name the folder.
+- **`pairReports` decides, and nothing else.** The page shows its status and reasons, and has a change only for a matched pair. A trace or a name never makes a pair comparable. **Rejected:** a change for other pairs with a warning, because the number is what gets quoted.
+- **`--experiment` instead of guessing.** A changed prompt or model is usually the point of a comparison, but Circuit can't know that. The page names the field that would make more tests comparable. `require` stays in the script, because a page isn't a gate.
+- **A sum has no change after another number of trials.** Twice the trials cost twice as much. Medians and pass rates don't depend on it as much, so they keep theirs.
+- **Traces are compared only between two trials with one agent run each.** With several runs, nothing says which belong together. The trials are paired by their number, never by their place in the list, and the trace says when their inputs differ.
+- **Gaps in a chart are never bridged.** Nothing joins two points over a run that couldn't be compared, that lacks the test or the number, or whose place in time isn't known. Two runs with one start time have no order, so neither is joined to anything. There is no chart for the whole suite, because its tests change.
+- **A history has no evidence.** It would grow with every failure of every run. It names the file, and the page of that report has the evidence.
+- **The reports of a folder are read twice.** Only the start times say which two follow each other, and two full reports in memory are enough. **Rejected:** an index or a cache, which could be out of date.
+
 ## 2026-12-23: Reports can be read as a page (0.50.0)
 
 - **One file without scripts.** Links, `details` elements and a table do what the page needs, and it works in a viewer that blocks scripts. A content security policy in the page refuses scripts and requests too, in case a later change lets markup from a report through. It also refuses forms and another base address, which `default-src` doesn't cover. **Rejected:** a local server or a bundled app, which would need care long after 1.0 and can't be sent as a file.

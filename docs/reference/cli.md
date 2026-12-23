@@ -74,20 +74,22 @@ npx circuit diff .circuit/runs/before.json .circuit/runs/after.json
 
 Exits `0` when the traces are equivalent, `1` for a confirmed change, `3` when the evidence can't decide, and `2` for invalid artifacts.
 
-### `circuit report <report.json> --out <page.html>`
+### `circuit report <report.json> [<later.json>] --out <page.html>`
 
-Writes a saved [JSON report](#the-json-report) as one HTML page. See [Reading a report in a browser](/guide/ci#reading-a-report-in-a-browser).
+Writes saved [JSON reports](#the-json-report) as one HTML page. See [Reading a report in a browser](/guide/ci#reading-a-report-in-a-browser).
 
 ```sh
-npx circuit test --output json=run.json
-npx circuit report run.json --out run.html
+npx circuit report run.json --out run.html                 # one run
+npx circuit report before.json after.json --out change.html  # two runs, compared in this order
+npx circuit report reports --out history.html              # every .json file in a folder
 ```
 
 | Flag | Description |
 | --- | --- |
-| `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never the report itself. Missing folders are created. |
+| `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never one of the reports. Missing folders are created. |
+| `--experiment <names>` | What changed on purpose, such as `requestedModel,promptHash`. Without it, tests where that differs aren't compared. The names are those of [`pairReports`](/guide/ci#declaring-the-experiment). Only for two reports or a folder. |
 
-Exits `0` when the page is written, also when tests in the report failed, and `2` when the report can't be read or the page can't be written. It doesn't load your config.
+A folder is read without its subfolders, and every `.json` file in it has to be a report. Exits `0` when the page is written, also when tests in a report failed, and `2` when a report can't be read or the page can't be written. It doesn't load your config.
 
 ### `circuit init`
 
@@ -109,7 +111,7 @@ These commands exit with `2` and print what to do instead:
 | --- | --- | --- |
 | `circuit generate` | 0.24.0 | [Draft cases with a model](/guide/judge-tests#drafting-cases-with-a-model) and save them in the case file, unreviewed |
 | `circuit review` | 0.25.0 | [Review the case file](/guide/judge-tests#reviewing-cases) in an editor |
-| `circuit compare` | 0.31.0 | Save and compare [baselines](/guide/ci#baselines) in future runs. This can't compare two existing report files. For those, [use a script](/guide/ci#comparing-two-reports). |
+| `circuit compare` | 0.31.0 | Save and compare [baselines](/guide/ci#baselines) in future runs. For two report files that you already have, use [`circuit report`](/guide/ci#comparing-two-runs). |
 
 ## Options
 
