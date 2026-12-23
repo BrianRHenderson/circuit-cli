@@ -276,7 +276,7 @@ The JSON report has every trial, about 5 kB for an agent with two tool calls and
 | 10 | 2.9 s | 320 MB | 4.8 MB | 0.06 MB |
 | 100 | 20 s | 540 MB | 47 MB | 0.24 MB |
 
-When all 10,000 trials failed, the page had 20 MB and took 2.5 seconds to open. The page of a folder with 100 reports of 4.8 MB took 27 seconds to write and had 4.9 MB.
+When all 10,000 trials failed (measured once), the page had 20 MB and took 2.5 seconds to open. The page of a folder with 100 reports of 4.8 MB took 27 seconds to write and had 4.9 MB.
 
 ## Reading a report in a script
 

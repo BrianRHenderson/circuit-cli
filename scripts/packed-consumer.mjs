@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { install, npm, npx, packageName, parseStdout, run, spawnNode, withFolder } from './packed.mjs';
+import { env, install, npm, npx, packageName, parseStdout, run, spawnNode, withFolder } from './packed.mjs';
 
 await withFolder('consumer', async (dir) => {
   await writeFile(
@@ -88,6 +88,7 @@ test.skip('skipped case',()=>{});
 test('token=dummy "quoted"',()=>{});
 test('trial override', async ({run}) => {
  const record=await run((x:number)=>x,{input:1});expect(record.output).toBe(1);
+ expect((globalThis as any).process.env.OPENAI_API_KEY).toBeUndefined();
 });
 `,
   );
@@ -169,7 +170,7 @@ console.log('matched cases:', pairReports(report, same).summary.cases.matched);`
   await new Promise((resolveWatch, rejectWatch) => {
     const worker = spawn(process.execPath, [cli, 'test', '--watch', '-t', 'trial override'], {
       cwd: dir,
-      env: { ...process.env, NO_COLOR: '1' },
+      env: { ...env, NO_COLOR: '1' },
       stdio: 'pipe',
     });
     let log = '',

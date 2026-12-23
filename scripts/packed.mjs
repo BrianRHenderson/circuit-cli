@@ -13,7 +13,7 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
 // Nothing here may reach a provider, so a key on this computer must not make a difference.
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.endsWith('_API_KEY')));
+export const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.endsWith('_API_KEY')));
 
 export function spawnNode(entry, args, cwd, expected = 0, extra = {}) {
   const result = spawnSync(process.execPath, [entry, ...args], {

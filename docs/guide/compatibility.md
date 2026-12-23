@@ -25,7 +25,7 @@ Not covered, so don't parse or compare these in a script:
 
 - **Baselines.** See [below](#files-from-another-version).
 - The wording of messages, the terminal output and the HTML pages of `circuit report`. Use the JSON report.
-- A run that passed by mistake. When Circuit misses a failure, the fix comes in a minor or patch release and can turn such a run red. The changelog says which runs.
+- A run that passed by mistake. When Circuit misses a failure, the fix comes in a minor release and can turn such a run red. The changelog says which runs.
 
 ## Files from another version
 
@@ -64,7 +64,7 @@ The commands `circuit compare`, `circuit generate` and `circuit review` were [re
 
 1. Read "Breaking changes" in the changelog for each version since yours. The tables below sum them up for 0.8.0 and 0.42.0, the versions that most people installed from npm before 1.0. They have the changes that you are most likely to notice.
 2. Check your Node version, then install: `npm install --save-dev circuit-cli@next` for the release candidate.
-3. Run `npx circuit test`. A setting that no longer exists stops it, with its name. A matcher that no longer exists fails its test with `Invalid Chai property`.
+3. Run `npx circuit test`. A setting that no longer exists stops it, with its name. A matcher that no longer exists makes its test an error, with `Invalid Chai property`.
 4. Save your baselines again, as shown above.
 
 Your old JSON reports and records stay as they are. `circuit inspect`, `circuit report` and `circuit test --rerun` read them.
@@ -83,6 +83,9 @@ Every release is tested with an upgrade from both versions below, on Windows and
 | Titles with `$name` in `test.each` | The value has no quotes now, so the test has a new ID. Update a `-t` that has the quotes. |
 | `toMeetCriterion`, an async custom matcher, `soft`, or `expect(...).resolves` without `await` | Add the `await`. The test is an error without it. |
 | `-t` with other capitals than the test's name | Correct them. |
+| `-t` with the name of a `describe` and a test | Put ` > ` between them: `-t "refunds > pays once"`. |
+
+For changes to Vitest's own settings, see its [migration guide](https://vitest.dev/guide/migration).
 
 ### From 0.8.0
 
@@ -112,3 +115,5 @@ Some runs that passed in 0.8.0 don't pass now, without a change to your files:
 - Evidence that can't be saved as JSON is an error, even if the agent catches it.
 - A judge test in which no case is reviewed fails.
 - A mistyped option, such as `--trails`, and an option that is given twice stop the command.
+
+The other way round, a test now passes once enough trials pass for its `minPassRate`, even if others are inconclusive. In 0.8.0 it was inconclusive, with exit code `3`.

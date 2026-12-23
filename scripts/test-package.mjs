@@ -9,11 +9,16 @@ import { npm, parseStdout, root, spawnNode, withFolder } from './packed.mjs';
 const check = (script, tarball) =>
   new Promise((resolve, reject) => {
     const started = performance.now();
-    const child = spawn(process.execPath, [join(root, 'scripts', script), tarball], { cwd: root });
+    const child = spawn(process.execPath, [join(root, 'scripts', script), tarball], {
+      cwd: root,
+      // The checks must not hand this on to Circuit.
+      env: { ...process.env, OPENAI_API_KEY: 'unused' },
+    });
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk));
     child.on('error', reject);
-    child.on('exit', (code) => {
+    // Not "exit", which can come before the last output.
+    child.on('close', (code) => {
       console.log(`\n${script}, ${((performance.now() - started) / 1000).toFixed(0)} s\n${output.trimEnd()}`);
       if (code === 0) resolve();
       else reject(new Error(`${script} failed with exit code ${code}.`));
