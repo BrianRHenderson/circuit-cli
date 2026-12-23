@@ -5,7 +5,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 ## 2026-12-22: A test goes only when breaking the code shows that others cover it (no release)
 
 - **A fix extends an existing test where it can.** The extended test is first compared with the old one and a temporary test for the new fault. The steps are in `CONTRIBUTING.md`. **Rejected:** a new test for every finding, because the suite more than doubled in a week.
-- **39 tests were removed.** For each kind of check, the code was broken on purpose to see whether another test fails. **Rejected:** the first list of 61. It came from small automatic changes to the code, which missed 22 tests that only a specific mistake would show were needed.
+- **38 tests were removed.** For each kind of check, the code was broken on purpose to see whether another test fails. **Rejected:** the first list of 61. It came from small automatic changes to the code, which missed 23 tests that only a specific mistake would show were needed.
 
 ## 2026-12-22: Pairing the cases of two reports (0.42.0)
 
