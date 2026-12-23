@@ -219,7 +219,7 @@ npx circuit report reports/circuit.json --out reports/circuit.html
 
 The page starts with the result of the run and a table with every test: its verdict, how its trials ended, time, calls, tokens and cost. Below that, each trial that didn't pass has its errors, findings, input, output, state and events, with every attempt. Trials that passed are only counted, so the page stays small.
 
-The file has no scripts and loads nothing, so you can open it offline, keep it as a CI artifact or send it to someone. A value that couldn't be measured is `?`, and not 0.
+The file has no scripts and loads nothing, so you can open it offline, keep it as a CI artifact or send it to someone. In the table, `?` is a value that couldn't be measured, and `(partial)` marks the part of it that is known. `-` means that there was nothing to measure, or that the report doesn't have the value.
 
 ::: warning Review before sharing
 The page shows what is in the report, including tool inputs and outputs. [Redaction](/guide/redaction) was applied when the report was written. The page doesn't add any.

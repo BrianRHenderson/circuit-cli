@@ -45,7 +45,7 @@ export class RunReporter implements RunListener {
   /** Which cases `--rerun` selected. */
   selection?: { selectedIds: string[]; warnings: string[] };
   private runs = 0;
-  private startedAt = new Date().toISOString();
+  private startedAt?: string;
   /** Measures the time, because the clock behind `startedAt` can be set while a run goes on. */
   private timer = performance.now();
 

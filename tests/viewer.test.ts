@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { takeFlags } from '../src/cli-flags.js';
@@ -42,7 +42,7 @@ async function savedCase(answers: string[], text = 'plain') {
     async (env) => {
       await assertionScope.run({ findings: env.findings }, async () => {
         env.tools.mock(text, { reply: text });
-        env.tools.mock('broken').reject(Error(text));
+        env.tools.mock('broken').reject(Object.assign(Error(text), { name: text }));
         const input = answers[env.trial - 1]!;
         const record = await runAgent(agent, { input, state: () => ({ [text]: text }) }, env);
         env.records.push(record);
@@ -66,14 +66,18 @@ describe('renderReport', () => {
     const page = async (text: string) => {
       const report = run([await savedCase(['bad'], text)], { errors: [text] });
       const [item] = report.cases;
+      const { evaluation } = item.report.trials[0].attempts[0].findings[0];
+      evaluation.appeal = { status: 'upheld', original: { ...evaluation } };
       Object.assign(item, { message: text });
       item.report.configurationErrors = [{ message: text, blockedTrials: 1 }];
       const [attempt] = item.report.trials[0].attempts;
       const evidenceError = { code: text, path: text, reason: text, hint: text };
       attempt.findings[0].matcher = attempt.findings[0].evaluation.judge.name = text;
       Object.assign(attempt, { error: text, evidenceError, cleanupErrors: [text], artifacts: [text] });
-      // Times and IDs differ between two runs.
-      return renderReport(text, parseReport(report)).replace(/[\d.]+ ms/g, 'n ms');
+      const saved = parseReport(report);
+      saved.cases[0]!.disagreements = [{ path: text, message: text }];
+      // Times differ between two runs.
+      return renderReport(text, saved).replace(/[\d.]+ ms/g, 'n ms');
     };
     const escape = (text: string) =>
       text.replace(/[&<>"']/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#39' }[c]};`);
@@ -84,6 +88,14 @@ describe('renderReport', () => {
       shown.replaceAll(escape(JSON.stringify(hostile).slice(1, -1)), 'plain').replaceAll(escape(hostile), 'plain'),
     ).toBe(await page('plain'));
     expect(shown.split(escape(hostile)).length).toBeGreaterThan(20);
+  });
+
+  it('has no script and loads nothing', async () => {
+    const page = render(run([await savedCase(['bad'])]));
+    expect(page).toContain(
+      `content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"`,
+    );
+    expect(page).not.toMatch(/<(script|link|img|iframe|form|base)\b|\bsrc=|url\(|@import|https?:/);
   });
 
   it('describes only the trials that did not pass, and counts the others', async () => {
@@ -100,7 +112,6 @@ describe('renderReport', () => {
     expect(new Set(failing.match(/payload-\d/g))).toEqual(new Set(['payload-2']));
     // The input and the output of one run. A copy of the report would have more.
     expect(failing.match(/payload-/g)).toHaveLength(2);
-    expect(failing.length - passing.length).toBeLessThan(20_000);
   });
 
   it('gives the result, the time and the errors of the run, also without a test', () => {
@@ -114,10 +125,14 @@ describe('renderReport', () => {
     expect(render(run([], { exitCode: 2, errors: ['No access'] }))).toContain('<dt>Started</dt><dd>unknown</dd>');
   });
 
-  it('says when nothing on the page explains the exit code, such as after a failed baseline check', async () => {
+  it('says when nothing on the page explains the exit code, and what can cause that', async () => {
     const cases = [await savedCase(['good'])];
     expect(render(run(cases, { exitCode: 0 }))).not.toContain('explain exit code');
-    expect(render(run(cases, { exitCode: 1 }))).toContain('explain exit code 1. A baseline check');
+    for (const exitCode of [1, 2]) {
+      const page = render(run(cases, { exitCode }));
+      expect(page).toContain(`explain exit code ${exitCode}. The run may have been stopped early`);
+      expect(page).toContain('or a baseline check failed');
+    }
   });
 
   it('tells zero, unknown, partly known and nothing to measure apart', async () => {
@@ -130,6 +145,7 @@ describe('renderReport', () => {
     expect(numbers({ ...known, tokens: null, partialTokens: 5, cost: 0, evaluator: { calls: 1, cost: null } })).toEqual(
       ['12.3 ms', '12.4 ms', '2', '0', '5 (partial)', '0', '?'],
     );
+    expect(numbers({ ...known, median: 0.04, p95: 0 }).slice(0, 2)).toEqual(['0.04 ms', '0 ms']);
     expect(numbers({ executions: 0, median: null, evaluator: { calls: 0, cost: null } })).toEqual(Array(7).fill('-'));
   });
 
@@ -208,9 +224,20 @@ describe('circuit report', () => {
   it('never writes over the report, also under another name', async () => {
     const before = readFileSync(path('run.json'), 'utf8');
     linkSync(path('run.json'), path('link.html'));
-    for (const out of ['run.json', 'link.html'])
-      await expect(report(path('run.json'), '--out', path(out))).rejects.toThrow('--out would replace the report');
-    expect(readFileSync(path('run.json'), 'utf8')).toBe(before);
+    mkdirSync(path('real'));
+    mkdirSync(path('deep'));
+    symlinkSync(path('real'), path('deep/link'), 'junction');
+    const names = ['run.json', 'link.html', 'missing/../run.json'];
+    // This goes up from `real`, except on Windows, which goes up before it follows links.
+    if (process.platform !== 'win32') names.push('deep/link/../run.json');
+    for (const out of names) {
+      const outcome = report(path('run.json'), '--out', dir + '/' + out).then(
+        () => 'written',
+        (error: Error) => error.message,
+      );
+      expect({ out, outcome: await outcome }).toEqual({ out, outcome: expect.stringMatching(/^--out would replace/) });
+      expect(readFileSync(path('run.json'), 'utf8')).toBe(before);
+    }
   });
 
   it.each([

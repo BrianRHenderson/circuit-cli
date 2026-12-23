@@ -85,7 +85,7 @@ npx circuit report run.json --out run.html
 
 | Flag | Description |
 | --- | --- |
-| `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never the report itself. |
+| `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never the report itself. Missing folders are created. |
 
 Exits `0` when the page is written, also when tests in the report failed, and `2` when the report can't be read or the page can't be written. It doesn't load your config.
 

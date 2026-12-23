@@ -7,6 +7,11 @@
 - `circuit report run.json --out run.html` writes a saved JSON report as one HTML page: the result, a table with every test, and the full evidence of each trial that didn't pass. The page has no scripts and loads nothing, so it works offline. It shows the values that are in the report, so review it before you share it. See [Reading a report in a browser](https://brianrhenderson.github.io/circuit-cli/guide/ci#reading-a-report-in-a-browser).
 - The JSON report has `startedAt`, the time in UTC when the run started, and `loadReport` and `parseReport` return it. It's absent in older reports. The version of the report stays 2, and older versions of the reader ignore the field.
 
+### Fixed
+
+- `circuit test` refuses two `--output` paths for one file also when one of them has a `..` after a linked folder, such as `link/../report.json`. One report used to replace the other.
+- `loadReport` and `parseReport` refuse a judge's evidence or appeal with a wrong shape, and name the field. They used to return it as it was.
+
 ## [0.49.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.49.1) - 2026-12-23
 
 ### Fixed

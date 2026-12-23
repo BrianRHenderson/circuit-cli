@@ -31,7 +31,7 @@ const json = (value: unknown) => markup`<pre>${JSON.stringify(value, null, 2) ??
 const labeled = (label: string, value: Part) => markup`<p class="label">${label}</p>${value}`;
 const badge = (verdict: Verdict | 'skip') => markup`<b class="${verdict}">${verdict}</b>`;
 
-const style = `
+const style = markup`
 :root { color-scheme: light dark; --line: #d0d7de; --soft: #f6f8fa; --muted: #57606a;
   --pass: #1a7f37; --fail: #b91c1c; --error: #9a3412; --inconclusive: #854d0e; }
 @media (prefers-color-scheme: dark) { :root { --line: #3d444d; --soft: #1b2129; --muted: #a0a9b4;
@@ -58,16 +58,16 @@ details { margin: .5rem 0; padding-left: 1rem; } summary { cursor: pointer; marg
 const notice =
   'Review before sharing. This file contains details from the supplied reports, including tool inputs and outputs.';
 
-/** The policy refuses scripts and requests, in case a mistake here ever lets markup from a report through. */
+/** The policy refuses scripts, requests, forms and another base address, in case a mistake here ever lets markup from a report through. */
 function page(title: string, body: Part): string {
   return markup`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
-<style>${new Markup(style)}</style>
+<style>${style}</style>
 </head>
 <body>
 <main>
@@ -115,7 +115,7 @@ function summary(run: SavedReport): Markup {
 ${
   explained === run.exitCode
     ? undefined
-    : markup`<p>The tests and errors on this page don't explain exit code ${run.exitCode}. A baseline check can fail a run too. Its results are in the JSON file, under <code>comparison</code>.</p>`
+    : markup`<p>The tests and errors on this page don't explain exit code ${run.exitCode}. The run may have been stopped early, such as by <code>--bail</code>, or a baseline check failed. The results of a baseline check are in the JSON file, under <code>comparison</code>.</p>`
 }
 ${
   run.errors.length
@@ -137,7 +137,9 @@ function measured(value: number | null | undefined, { unit = '', partial, of }: 
   if (partial !== undefined) return readable(partial) + unit + ' (partial)';
   return value === undefined || of === 0 ? '-' : '?';
 }
-const rounded = (ms: number | null | undefined) => ms && Number(ms.toFixed(1));
+/** To 0.1 ms. A shorter time keeps one digit, so it doesn't look like 0. */
+const rounded = (ms: number | null | undefined) =>
+  ms == null ? ms : Number(ms < 1 ? ms.toPrecision(1) : ms.toFixed(1));
 
 /** Whether there is more to say about a case than its row in the table. */
 const hasDetail = (item: SavedCase) =>
@@ -172,7 +174,7 @@ function caseTable(cases: readonly SavedCase[]): Markup | undefined {
 <tbody>
 ${cases.map(caseRow)}</tbody>
 </table></div>
-<p class="muted">The numbers cover every attempt of a test. Median and P95 are of one agent run. ? could not be measured. - had nothing to measure, or is not in the report.</p>`;
+<p class="muted">The numbers cover every attempt of a test. Median and P95 are of one agent run. ? could not be measured. (partial) is the part that is known. - had nothing to measure, or is not in the report.</p>`;
 }
 
 /** Where a cited ID is, such as "event 4". An ID from another attempt stays as it is. */
@@ -232,7 +234,7 @@ function renderRecord(record: Execution, index: number, all: readonly Execution[
     mode,
     provenance.adapter,
     provenance.requestedModel,
-    readable(rounded(metrics.durationMs)!) + ' ms',
+    measured(rounded(metrics.durationMs), { unit: ' ms' }),
   ];
   return markup`<h4>Run${all.length > 1 ? ` ${index + 1} of ${all.length}` : ''}: ${facts.filter(Boolean).join(', ')}</h4>
 ${labeled('Input', record.inputAvailable ? json(input) : markup`<p>Not recorded.</p>`)}
