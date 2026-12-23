@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
@@ -10,7 +10,7 @@
   "bugs": "https://github.com/BrianRHenderson/circuit-cli/issues",
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "bin": {
     "circuit": "dist/cli.js"
@@ -76,7 +76,7 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "vite": "^8.4.2",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -42,7 +42,7 @@ unit('test.each and test.for run trials with the suite settings and their own op
   expect(cases.map((c) => [c.name, c.report.planned])).toEqual([
     ['for 1', 2],
     ['for 2', 2],
-    ["each 'a'", 3],
+    ['each a', 3],
   ]);
   expect(new Set(cases.map((c) => c.report.fixtureHash)).size).toBe(3);
   expect(cases[2]!.report.trials[0]!.attempts[0]!.records[0]!.provenance.requestedModel).toBe('m-1');

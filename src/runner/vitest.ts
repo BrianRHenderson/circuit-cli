@@ -25,6 +25,9 @@ import type {
   TestRunner,
 } from './types.js';
 
+// By default, Vitest finds tests by reading the code. Only running a file registers its cases with Circuit.
+const runFiles = { staticParse: false };
+
 type VitestOptions = ReturnType<typeof parseCLI>['options'];
 
 function toCase(test: TestCase): RunnerCase {
@@ -159,13 +162,13 @@ class VitestRunner implements TestRunner {
   async collect(scope: 'selected' | 'all'): Promise<RunnerResult | RunnerSelection> {
     if (scope === 'all') {
       const ctx = await this.open({ ...this.options, project: undefined, testNamePattern: undefined, reporters: [] });
-      const { testModules, unhandledErrors } = await ctx.collect([]);
+      const { testModules, unhandledErrors } = await ctx.collect([], runFiles);
       return toResult(testModules, unhandledErrors);
     }
     const tests = new Map<RunnerCase, TestCase>(),
       target: { listener?: RunListener } = {};
     const ctx = await this.open({ ...this.options, reporters: [reporterFor(() => target.listener)] });
-    const { testModules, unhandledErrors } = await ctx.collect(this.filter);
+    const { testModules, unhandledErrors } = await ctx.collect(this.filter, runFiles);
     return {
       ...toResult(testModules, unhandledErrors, tests),
       runCases: (cases, listener) => runSelected(ctx, tests, target, cases, listener),

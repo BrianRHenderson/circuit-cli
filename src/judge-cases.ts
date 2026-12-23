@@ -213,9 +213,10 @@ export async function appendJudgeCases(
 /** The criterion a case points at: a rubric key on the judge, or the inline criterion. */
 export function caseRequirement(judge: AnyJudge, item: JudgeCase): Criterion {
   if (typeof item.criterion !== 'string') return item.criterion;
-  const entry = judge.rubric[item.criterion];
-  if (!entry) throw Error(`Case ${item.id}: judge ${judge.name} has no rubric entry ${item.criterion}.`);
-  return entry;
+  // Every object also inherits keys, such as `constructor`.
+  if (!Object.hasOwn(judge.rubric, item.criterion))
+    throw Error(`Case ${item.id}: judge ${judge.name} has no rubric entry ${item.criterion}.`);
+  return judge.rubric[item.criterion]!;
 }
 
 /** The record a case points at: a saved artifact beside the case file, or a synthetic one. */

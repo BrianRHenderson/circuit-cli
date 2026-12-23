@@ -10,7 +10,7 @@ description: Write your own evidence-aware matchers with defineMatcher.
 import { defineMatcher } from 'circuit-cli';
 
 declare module 'vitest' {
-  interface Assertion<T = any> {
+  interface Matchers<R, T> {
     toStartWithTool(name: string): Promise<void>;
   }
 }
@@ -39,6 +39,8 @@ test('starts by looking up the order', async ({ run, tools }) => {
   await expect(record).toStartWithTool('getOrder');
 });
 ```
+
+If your project has a Vitest of its own, it needs version 5 for this declaration, or TypeScript reports an error on it. The tests themselves always run on Circuit's Vitest.
 
 ::: tip Register once
 Put matchers in a module and import it from a Vitest [setup file](https://vitest.dev/config/#setupfiles) so every test file gets them.

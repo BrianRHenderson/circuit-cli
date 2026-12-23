@@ -11,7 +11,7 @@ description: Circuit is a local-first test framework for TypeScript AI agents, b
     <a href="https://github.com/BrianRHenderson/circuit-cli/actions/workflows/verify.yml"><img src="https://github.com/BrianRHenderson/circuit-cli/actions/workflows/verify.yml/badge.svg" alt="CI status" /></a>
     <a href="https://www.npmjs.com/package/circuit-cli"><img src="https://img.shields.io/npm/v/circuit-cli?label=npm&color=0d9488" alt="npm version" /></a>
     <a href="https://github.com/BrianRHenderson/circuit-cli/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
-    <img src="https://img.shields.io/badge/node-20.19%2B%20%7C%2022.12%2B-339933" alt="Node.js 20.19+ or 22.12+" />
+    <img src="https://img.shields.io/badge/node-22.12%2B%20%7C%2024%20%7C%2026%2B-339933" alt="Node.js 22.12+, 24 or 26+" />
   </div>
 </div>
 
@@ -98,7 +98,7 @@ Circuit ships its own Vitest, so you don't need to install it separately. The pa
 
 ## Requirements
 
-- **Node.js** 20.19 or later on the 20.x line, or 22.12 or later.
+- **Node.js** 22.12 or later on the 22.x line, any 24.x, or 26 or later. These are the versions that Vitest 5 supports.
 - **TypeScript** with `strict` mode is recommended. Circuit's types assume it.
 
 ```json

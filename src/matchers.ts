@@ -486,28 +486,28 @@ export function defineMatcher<A extends unknown[]>(
   });
 }
 declare module 'vitest' {
-  interface Assertion<T = any> {
-    toHaveCalledTool(name: string): void;
-    toHaveCalledToolWith(name: string, input: unknown): void;
-    toHaveCalledToolTimes(name: string, count: number): void;
-    toHaveCalledToolsInOrder(names: readonly string[], order?: 'request' | 'completion'): void;
-    toHaveCompletedTool(name: string): void;
-    toHaveToolResult(name: string, result: unknown): void;
-    toHaveNoToolErrors(): void;
-    toHaveUsedOnlyTools(names: string[]): void;
+  interface Assertion<R, T> {
+    toHaveCalledTool(name: string): R;
+    toHaveCalledToolWith(name: string, input: unknown): R;
+    toHaveCalledToolTimes(name: string, count: number): R;
+    toHaveCalledToolsInOrder(names: readonly string[], order?: 'request' | 'completion'): R;
+    toHaveCompletedTool(name: string): R;
+    toHaveToolResult(name: string, result: unknown): R;
+    toHaveNoToolErrors(): R;
+    toHaveUsedOnlyTools(names: string[]): R;
     /** The named value the run's `state` option read contains `expected` (a partial match, like toHaveToolResult). */
-    toHaveState(name: string, expected: unknown): void;
-    toHaveModelCallsAtMost(limit: number): void;
-    toCompleteWithin(ms: number): void;
-    toHaveToolCallsAtMost(limit: number): void;
-    toHaveTokensAtMost(limit: number): void;
-    toHaveCostAtMost(limit: number): void;
+    toHaveState(name: string, expected: unknown): R;
+    toHaveModelCallsAtMost(limit: number): R;
+    toCompleteWithin(ms: number): R;
+    toHaveToolCallsAtMost(limit: number): R;
+    toHaveTokensAtMost(limit: number): R;
+    toHaveCostAtMost(limit: number): R;
     /** Has an AI judge grade the run against a criterion. */
     toMeetCriterion(criterion: string | Criterion, evaluator?: Evaluator): Promise<void>;
     /** Vitest's predicate check. */
-    toSatisfy<E>(matcher: (value: E) => boolean, message?: string): void;
+    toSatisfy<E>(matcher: (value: E) => boolean, message?: string): R;
     /** @deprecated Use toMeetCriterion. */
     toSatisfy(criterion: string | Criterion, evaluator?: Evaluator): Promise<void>;
-    toMatchSchema(schema: Schema<T>): void;
+    toMatchSchema(schema: Schema<T>): R;
   }
 }
