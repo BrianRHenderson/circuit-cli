@@ -301,6 +301,14 @@ describe('parseReport', () => {
     expect(skipped.counts.planned).toBe(0);
   });
 
+  it('reads when the run started, and refuses a time that is not one', () => {
+    const startedAt = '2026-12-23T04:30:05.602Z';
+    expect(parseReport({ ...raw(), startedAt }).startedAt).toBe(startedAt);
+    for (const version of [1, 2] as const) expect(parseReport(raw(version))).not.toHaveProperty('startedAt');
+    for (const wrong of ['yesterday', '2026-02-30T00:00:00Z', '2026-12-23T04:30:05+01:00', 1797986382000])
+      expect(() => parseReport({ ...raw(), startedAt: wrong }), String(wrong)).toThrow('Invalid report: startedAt ');
+  });
+
   it('works out where an ID came from when the report is too old to say', () => {
     const report = raw(1);
     for (const item of report.cases) delete item.idSource;

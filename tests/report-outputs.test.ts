@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -15,9 +15,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { takeFlags } from '../src/cli-flags.js';
 import { reportOutputs } from '../src/commands/report-outputs.js';
+import { RunReporter } from '../src/commands/run-reporter.js';
 import { isSameFile } from '../src/commands/same-file.js';
 import { testFlags } from '../src/commands/test-flags.js';
 import type { Config } from '../src/config.js';
+import type { TestRunner } from '../src/runner/types.js';
 import { createCliSandbox } from './support/cli-sandbox.js';
 
 const outputs = (reporters: Config['reporters'], ...args: string[]) =>
@@ -180,5 +182,36 @@ test('names that differ only in capitals are two files, or an error before the r
     }
   } finally {
     remove();
+  }
+});
+
+test('each run of a watch has its own start time, and a duration that a changed clock does not touch', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'circuit-started-'));
+  const path = join(dir, 'report.json');
+  const exitCode = process.exitCode;
+  vi.useFakeTimers({ toFake: ['Date', 'performance'], now: new Date('2026-12-23T04:30:00Z') });
+  try {
+    const reporter = new RunReporter({
+      outputs: [{ format: 'json', path }],
+      verbose: false,
+      redaction: {},
+      runner: { watch: true } as TestRunner,
+      baselines: { compare() {}, prepare: () => undefined, write: () => Promise.reject(Error('not used')) },
+      onRerun: async () => {},
+    });
+    const cycle = async (clock: string) => {
+      await reporter.onRunStart();
+      vi.advanceTimersByTime(250);
+      vi.setSystemTime(new Date(clock));
+      await reporter.onRunEnd({ cases: [], errors: [] }, false);
+      const { startedAt, durationMs } = JSON.parse(readFileSync(path, 'utf8'));
+      return { startedAt, durationMs };
+    };
+    expect(await cycle('2026-12-23T03:00:00Z')).toEqual({ startedAt: '2026-12-23T04:30:00.000Z', durationMs: 250 });
+    expect(await cycle('2026-12-23T03:00:00Z')).toEqual({ startedAt: '2026-12-23T03:00:00.000Z', durationMs: 250 });
+  } finally {
+    vi.useRealTimers();
+    process.exitCode = exitCode;
+    rmSync(dir, { recursive: true, force: true });
   }
 });

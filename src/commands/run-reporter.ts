@@ -45,14 +45,17 @@ export class RunReporter implements RunListener {
   /** Which cases `--rerun` selected. */
   selection?: { selectedIds: string[]; warnings: string[] };
   private runs = 0;
-  private startedAt = performance.now();
+  private startedAt = new Date().toISOString();
+  /** Measures the time, because the clock behind `startedAt` can be set while a run goes on. */
+  private timer = performance.now();
 
   constructor(private readonly options: ReporterOptions) {}
 
   async onRunStart() {
     // With --watch, a rerun starts because files changed.
     if (this.runs++) await this.options.onRerun();
-    this.startedAt = performance.now();
+    this.startedAt = new Date().toISOString();
+    this.timer = performance.now();
     this.options.runBudget?.reset();
   }
 
@@ -78,7 +81,11 @@ export class RunReporter implements RunListener {
 
   private report(result: RunnerResult): RunReport {
     const { redaction, runBudget, runner } = this.options;
-    const report: RunReport = { ...collectReport(result, redaction), durationMs: performance.now() - this.startedAt };
+    const report: RunReport = {
+      ...collectReport(result, redaction),
+      startedAt: this.startedAt,
+      durationMs: performance.now() - this.timer,
+    };
     if (runBudget) report.runBudget = runBudget.snapshot();
     if (this.selection) Object.assign(report, { rerun: this.selection });
     const pattern = runner.namePattern;

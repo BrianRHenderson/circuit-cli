@@ -266,7 +266,7 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `experimentVariables` | The names that `experiment` accepts |
 | `runConditions` | `config`, `test`, `framework`, `lockfile` and `commit`. `require` accepts these, `rubric`, `judge`, `task` and the experiment variables. |
 
-`loadReport` and `parseReport` return a `SavedReport`: `version`, `exitCode`, `errors`, `durationMs?` and `cases`.
+`loadReport` and `parseReport` return a `SavedReport`: `version`, `exitCode`, `errors`, `startedAt?`, `durationMs?` and `cases`.
 
 | `SavedCase` field | Description |
 | --- | --- |

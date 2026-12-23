@@ -91,6 +91,8 @@ export interface SavedReport {
   exitCode: number;
   /** Faults of the run itself, outside any test. */
   errors: string[];
+  /** When the run started: an ISO 8601 time in UTC. Absent in reports from before 0.50.0. */
+  startedAt?: string;
   /** Absent in version 1. */
   durationMs?: number;
   cases: SavedCase[];
@@ -162,6 +164,7 @@ const runReport = z.looseObject({
   version: z.literal(REPORT_VERSIONS),
   exitCode: z.int(),
   errors: z.array(z.string()),
+  startedAt: z.iso.datetime().optional(),
   durationMs: z.number().optional(),
   cases: z.array(caseReport),
 });
@@ -257,11 +260,12 @@ export function parseReport(value: unknown): SavedReport {
     throw Error(
       'Invalid report: ' + parsed.error.issues.map((issue) => issue.path.join('.') + ' ' + issue.message).join(', '),
     );
-  const { version, exitCode, errors, durationMs, cases } = parsed.data;
+  const { version, exitCode, errors, startedAt, durationMs, cases } = parsed.data;
   return {
     version,
     exitCode,
     errors,
+    ...(startedAt === undefined ? {} : { startedAt }),
     ...(durationMs === undefined ? {} : { durationMs }),
     cases: cases.map((item, index) => readCase(item, `cases.${index}`)),
   };
