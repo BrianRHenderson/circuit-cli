@@ -26,7 +26,7 @@ function isSameEntry(a: string, b: string) {
   const [left, right] = [statOf(a), statOf(b)];
   if (!left || !right) return false;
   // Some network drives give every file the ID 0.
-  if (left.ino && left.ino === right.ino && left.dev === right.dev) return true;
+  if (left.ino && right.ino) return left.ino === right.ino && left.dev === right.dev;
   return realpathSync.native(a) === realpathSync.native(b);
 }
 
