@@ -384,7 +384,7 @@ test('baselines round-trip, leave state out, and refuse other formats', async ()
   try {
     const path = await saveBaseline(dir, 'main', await runOf('paid'));
     const saved = JSON.parse(await readFile(path, 'utf8'));
-    expect(saved.version).toBe(5);
+    expect(saved.version).toBe(6);
     expect(JSON.stringify(saved)).not.toContain('state');
     const [compared] = await compareBaseline(dir, 'main', await runOf('refunded'));
     expect(compared).toMatchObject({
@@ -393,11 +393,11 @@ test('baselines round-trip, leave state out, and refuse other formats', async ()
       agentChanged: false,
       evaluatorChanged: false,
     });
-    for (const version of [1, 2, 3, 4, 6]) {
+    for (const version of [1, 2, 3, 4, 5, 7]) {
       await writeFile(path, JSON.stringify({ ...saved, version }));
       await expect(compareBaseline(dir, 'main', await runOf('paid'))).rejects.toThrow(
-        `Baseline main can't be used (${path}): it has format ${version}, and this version of Circuit reads format 5. ` +
-          (version > 5 ? 'Upgrade Circuit.' : 'Save it again with --save-baseline and --update-baseline.'),
+        `Baseline main can't be used (${path}): it has format ${version}, and this version of Circuit reads format 6. ` +
+          (version > 6 ? 'Upgrade Circuit.' : 'Save it again with --save-baseline and --update-baseline.'),
       );
     }
     await writeFile(path, JSON.stringify({ ...saved, extra: true }));

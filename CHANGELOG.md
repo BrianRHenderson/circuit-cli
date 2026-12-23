@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.49.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.49.0) - 2026-12-23
+
+### Breaking changes
+
+- Save your baselines again, from a version of your agent that you trust: `circuit test --save-baseline <name> --update-baseline`. This version reads only the new format 6, and stops before the run with a message for any other.
+
+### Fixed
+
+- `--compare` notices when a test's `task` changed. With another task, the same judge answers another question, so the pass-rate and critical-violation checks are now inconclusive, with the reason `evaluator_changed`. Before, such a run could pass or fail these checks as if the agent had changed.
+
 ## [0.48.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.48.0) - 2026-12-23
 
 ### Added

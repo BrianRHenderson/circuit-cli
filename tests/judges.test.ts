@@ -521,9 +521,10 @@ describe('createEvaluator', () => {
   });
 });
 
-it('counts a judge’s hash, not its name, in baseline evaluator fingerprints', async () => {
+it('counts a judge’s hash and its task, not its name, in baseline evaluator fingerprints', async () => {
   const trial = await runTrials(() => {}, { trials: 1 });
-  const finding = (judge?: { name: string; hash: string }): Finding => ({
+  // `null` is a test without a task. A custom matcher that calls evaluate() itself records no fingerprint.
+  const finding = (judge?: { name: string; hash: string }, task: string | null | 'unrecorded' = null): Finding => ({
     matcher: 'toMeetCriterion',
     verdict: 'pass',
     negated: false,
@@ -539,6 +540,7 @@ it('counts a judge’s hash, not its name, in baseline evaluator fingerprints', 
       evidence: [],
       evaluator: { provider: 'local', model: 'reference' },
       ...(judge ? { judge } : {}),
+      ...(task === 'unrecorded' ? {} : { taskFingerprint: { hash: task } }),
     },
   });
   const evaluators = (f: Finding) => {
@@ -570,6 +572,10 @@ it('counts a judge’s hash, not its name, in baseline evaluator fingerprints', 
   expect(judged).not.toEqual(plain);
   expect(renamed).toEqual(judged);
   expect(edited).not.toEqual(judged);
+  const judge = { name: 'support', hash: 'a'.repeat(64) };
+  const tasks = ['c'.repeat(64), 'd'.repeat(64), null, 'unrecorded'];
+  const byTask = tasks.map((task) => evaluators(finding(judge, task)).join());
+  expect(new Set(byTask).size, 'each task has a fingerprint of its own').toBe(tasks.length);
 });
 
 const briefs: (JudgeBrief | undefined)[] = [];

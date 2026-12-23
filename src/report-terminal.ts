@@ -259,7 +259,7 @@ function baselineLines(run: RunReport): string[] {
     // With checks, the rule lines below have the numbers.
     if (!c.rules) lines.push(...observedChange(c).map((line) => '    ' + line));
     if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');
-    if (c.evaluatorChanged) lines.push('    WARNING judge or criterion changed');
+    if (c.evaluatorChanged) lines.push('    WARNING judge, criterion or task changed');
     for (const rule of c.rules ?? [])
       lines.push(
         '    ' +

@@ -30,7 +30,8 @@ beforeAll(() => {
 }, 60000);
 afterAll(() => sandbox?.remove());
 beforeEach(() => {
-  for (const name of ['ran', 'report.json', '.circuit']) rmSync(join(dir, name), { recursive: true, force: true });
+  for (const name of ['ran', 'report.json', 'judged.test.js', '.circuit'])
+    rmSync(join(dir, name), { recursive: true, force: true });
 });
 
 function circuit(args: string[], env: Record<string, string> = {}) {
@@ -80,10 +81,10 @@ test('with checks configured, a run needs a baseline to compare with or to save'
   expect(neither.stderr).toContain('baselineChecks needs a baseline: add --compare, or --save-baseline to save one.');
 
   mkdirSync(join(dir, '.circuit/baselines'), { recursive: true });
-  writeFileSync(join(dir, '.circuit/baselines/base.json'), '{"version":4,"stateIgnore":[],"cases":[]}');
+  writeFileSync(join(dir, '.circuit/baselines/base.json'), '{"version":5,"cases":[]}');
   const old = checked('--compare', 'base');
   expect(old).toMatchObject({ status: 2, ran: false });
-  expect(old.stderr).toContain('it has format 4');
+  expect(old.stderr).toContain('it has format 5');
   const again = checked('--save-baseline', 'base', '--update-baseline');
   expect(again.status, again.stderr).toBe(0);
   expect(circuit(['--compare', 'base']).status).toBe(0);
@@ -114,3 +115,50 @@ test(
     expect(result.stderr).toContain('Baseline not saved: Baseline base already exists');
   },
 );
+
+test("a changed judge's task is not a changed pass rate, in either direction", { timeout: 60000 }, () => {
+  writeFileSync(
+    join(dir, 'checked.config.mjs'),
+    'export default { baselineChecks: { minSamples: 2, maxPassRateDrop: 0 } };',
+  );
+  // The agent always answers the same. Only the task decides whether the judge accepts it.
+  writeFileSync(
+    join(dir, 'judged.test.js'),
+    `
+    import { test, expect } from './dist/index.js';
+    const judge = { async evaluate(record, { criterion }, { brief }) {
+      const verdict = brief.task === 'Say blue.' ? 'pass' : 'fail';
+      const evidence = [{ eventId: record.events.at(-1).id }];
+      return { verdict, criterion, explanation: 'Read it.', evidence, evaluator: { provider: 'local', model: 'm' } };
+    } };
+    test('color', { evaluator: judge, task: process.env.TASK, fixture: 'color', trials: 2, minPassRate: 0 }, async ({ run }) => {
+      await expect(await run(() => 'blue', { input: 'color' })).toMeetCriterion('Is the requested word');
+    });
+  `,
+  );
+  const judged = (task: string, ...args: string[]) => {
+    const { status, stdout, stderr } = circuit(
+      ['judged.test.js', '--circuit-config', 'checked.config.mjs', '--reporter', 'json', ...args],
+      { TASK: task },
+    );
+    return { status, report: JSON.parse(stdout || 'null'), stderr };
+  };
+  for (const [name, before, after] of [
+    ['worse', 'Say blue.', 'Say red.'],
+    ['better', 'Say red.', 'Say blue.'],
+  ] as const) {
+    const saved = judged(before, '--save-baseline', name);
+    expect(saved.status, saved.stderr).toBe(0);
+    const changed = judged(after, '--compare', name);
+    expect(changed.report.comparison[0]).toMatchObject({
+      state: 'matched',
+      evaluatorChanged: true,
+      rules: [{ rule: 'maxPassRateDrop', status: 'inconclusive', reason: 'evaluator_changed' }],
+    });
+    expect(changed.status).toBe(3);
+    const same = judged(before, '--compare', name);
+    expect(same.report.comparison[0]).toMatchObject({ evaluatorChanged: false, rules: [{ status: 'pass' }] });
+    expect(same.status).toBe(0);
+    expect(readFileSync(join(dir, `.circuit/baselines/${name}.json`), 'utf8')).not.toContain(before);
+  }
+});

@@ -118,7 +118,7 @@ const row = z.strictObject({
 });
 type BaselineRow = z.infer<typeof row>;
 /** The one format this version reads and writes. A change to it needs a new number. */
-const BASELINE_VERSION = 5;
+const BASELINE_VERSION = 6;
 const baselineSchema = z.strictObject({ version: z.literal(BASELINE_VERSION), cases: z.array(row) });
 export type Baseline = z.infer<typeof baselineSchema>;
 export interface RuleDecision {
@@ -149,9 +149,12 @@ function evaluatorFingerprints(attempts: Attempt[]) {
       if (!evaluation) continue;
       // Only some trials are appealed, so keep the first evaluator's identity. The judge hash
       // already covers both its instructions and the appeals judge.
-      const { appeal, judge } = evaluation;
+      const { appeal, judge, taskFingerprint: task } = evaluation;
       const evaluator = appeal && 'original' in appeal ? appeal.original.evaluator : evaluation.evaluator;
-      hashes.add(fingerprint([evaluator, finding.expected, ...(judge ? [judge.hash] : [])]));
+      // With another task, the same judge answers another question. A hash of null is a test without a
+      // task. A custom matcher that calls evaluate() itself records nothing, which is a value of its own.
+      const asked = task ? task.hash : 'unrecorded';
+      hashes.add(fingerprint([evaluator, finding.expected, judge?.hash ?? null, asked]));
     }
   }
   return [...hashes].sort();
