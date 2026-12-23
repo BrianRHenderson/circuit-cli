@@ -2,6 +2,11 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: The file system says whether two report paths are one file (0.43.1)
+
+- **Existing paths are compared by file ID, and new ones by trying both names** in a temporary folder next to them, which is removed right away. That happens only when the names differ in no more than capitals, accents or dots at the end. A link to a missing file is followed first, because writing to it creates its target. **Rejected:** lowercasing on Windows and macOS, because a Windows folder and a macOS volume can be case-sensitive, and a Linux mount can be the opposite.
+- **A folder that can't be written to counts as no conflict.** Neither report can be created there, and the run already says so.
+
 ## 2026-12-23: Saved reports have to agree with themselves (0.43.0)
 
 - **What would give a wrong score is an error.** Trial numbers are unique and at most `planned`, a stable case has the ID of its own report, and a record that names the test names its attempt. **Rejected:** clamping the pass rate, because it hides that the file is wrong.
