@@ -143,10 +143,19 @@ describe('parseReport', () => {
     ]);
   };
 
+  /** A case and report with `verdict`, whose only trial ended with `last`. */
+  const judged = (verdict: string, last: string) => (saved: any) => {
+    const [trial] = saved.report.trials;
+    trial.verdict = trial.attempts[0].verdict = last;
+    Object.assign(saved, { verdict, message: '0/1 passed. ', report: { ...saved.report, verdict } });
+  };
+
   it('says nothing about verdicts that agree, also with a met pass rate, a retry or a skip', () => {
     for (const version of [1, 2] as const)
       for (const item of parseReport(raw(version)).cases) expect(item).not.toHaveProperty('disagreements');
     expect(unexplained((saved) => (saved.verdict = 'skip'))).toEqual([]);
+    for (const verdict of ['fail', 'error', 'inconclusive'])
+      expect(unexplained(judged(verdict, verdict)), verdict).toEqual([]);
   });
 
   it.each<[string, (saved: any) => void, string[][]]>([
@@ -161,12 +170,12 @@ describe('parseReport', () => {
         saved.verdict = 'fail';
         delete saved.report.verdict;
       },
-      [['verdict', 'The verdict is fail, but every trial passed.']],
+      [['verdict', 'The verdict is fail, but no trial failed.']],
     ],
     [
       'a failed report with passing trials',
       (saved) => Object.assign(saved, { verdict: 'fail', message: 'x', report: { ...saved.report, verdict: 'fail' } }),
-      [['report.verdict', 'The verdict is fail, but every trial passed.']],
+      [['report.verdict', 'The verdict is fail, but no trial failed.']],
     ],
     [
       'a trial that passed after a failed last attempt',
@@ -188,12 +197,37 @@ describe('parseReport', () => {
       (saved) => (saved.report.trials[0].attempts[0].critical = true),
       [['report.verdict', 'The verdict is pass, but a trial has a critical violation.']],
     ],
+    [
+      'an error without a trial that has one',
+      judged('error', 'fail'),
+      [['report.verdict', 'The verdict is error, but every trial has an outcome without an error.']],
+    ],
+    [
+      'a failure although a trial has an error',
+      judged('fail', 'error'),
+      [['report.verdict', 'The verdict is fail, but some trials have an error or no outcome.']],
+    ],
+    [
+      'a failure although the trials can still reach the pass rate',
+      (saved) => (judged('fail', 'fail')(saved), (saved.report.minPassRate = 0)),
+      [['report.verdict', 'The verdict is fail, but the failed trials leave minPassRate 0 within reach.']],
+    ],
+    [
+      'an undecided report without an undecided trial',
+      judged('inconclusive', 'fail'),
+      [['report.verdict', 'The verdict is inconclusive, but no trial is undecided.']],
+    ],
+    [
+      'an undecided report with a critical violation',
+      (saved) => (judged('inconclusive', 'fail')(saved), (saved.report.trials[0].attempts[0].critical = true)),
+      [['report.verdict', 'The verdict is inconclusive, but a trial has a critical violation.']],
+    ],
   ])('reports %s', (_, edit, expected) => {
     expect(unexplained(edit)).toEqual(expected);
   });
 
   it('respects what can override the trials: a hook, a critical violation and an undecided critical criterion', () => {
-    const judged = (critical: boolean, finding?: object) => (saved: any) => {
+    const overridden = (critical: boolean, finding?: object) => (saved: any) => {
       const verdict = critical ? 'fail' : 'inconclusive';
       Object.assign(saved, { verdict, message: '1/1 passed. ', report: { ...saved.report, verdict } });
       const [attempt] = saved.report.trials[0].attempts;
@@ -202,9 +236,9 @@ describe('parseReport', () => {
       if (finding) attempt.findings.push({ ...base, ...finding });
     };
     expect(unexplained((saved) => Object.assign(saved, { verdict: 'error', message: 'afterEach broke' }))).toEqual([]);
-    expect(unexplained(judged(true))).toEqual([]);
-    expect(unexplained(judged(false, { critical: true, verdict: 'inconclusive' }))).toEqual([]);
-    expect(unexplained(judged(false))).toHaveLength(1);
+    expect(unexplained(overridden(true))).toEqual([]);
+    expect(unexplained(overridden(false, { critical: true, verdict: 'inconclusive' }))).toEqual([]);
+    expect(unexplained(overridden(false))).toHaveLength(1);
   });
 
   it('has no trials for a skipped test', () => {

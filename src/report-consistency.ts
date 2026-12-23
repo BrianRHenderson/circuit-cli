@@ -55,26 +55,40 @@ export function checkCase(saved: CaseParts, trials: readonly SavedTrial[], where
 
 const severity = { pass: 0, inconclusive: 1, fail: 2, error: 3 };
 
-/** Why the trials can't have led to `verdict`, or undefined when they can. */
+/** Why the pass rate can't have led to a pass or a fail. Reports without `minPassRate` leave the rate open. */
+function unexplainedByRate(verdict: 'pass' | 'fail', minPassRate: number | undefined, counts: TrialCounts) {
+  const { planned, passed, failed, inconclusive } = counts;
+  if (verdict === 'fail' && !failed) return 'no trial failed';
+  if (minPassRate === undefined) return undefined;
+  if (verdict === 'pass')
+    return passed / planned < minPassRate
+      ? `${passed} of ${planned} trials passed, which is below minPassRate ${minPassRate}`
+      : undefined;
+  // An undecided trial could still pass, so it doesn't count against the rate.
+  return (passed + inconclusive) / planned >= minPassRate
+    ? `the failed trials leave minPassRate ${minPassRate} within reach`
+    : undefined;
+}
+
+/** Why the trials can't have led to `verdict`, or undefined when they can. Uses only what every version does. */
 function unexplainedByTrials(
   verdict: Verdict,
   minPassRate: number | undefined,
   trials: readonly SavedTrial[],
-  { planned, passed, errors, missing }: TrialCounts,
+  counts: TrialCounts,
 ) {
-  const critical = trials.some((trial) => trial.critical);
-  if (verdict === 'pass') {
-    if (errors || missing) return 'some trials have an error or no outcome';
-    if (critical) return 'a trial has a critical violation';
-    if (minPassRate !== undefined && passed / planned < minPassRate)
-      return `${passed} of ${planned} trials passed, which is below minPassRate ${minPassRate}`;
-    return undefined;
-  }
+  // An error or a missing trial always decides the verdict, and then a critical violation does.
+  const incomplete = counts.errors + counts.missing > 0;
+  if (verdict === 'error') return incomplete ? undefined : 'every trial has an outcome without an error';
+  if (incomplete) return 'some trials have an error or no outcome';
+  if (trials.some((trial) => trial.critical))
+    return verdict === 'fail' ? undefined : 'a trial has a critical violation';
+  if (verdict !== 'inconclusive') return unexplainedByRate(verdict, minPassRate, counts);
   // An undecided critical criterion keeps the test inconclusive, even when the test caught it.
   const undecided = trials.some((trial) =>
     trial.attempts.at(-1)!.findings.some((finding) => finding.critical && finding.verdict === 'inconclusive'),
   );
-  return passed === planned && !critical && !undecided ? 'every trial passed' : undefined;
+  return counts.inconclusive || undecided ? undefined : 'no trial is undecided';
 }
 
 /**
