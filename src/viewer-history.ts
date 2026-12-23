@@ -25,7 +25,7 @@ import {
   type Part,
 } from './viewer.js';
 
-type Pairing = { summary: PairSummary; pairs: ReadonlyMap<string, Pick<CasePair, 'status' | 'reasons'>> };
+type Pairing = { summary: PairSummary; pairs: ReadonlyMap<string, Pick<CasePair, 'status' | 'reasons' | 'noted'>> };
 
 /** One run of a history. */
 interface HistoryRun {
@@ -64,7 +64,7 @@ export async function readHistory(
     else if (!previous) change = history.length ? 'The run before it is not known' : 'First run';
     else {
       const { summary, pairs } = pairReports(previous, report, { experiment });
-      const outcomes = pairs.map(({ id, status, reasons }) => [id, { status, reasons }] as const);
+      const outcomes = pairs.map(({ id, status, reasons, noted }) => [id, { status, reasons, noted }] as const);
       change = { summary, pairs: new Map(outcomes) };
     }
     previous = dated && !tied ? report : undefined;
@@ -95,11 +95,9 @@ function testsOf(history: readonly HistoryRun[]): (Entry | undefined)[][] {
       tests.set(key, entries);
       const pair = typeof change === 'string' ? undefined : change.pairs.get(item.id);
       const before = pair?.status === 'matched' ? entries[index - 1]?.item : undefined;
-      entries[index] = {
-        item,
-        before,
-        change: before ? points(passRate(item) - passRate(before)) : pair ? pairText(pair) : String(change),
-      };
+      const text = before ? points(passRate(item) - passRate(before)) : pair ? pairText(pair) : String(change);
+      const noted = pair?.noted.length ? '. Also changed: ' + pair.noted.join(', ') : '';
+      entries[index] = { item, before, change: text + noted };
     }
   }
   return [...tests.values()];

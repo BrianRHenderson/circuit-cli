@@ -78,6 +78,14 @@ describe('renderHistory', () => {
     expect(charts(await history(reports, ['promptHash']))['Pass rate']).toMatchObject({ points: 3, lines: 2 });
   });
 
+  it('names what else changed, and still joins the runs', async () => {
+    const saved = await refundCase({ refunds: [1] });
+    const edited = { ...saved, report: { ...saved.report, configHash: 'edited' } };
+    const page = await history({ 'a.json': { day: 1, cases: [saved] }, 'b.json': { day: 2, cases: [edited] } });
+    expect(tables(page)[1]!.map((row) => row[1])).toEqual(['First run', '0.0 pp. Also changed: config']);
+    expect(charts(page)['Pass rate']).toMatchObject({ points: 2, lines: 1 });
+  });
+
   it('joins no points across a run without the test, or over an unknown time or order', async () => {
     const saved = await refundCase({ refunds: [1] });
     const cases = [saved];

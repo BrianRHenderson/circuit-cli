@@ -262,7 +262,7 @@ npx circuit test --output json=reports/2026-12-23.json
 npx circuit report reports --out history.html
 ```
 
-The page lists the runs by their start time, whatever the files are called, and has charts of the pass rate, median time, cost and judge cost of each test. A line joins two runs that follow each other, and only when the test can be compared and both have the number, so a changed prompt or a missing run is a gap. `--experiment` works here too.
+The page lists the runs by their start time, whatever the files are called, and has charts of the pass rate, median time, cost and judge cost of each test. A line joins two runs that follow each other, and only when the test can be compared and both have the number, so a changed prompt or a missing run is a gap. Changed settings or an edited test file leave the line as it is, and are named under "Numbers of every run". `--experiment` works here too.
 
 The folder is the whole history: Circuit doesn't collect, move or delete reports. Reports from before Circuit 0.50.0 have no start time. They come last, and are in the table but not in the charts. For the evidence of a run, write a page of its own report.
 
