@@ -111,6 +111,24 @@ describe('isSameFile', () => {
       expect(isSameFile(join(folder, 'a'), join(folder, 'b'))).toBe(true);
     }),
   );
+
+  // Links to files need special rights on Windows.
+  test.skipIf(process.platform === 'win32')(
+    'follows links to a file that does not exist yet',
+    inFolder((folder) => {
+      const path = (...names: string[]) => join(folder, ...names);
+      mkdirSync(path('real', 'deep'), { recursive: true });
+      symlinkSync(path('real', 'deep'), path('link'));
+      symlinkSync(join('..', 'r'), path('real', 'deep', 'latest'));
+      symlinkSync(path('link', 'latest'), path('newest'));
+      expect(isSameFile(path('link', 'latest'), path('real', 'r'))).toBe(true);
+      expect(isSameFile(path('newest'), path('link', 'latest'))).toBe(true);
+      expect(isSameFile(path('newest'), path('r'))).toBe(false);
+      symlinkSync('circle', path('circle'));
+      expect(isSameFile(path('circle'), path('r'))).toBe(false);
+      expect(existsSync(path('real', 'r'))).toBe(false);
+    }),
+  );
 });
 
 /** A folder with one passing test, and a function that runs it. */

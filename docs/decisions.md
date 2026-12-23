@@ -4,7 +4,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-23: The file system says whether two report paths are one file (0.43.1)
 
-- **Existing paths are compared by file ID, and new ones by trying both names** in a temporary folder next to them, which is removed right away. That happens only when the names differ in no more than capitals, accents or dots at the end. **Rejected:** lowercasing on Windows and macOS, because a Windows folder and a macOS volume can be case-sensitive, and a Linux mount can be the opposite.
+- **Existing paths are compared by file ID, and new ones by trying both names** in a temporary folder next to them, which is removed right away. That happens only when the names differ in no more than capitals, accents or dots at the end. A link to a missing file is followed first, because writing to it creates its target. **Rejected:** lowercasing on Windows and macOS, because a Windows folder and a macOS volume can be case-sensitive, and a Linux mount can be the opposite.
 - **A folder that can't be written to counts as no conflict.** Neither report can be created there, and the run already says so.
 
 ## 2026-12-23: Saved reports have to agree with themselves (0.43.0)

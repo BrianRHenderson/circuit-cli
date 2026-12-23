@@ -1,6 +1,15 @@
 // Whether two paths, which may not exist yet, name one file. Only the file system can say: capitals, accents,
 // links and short names all depend on it, and one computer can have several with different rules.
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 function statOf(path: string) {
@@ -19,6 +28,19 @@ function isSameEntry(a: string, b: string) {
   // Some network drives give every file the ID 0.
   if (left.ino && left.ino === right.ino && left.dev === right.dev) return true;
   return realpathSync.native(a) === realpathSync.native(b);
+}
+
+/** The path that a write to `path` creates: a link to a missing file creates its target. */
+function followLinks(path: string, linksLeft = 40): string {
+  // Links can form a circle. Nothing can be written there.
+  if (!linksLeft) return path;
+  try {
+    const target = readlinkSync(path);
+    // A relative target starts at the folder that really holds the link.
+    return followLinks(resolve(realpathSync.native(dirname(path)), target), linksLeft - 1);
+  } catch {
+    return path; // Not a link.
+  }
 }
 
 /** Splits a path into the closest folder that exists and what is missing below it. */
@@ -68,7 +90,7 @@ export function isSameFile(a: string, b: string): boolean {
   const [leftStat, rightStat] = [statOf(left), statOf(right)];
   // If only one exists, the other name doesn't lead to it. Two names of a device, such as a terminal, are fine.
   if (leftStat || rightStat) return !!leftStat?.isFile() && isSameEntry(left, right);
-  const [first, second] = [split(left), split(right)];
+  const [first, second] = [split(followLinks(left)), split(followLinks(right))];
   if (!isSameEntry(first.folder, second.folder)) return false;
   if (first.missing.join('/') === second.missing.join('/')) return true;
   return loosely(first.missing) === loosely(second.missing) && collide(first.folder, first.missing, second.missing);
