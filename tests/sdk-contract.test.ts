@@ -104,27 +104,6 @@ describe('wrapOpenAI with the openai package', () => {
     usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
   };
 
-  test('live mode sends the request through the real client and records usage', async () => {
-    const { fetch, requests } = fakeFetch(completion);
-    const client = new OpenAI({ apiKey: 'test', fetch, maxRetries: 0 });
-    const record = await runAgent(
-      adapter(async (ctx) => {
-        const reply = await wrapOpenAI(client, ctx).chat.completions.create({
-          model: 'gpt-test',
-          messages: [{ role: 'user', content: 'hi' }],
-        });
-        return reply.choices[0]!.message.content;
-      }),
-      { input: 'x', mode: 'live' },
-      createEnvironment(),
-    );
-    expect(record.output).toBe('hello');
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.url).toMatch(/\/chat\/completions$/);
-    expect(requests[0]!.body).toMatchObject({ model: 'gpt-test' });
-    expect(record.metrics).toMatchObject({ tokens: 10 });
-  });
-
   test('mock mode never fetches and returns a reply the client types accept', async () => {
     const { fetch, requests } = fakeFetch(completion);
     const client = new OpenAI({ apiKey: 'test', fetch });

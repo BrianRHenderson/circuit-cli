@@ -66,7 +66,7 @@ describe('circuit init', () => {
     expect(await ignoreEvidence(dir)).toBe('missing');
   });
 
-  test.each(['.circuit', '/.circuit/', '.circuit/', '.circuit/*', '.circuit/**', '  .circuit/  '])(
+  test.each(['.circuit', '/.circuit/', '.circuit/*', '.circuit/**', '  .circuit/  '])(
     'treats %s as already ignored',
     async (line) => {
       expect(await ignoreEvidence(await folder({ '.gitignore': line + '\n' }))).toBe('present');

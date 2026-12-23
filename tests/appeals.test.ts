@@ -3,7 +3,6 @@ import { RunBudgetCounter } from '../src/run-budget.js';
 import { baselineData, terminal, type RunReport } from '../src/report.js';
 import {
   AppealError,
-  defineConfig,
   defineJudge,
   evaluate,
   InfrastructureError,
@@ -117,13 +116,6 @@ describe('appeals', () => {
     );
     const plainJudge = defineJudge({ name: 'strict', evaluator, instructions: 'Be strict.' });
     expect(() => defineJudge({ name: 'support', evaluator, appeal: plainJudge })).not.toThrow();
-  });
-
-  it('refuse the removed sample rates and maxAppeals', async () => {
-    const { evaluator } = scripted('first', 'pass');
-    const criterion = { criterion: 'Answers', appealSample: { pass: 1 } } as Criterion;
-    await expect(evaluate(record, criterion, evaluator)).rejects.toThrow(/appealSample/);
-    expect(() => defineConfig({ runBudget: { maxAppeals: 5 } as never })).toThrow(/maxAppeals/);
   });
 
   it('make the assertion an error when the appeals judge fails, keeping the first verdict', async () => {

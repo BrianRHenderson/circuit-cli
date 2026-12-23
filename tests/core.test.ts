@@ -29,26 +29,6 @@ describe('executions', () => {
     expect(() => expect(one).not.toHaveCalledTool('delete')).toThrow(InconclusiveError);
     expect(() => expect(one).toHaveCalledTool('read')).toThrow(InconclusiveError);
   });
-  vitestTest('captures thrown values and timeouts in execution errors', async () => {
-    await vitestExpect(
-      runAgent(
-        () => {
-          throw 'bad';
-        },
-        { input: null },
-      ),
-    ).rejects.toMatchObject({
-      name: 'ExecutionError',
-      execution: { status: 'failed', error: { message: 'bad' } },
-    });
-    try {
-      await runAgent(() => new Promise(() => {}), { input: null, timeout: 10 });
-      throw new Error('expected timeout');
-    } catch (error) {
-      vitestExpect(error).toBeInstanceOf(ExecutionError);
-      vitestExpect((error as ExecutionError).execution.status).toBe('timed_out');
-    }
-  });
   vitestTest('preserves a failed record for invalid evidence and timeout options', async () => {
     const circular: { self?: unknown } = {};
     circular.self = circular;

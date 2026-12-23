@@ -123,6 +123,8 @@ Circuit sees only what goes through the adapter context. Direct SDK calls, netwo
 - To try a local checkout in another project, run `npm pack` and install the printed tarball. Packing runs a clean build.
 - The documentation site is in [`docs/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/docs). Run `pnpm install && pnpm dev` there to preview it.
 
+Before you add or change a test, read [CONTRIBUTING.md](https://github.com/BrianRHenderson/circuit-cli/blob/main/CONTRIBUTING.md). It says when to extend an existing test and how to check the extended one.
+
 When you add fields to execution evidence in `src/records.ts`, mark any new arbitrary-data schema with `.meta({ redaction: 'dynamic' })` so the redactor visits it. `src/redaction.ts` builds its policy from the schema at load time and fails on an unclassified arbitrary field. Add regression cases to `tests/records.test.ts`.
 
 ## License
