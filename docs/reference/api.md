@@ -273,7 +273,7 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `fixtureHash`, `configHash` | Fingerprints, or `null` when the report has none |
 | `configurationErrors` | `{ message, blockedTrials }` for each reason that blocked trials |
 | `counts` | Trials by final verdict: `planned`, `passed`, `failed`, `errors`, `inconclusive`, `missing`, `blocked`. Blocked trials are also in `errors`. |
-| `metrics?` | Totals over all attempts, as recorded: `executions`, `median`, `p95` (milliseconds for one agent run), `modelCalls`, `toolCalls`, `tokens`, `cost`, `averageCost`, token counts by kind, and `evaluator` with `calls`, `tokens`, `cost`, `averageCost` and `appeals`. `null` is a value that couldn't be measured, or a total of nothing, such as the judge cost with 0 calls. See [what they count](/guide/ci#reading-a-report-in-a-script). |
+| `metrics?` | Totals over all attempts, as recorded: `executions`, `median`, `p95` (milliseconds for one agent run), `modelCalls`, `toolCalls`, `tokens`, `cost`, `partialTokens` and `partialCost` (the known part, when only some calls reported it), `averageCost`, token counts by kind, and `evaluator` with `calls`, `tokens`, `cost`, `averageCost` and `appeals`. `null` is a value that couldn't be measured, or a total of nothing, such as the judge cost with 0 calls. See [what they count](/guide/ci#reading-a-report-in-a-script). |
 | `disagreements?` | `{ path, message }` for each verdict that nothing in the report explains |
 | `trials` | `{ trial, verdict, critical, evidence, attempts }` for each trial |
 
