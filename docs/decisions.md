@@ -4,7 +4,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-23: What 1.x keeps (1.0.0-rc.1)
 
-- **A release candidate first.** The compatibility page is a promise, so people can try it and object before it holds. The code is the same as in 0.53.0.
+- **A release candidate first.** The compatibility page is a promise, so people can try it and object before it holds. The code is the same as in 0.53.1.
 - **Baselines aren't covered.** Circuit reads one baseline format, its own, and any minor release can change it. **Rejected:** reading older formats or converting them, because a comparison with half of the evidence is worse than none.
 - **A fix for a run that passed by mistake can come in a minor release.** Otherwise a missed failure would have to stay until 2.0.
 - **`toSatisfy(criterion)` stays until 2.0.** **Rejected:** removing it before 1.0. It costs a few lines, and suites from 0.8.0 use it.

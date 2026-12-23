@@ -2,7 +2,7 @@
 
 ## [1.0.0-rc.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.1) - 2026-12-23
 
-The release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@next`. The code is the same as in 0.53.0.
+The release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@next`. The code is the same as in 0.53.1.
 
 ### Added
 
@@ -11,6 +11,12 @@ The release candidate for 1.0. Install it with `npm install --save-dev circuit-c
 ### Changed
 
 - `expect(record).toSatisfy(criterion)`, deprecated since 0.4.0, stays until 2.0.
+
+## [0.53.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.1) - 2026-12-23
+
+### Fixed
+
+- On Windows 11 24H2 with Node 22.12 to 22.16, 23, or 24.0 to 24.1, Circuit sees that two report paths name one file when one of them goes through a junction or a link. It accepted them, so one report replaced the other, and `circuit report --out` could replace a report that it read.
 
 ## [0.53.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.0) - 2026-12-23
 
