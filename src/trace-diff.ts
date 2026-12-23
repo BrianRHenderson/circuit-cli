@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { safeEvidence } from './artifacts.js';
-import type { Redaction } from './redaction.js';
+import { hasMask, type Redaction } from './redaction.js';
 import type { AgentEvent, Execution } from './records.js';
 import { comparableState, type StateIgnore } from './state-compare.js';
 
@@ -112,11 +112,6 @@ function movedPastCall(a: Observation, callsA: Operation[], b: Observation, call
   });
 }
 
-function hasMask(value: unknown): boolean {
-  return typeof value === 'string'
-    ? value.includes('[REDACTED]')
-    : !!value && typeof value === 'object' && Object.entries(value).some(([k, v]) => hasMask(k) || hasMask(v));
-}
 function observable(op: Operation) {
   const end = op.end;
   return {

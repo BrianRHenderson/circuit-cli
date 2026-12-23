@@ -92,6 +92,7 @@ const evaluation = z.looseObject({
   evidence: z.array(z.looseObject({ eventId: z.string() })),
   evaluator: z.looseObject({ provider: z.string(), model: z.string() }),
   judge: z.looseObject({ name: z.string(), hash: z.string() }).optional(),
+  taskFingerprint: z.looseObject({ hash: z.string().nullable(), redacted: z.boolean().optional() }).optional(),
 });
 const finding = z.looseObject({
   matcher: z.string(),

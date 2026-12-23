@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.44.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.44.0) - 2026-12-23
+
+### Added
+
+- A judged finding in the report has `evaluation.taskFingerprint`, a hash of the `task` that the judge got. The hash is `null` for a test without a task. The text of the task isn't saved. ([#91](https://github.com/BrianRHenderson/circuit-cli/issues/91))
+
+### Changed
+
+- `pairReports` compares the judge's task. A pair with another task is `changed`, with the reason `task changed`, and stays out of the summary. Before, it was matched and nothing said that the task differed. A judged case is `uncertain` when only one report has the fingerprint, which older reports don't, or when redaction changed the task. With two older reports, `task` is in `unverified`. ([#91](https://github.com/BrianRHenderson/circuit-cli/issues/91))
+
 ## [0.43.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.43.1) - 2026-12-23
 
 ### Fixed
