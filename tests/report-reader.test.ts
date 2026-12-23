@@ -336,6 +336,37 @@ describe('parseReport', () => {
     badRecord.cases[1].report.trials[0].attempts[1].records[0].events.pop();
     expect(() => parseReport(badRecord)).toThrow(/cases\.1\.report\.trials\.0\.attempts\.1\.records\.0: Invalid exec/);
   });
+
+  it('reads what a judge said, and says where it is damaged', () => {
+    const original = {
+      verdict: 'fail',
+      explanation: 'Rude.',
+      evidence: [{ eventId: 'e1', excerpt: 'No.' }],
+      evaluator: { provider: 'local', model: 'small' },
+    };
+    const judged = { ...original, criterion: 'Is polite' };
+    const read = (fields: object) => {
+      const report = raw();
+      const [attempt] = report.cases[0].report.trials[0].attempts;
+      attempt.findings[0].evaluation = { ...judged, ...fields };
+      return parseReport(report).cases[0]!.trials[0]!.attempts[0]!.findings[0]!.evaluation;
+    };
+    for (const fields of [
+      { evidence: [{ eventId: 'e1' }] },
+      { appeal: { status: 'upheld', original } },
+      { appeal: { status: 'skipped', reason: 'budget' } },
+    ])
+      expect(read(fields)).toEqual({ ...judged, ...fields });
+    for (const [fields, path] of [
+      [{ evidence: [{ eventId: 'e1', excerpt: {} }] }, 'evidence.0.excerpt'],
+      [{ appeal: { status: 'upheld', original: null } }, 'appeal.original'],
+      [{ appeal: { status: 'upheld', original: { ...original, evaluator: 'small' } } }, 'appeal.original.evaluator'],
+      [{ appeal: { original } }, 'appeal.status'],
+    ] as const)
+      expect(() => read(fields), path).toThrow(
+        `Invalid report: cases.0.report.trials.0.attempts.0.findings.0.evaluation.${path} `,
+      );
+  });
 });
 
 describe('the built entry point', () => {

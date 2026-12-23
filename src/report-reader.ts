@@ -101,12 +101,21 @@ export interface SavedReport {
 // Loose, because reports carry more than this view, such as comparisons.
 const verdict = z.enum(['pass', 'fail', 'error', 'inconclusive']);
 const count = z.int().nonnegative();
-const evaluation = z.looseObject({
+/** What a judge said, also before an appeal replaced it. */
+const judged = {
   verdict: verdict.exclude(['error']),
-  criterion: z.string(),
   explanation: z.string(),
-  evidence: z.array(z.looseObject({ eventId: z.string() })),
+  evidence: z.array(z.looseObject({ eventId: z.string(), excerpt: z.string().optional() })),
   evaluator: z.looseObject({ provider: z.string(), model: z.string() }),
+};
+const appeal = z.discriminatedUnion('status', [
+  z.looseObject({ status: z.enum(['upheld', 'overturned']), original: z.looseObject(judged) }),
+  z.looseObject({ status: z.literal('skipped') }),
+]);
+const evaluation = z.looseObject({
+  ...judged,
+  criterion: z.string(),
+  appeal: appeal.optional(),
   judge: z.looseObject({ name: z.string(), hash: z.string() }).optional(),
   taskFingerprint: z.looseObject({ hash: z.string().nullable(), redacted: z.boolean().optional() }).optional(),
 });
