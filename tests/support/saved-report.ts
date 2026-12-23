@@ -96,3 +96,7 @@ export async function escaping(page: (text: string) => Promise<string>) {
     times: shown.split(escape(hostile)).length - 1,
   };
 }
+
+/** The text of each match of `pattern` in a page, without its tags. */
+export const texts = (page: string, pattern: RegExp) =>
+  Array.from(page.matchAll(pattern), (match) => match[1]!.split(/<[^>]*>/).join(''));

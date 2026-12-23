@@ -158,9 +158,11 @@ ${values.map((value, index) => (value != null ? markup`<circle cx="${x(index)}" 
 }
 
 function renderTest(history: readonly HistoryRun[], entries: readonly (Entry | undefined)[]): Markup {
-  const latest = entries.filter((entry) => entry !== undefined).at(-1)!.item;
-  // A run without a start time has no place on the axis.
+  // A run without a start time has no place on the axis. It's usually an old one, although it comes last.
   const dated = history.filter(({ run }) => run.startedAt !== undefined);
+  const datedEntries = entries.slice(0, dated.length);
+  const last = (list: typeof entries) => list.filter((entry) => entry !== undefined).at(-1);
+  const latest = (last(datedEntries) ?? last(entries))!.item;
   const rows = entries.map((entry, index) => {
     const cells = entry
       ? markup`<td>${entry.change}</td>${caseCells(entry.item)}`
@@ -171,7 +173,7 @@ function renderTest(history: readonly HistoryRun[], entries: readonly (Entry | u
   return markup`<section class="case">
 <h3>${badge(latest.verdict)} ${latest.name}</h3>
 <p class="muted">${latest.location}</p>
-<div class="charts">${charts.map((series) => chart(series, dated, entries.slice(0, dated.length)))}</div>
+<div class="charts">${charts.map((series) => chart(series, dated, datedEntries))}</div>
 <details><summary>Numbers of every run</summary>
 ${table(
   'Runs of ' + latest.name,

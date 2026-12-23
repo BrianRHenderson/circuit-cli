@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { ExperimentVariable } from '../src/case-fingerprints.js';
 import { parseReport } from '../src/report-reader.js';
 import { renderComparison } from '../src/viewer-comparison.js';
-import { escaping, refundCase, run, savedCase } from './support/saved-report.js';
+import { escaping, refundCase, run, savedCase, texts } from './support/saved-report.js';
 
 const compare = (before: unknown[], after: unknown[], experiment: ExperimentVariable[] = []) =>
   renderComparison(['a.json', 'b.json'], parseReport(run(before)), parseReport(run(after)), experiment);
-const texts = (page: string, pattern: RegExp) =>
-  Array.from(page.matchAll(pattern), (match) => match[1]!.replace(/<[^>]*>/g, ''));
 /** The rows of each test, by its name: the row's label and then its cells. */
 const rowsOf = (page: string) =>
   Object.fromEntries(

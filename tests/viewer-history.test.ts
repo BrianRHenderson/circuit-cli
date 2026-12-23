@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExperimentVariable } from '../src/case-fingerprints.js';
 import { parseReport } from '../src/report-reader.js';
 import { readHistory, renderHistory } from '../src/viewer-history.js';
-import { escaping, refundCase, run, savedCase } from './support/saved-report.js';
+import { escaping, refundCase, run, savedCase, texts } from './support/saved-report.js';
 
 type Case = Awaited<ReturnType<typeof refundCase>>;
 /** A page of reports by file name. `day` is the day in December on which each started. */
@@ -16,8 +16,6 @@ async function history(
   };
   return renderHistory('reports', await readHistory(Object.keys(reports), load, experiment), experiment);
 }
-const texts = (page: string, pattern: RegExp) =>
-  Array.from(page.matchAll(pattern), (match) => match[1]!.replace(/<[^>]*>/g, ''));
 /** The rows of the runs, and those of each test. */
 const tables = (page: string) =>
   texts(page.replaceAll('</td>', '|</td>'), /<tbody>(.*?)<\/tbody>/gs).map((rows) =>
@@ -123,6 +121,20 @@ describe('renderHistory', () => {
       Median: { latest: '?', points: 3, lines: 2 },
       Cost: { latest: '0', points: 4, lines: 2 },
     });
+  });
+
+  it('draws the only run as a point without a line', async () => {
+    const page = await history({ 'a.json': { day: 1, cases: [await refundCase({ refunds: [1] })] } });
+    expect(charts(page)['Pass rate']).toEqual({ latest: '100.0%', points: 1, lines: 0 });
+    expect(page).toContain('<circle cx="8" cy="8" r="4"><title>a.json: 100.0%</title>');
+  });
+
+  it('takes the heading of a test from its last run with a start time, if it has one', async () => {
+    const [good, bad] = [await refundCase({ refunds: [1] }), await refundCase({ refunds: [2] })];
+    const heading = async (reports: Parameters<typeof history>[0]) => texts(await history(reports), /<h3>(.*?)<\/h3>/g);
+    const reports = { 'a.json': { day: 1, cases: [bad] }, 'b.json': { day: 2, cases: [good] } };
+    expect(await heading({ ...reports, 'old.json': { cases: [bad] } })).toEqual(['pass name of refund']);
+    expect(await heading({ 'old.json': { cases: [bad] } })).toEqual(['fail name of refund']);
   });
 
   it('keeps two tests with one ID apart, and joins neither', async () => {

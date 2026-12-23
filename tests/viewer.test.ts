@@ -218,6 +218,20 @@ describe('circuit report', () => {
     expect(history.match(/[ab]\.json(?=<)/g)).toEqual(['b.json', 'a.json']);
   });
 
+  it('leaves out the folders in a folder, but not a link to a report', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    mkdirSync(path('runs/old.json'), { recursive: true });
+    writeFileSync(path('runs/a.json'), JSON.stringify(run([])));
+    // Only an administrator can make this link on Windows.
+    const linked = process.platform !== 'win32';
+    if (linked) symlinkSync(path('run.json'), path('runs/link.json'));
+    await report(path('runs'), '--out', path('page.html'));
+    const history = readFileSync(path('page.html'), 'utf8');
+    expect(history).toContain('a.json');
+    expect(history).not.toContain('old.json');
+    expect(history.includes('link.json')).toBe(linked);
+  });
+
   it('refuses a folder as a whole when one report is wrong, and one without reports', async () => {
     mkdirSync(path('runs'));
     await expect(report(path('runs'), '--out', path('page.html'))).rejects.toThrow('No JSON reports in ');
@@ -233,9 +247,16 @@ describe('circuit report', () => {
   it.each([
     [['--out', 'x.html'], 'Specify one JSON report'],
     [['a.json', 'b.json', 'c.json', '--out', 'x.html'], 'Specify one JSON report, two to compare, or a folder'],
+    [['a.json', 'b.json', 'c.json', '--out', 'x.html'], 'For more than two, name their folder.'],
     [['a.json'], 'Add --out <path>'],
     [['a.json', '--experiment', 'seed', '--out', 'x.html'], '--experiment needs two reports, or a folder'],
     [['a.json', './a.json', '--out', 'x.html'], 'Both reports are the same file: a.json.'],
+    [['src', 'a.json', '--out', 'x.html'], 'src is a folder. Name two report files, or only the folder.'],
+    [['a.json', 'src', '--out', 'x.html'], 'src is a folder.'],
+    [['src', 'src', '--out', 'x.html'], 'src is a folder.'],
+    // The folder that this runs in has a package.json, which isn't a report. These are refused before it is read.
+    [['.', '--experiment', 'sed', '--out', 'x.html'], 'Unknown experiment variable "sed"'],
+    [['.', '--out', 'new.json'], "--out can't end in .json for a folder."],
   ])('refuses %j', async (words, message) => {
     await expect(report(...words)).rejects.toThrow(message);
   });

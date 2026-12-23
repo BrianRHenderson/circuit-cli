@@ -1,6 +1,6 @@
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { ExperimentVariable } from '../case-fingerprints.js';
+import { checkExperiment } from '../report-pairing.js';
 import { loadReport } from '../report-reader.js';
 import { renderComparison } from '../viewer-comparison.js';
 import { readHistory, renderHistory } from '../viewer-history.js';
@@ -8,13 +8,16 @@ import { renderReport } from '../viewer.js';
 import { isSameFile } from './same-file.js';
 import { defineCommand } from './types.js';
 
-/** The reports in a folder, or undefined for a path that isn't one. */
-async function reportsIn(path: string): Promise<string[] | undefined> {
-  // A missing file gets its error when it's read.
-  if (!(await stat(path).catch(() => undefined))?.isDirectory()) return undefined;
-  const files = (await readdir(path)).filter((name) => name.endsWith('.json')).sort();
-  if (!files.length) throw Error('No JSON reports in ' + path + '.');
-  return files;
+// A missing file gets its error when it's read.
+const isFolder = async (path: string) => !!(await stat(path).catch(() => undefined))?.isDirectory();
+
+/** The names of the reports in a folder. */
+async function reportsIn(folder: string): Promise<string[]> {
+  const entries = await readdir(folder, { withFileTypes: true });
+  // Not `isFile()`, which would leave out a link to a report.
+  const files = entries.filter((entry) => entry.name.endsWith('.json') && !entry.isDirectory());
+  if (!files.length) throw Error('No JSON reports in ' + folder + '.');
+  return files.map(({ name }) => name).sort();
 }
 
 export const reportCommand = defineCommand({
@@ -33,17 +36,26 @@ Exits with 0 when the page is written, also when tests in a report failed.`,
   async run({ args, flags }) {
     const [first, second] = args;
     const out = flags.value('--out');
-    const names = flags.value('--experiment')?.split(',');
-    if (!first || args.length > 2) throw Error('Specify one JSON report, two to compare, or a folder of reports.');
+    const experiment: readonly string[] = flags.value('--experiment')?.split(',') ?? [];
+    if (!first || args.length > 2)
+      throw Error(
+        'Specify one JSON report, two to compare, or a folder of reports. For more than two, name their folder.',
+      );
     if (out === undefined) throw Error('Add --out <path> for the HTML page.');
-    const files = second === undefined ? await reportsIn(first) : undefined;
-    if (names && !files && second === undefined) throw Error('--experiment needs two reports, or a folder of reports.');
-    if (second !== undefined && isSameFile(first, second))
-      throw Error('Both reports are the same file: ' + first + '.');
+    // A folder can have no two runs to compare, so this can't wait for `pairReports`.
+    checkExperiment(experiment);
+    if (second !== undefined) {
+      for (const path of args)
+        if (await isFolder(path)) throw Error(path + ' is a folder. Name two report files, or only the folder.');
+      if (isSameFile(first, second)) throw Error('Both reports are the same file: ' + first + '.');
+    }
+    const files = second === undefined && (await isFolder(first)) ? await reportsIn(first) : undefined;
+    if (experiment.length && !files && second === undefined)
+      throw Error('--experiment needs two reports, or a folder of reports.');
     for (const input of files ? files.map((file) => join(first, file)) : args)
       if (isSameFile(input, out)) throw Error('--out would replace the report ' + input + '. Use another path.');
-    // `pairReports` checks the names.
-    const experiment = (names ?? []) as ExperimentVariable[];
+    if (files && out.endsWith('.json'))
+      throw Error("--out can't end in .json for a folder. The next history would read the page as a report.");
     // Everything is read and rendered before the write, so a bad report leaves an older page as it is.
     let page: string;
     if (files) {

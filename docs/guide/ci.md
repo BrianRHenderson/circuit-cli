@@ -241,7 +241,7 @@ Name two reports, the earlier one first:
 npx circuit report before.json after.json --out change.html
 ```
 
-A test is only compared when nothing else changed: the same input, rubric, judge, prompt, model and so on. The page says for each test whether it could be compared, and if not, why. A comparable test has the change of each number. For each of its trials that failed in either run, the page has the trial with the same number from both runs, and what differs between the two traces, such as an extra tool call.
+A test is only compared when both runs did the same: the same input, rubric, judge, prompt, model and so on. The page says for each test whether it could be compared, and if not, why. Changed settings, another version of the test file or of Circuit, another lockfile or commit don't exclude a test, but the page names them. An edited assertion shows only there, so look at it before you trust a change. A comparable test has the change of each number. For each of its trials that failed in either run, the page has the trial with the same number from both runs, and what differs between the two traces, such as an extra tool call.
 
 When you changed something on purpose, name it. Otherwise the change you want to measure is what keeps the tests from being compared:
 
@@ -262,7 +262,7 @@ npx circuit test --output json=reports/2026-12-23.json
 npx circuit report reports --out history.html
 ```
 
-The page lists the runs by their start time, whatever the files are called, and has charts of the pass rate, time and cost of each test. A line joins two runs only when the test can be compared and both have the number, so a changed prompt or a missing run is a gap. `--experiment` works here too.
+The page lists the runs by their start time, whatever the files are called, and has charts of the pass rate, median time, cost and judge cost of each test. A line joins two runs that follow each other, and only when the test can be compared and both have the number, so a changed prompt or a missing run is a gap. `--experiment` works here too.
 
 The folder is the whole history: Circuit doesn't collect, move or delete reports. Reports from before Circuit 0.50.0 have no start time. They come last, and are in the table but not in the charts. For the evidence of a run, write a page of its own report.
 

@@ -10,6 +10,9 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **A sum has no change after another number of trials.** Twice the trials cost twice as much. Medians and pass rates don't depend on it as much, so they keep theirs.
 - **Traces are compared only between two trials with one agent run each.** With several runs, nothing says which belong together. The trials are paired by their number, never by their place in the list, and the trace says when their inputs differ.
 - **Gaps in a chart are never bridged.** Nothing joins two points over a run that couldn't be compared, that lacks the test or the number, or whose place in time isn't known. Two runs with one start time have no order, so neither is joined to anything. There is no chart for the whole suite, because its tests change.
+- **The heading of a test comes from its last run with a start time,** like the latest number of its charts. A run without a time comes last in the table, but is usually the oldest.
+- **The names in `--experiment` are checked before anything is read.** A folder may have no two runs to compare, and a typo would then be on the page as something that changed on purpose.
+- **For a folder, `--out` can't end in `.json`.** The next history would read the page as a report, and fail. **Rejected:** skipping files that aren't reports, because a broken report would then be missing without a word.
 - **A history has no evidence.** It would grow with every failure of every run. It names the file, and the page of that report has the evidence.
 - **The reports of a folder are read twice.** Only the start times say which two follow each other, and two full reports in memory are enough. **Rejected:** an index or a cache, which could be out of date.
 
