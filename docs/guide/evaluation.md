@@ -124,6 +124,7 @@ const keywordJudge: Evaluator = {
 | `evaluator` | `{ provider, model, version? }` |
 | `judge` | Set by Circuit when a [judge](/guide/judges#findings-name-the-judge) gave the verdict: `{ name, hash }` |
 | `appeal` | Set by Circuit when the verdict was [appealed](/guide/appeals#reading-the-results) or an appeal was skipped. Evaluators can't set it. |
+| `taskFingerprint` | Set by Circuit in the report when `toMeetCriterion` or `test.judge` asked: `{ hash, redacted? }`, for the test's [task](/guide/judges#the-task-under-test). `hash` is `null` without a task, and `redacted` is `true` when redaction changed it. Evaluators can't set it. |
 | `usage` | Optional token and cost usage |
 
 ### The brief

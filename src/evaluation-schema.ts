@@ -68,6 +68,6 @@ export const taskFingerprintSchema = z.strictObject({
 
 export const findingSchema = evaluatorFindingSchema.extend({
   appeal: appealSchema.optional(),
-  /** Only on the findings of a test. Absent in reports from before 0.44.0. */
+  /** Set by `toMeetCriterion` and `test.judge`. Absent from other matchers and in reports from before 0.44.0. */
   taskFingerprint: taskFingerprintSchema.optional(),
 });
