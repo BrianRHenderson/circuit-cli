@@ -79,8 +79,8 @@ export function conflictBetween(cases: readonly JudgeCase[]): JudgeCaseConflict 
 /** Says which cases contradict each other, in one line without their content. */
 export function conflictMessage({ kind, cases }: JudgeCaseConflict) {
   const labels = cases.map(
-    ({ id, expected, reviewed, line }) =>
-      `${id} (${expected}, ${reviewed ? 'reviewed' : 'not reviewed'}${line ? `, line ${line}` : ''})`,
+    ({ id, expected, reviewed, source, line }) =>
+      `${id} (${expected}, ${reviewed ? 'reviewed' : 'not reviewed'}${line ? `, ${source} line ${line}` : ''})`,
   );
   return `${kind === 'reviewed' ? 'Reviewed judge cases' : 'Judge cases'} with the same content expect different verdicts: ${labels.join(', ')}.`;
 }

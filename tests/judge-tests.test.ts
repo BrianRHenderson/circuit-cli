@@ -295,7 +295,7 @@ describe('cases with the same content', () => {
       await appendJudgeCases(file, [{ ...first, id: 'second', expected: 'fail' } as JudgeCase]);
       expect(warn.mock.calls).toEqual([
         [
-          'Reviewed judge cases with the same content expect different verdicts: first (pass, reviewed, line 1), second (fail, reviewed).',
+          `${file}: skipped judge case second. Reviewed judge cases with the same content expect different verdicts: first (pass, reviewed, ${file} line 1), second (fail, reviewed).`,
         ],
       ]);
     } finally {

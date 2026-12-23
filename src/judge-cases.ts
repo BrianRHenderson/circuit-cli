@@ -158,6 +158,11 @@ export interface AppendJudgeCasesOptions {
   onConflict?: (conflict: JudgeCaseConflict) => void;
 }
 
+/** Says that a label wasn't saved, and why. The skipped case is the last one in the conflict. */
+function warnAboutSkipped(path: string, conflict: JudgeCaseConflict) {
+  process.emitWarning(`${path}: skipped judge case ${conflict.cases.at(-1)!.id}. ${conflictMessage(conflict)}`);
+}
+
 /**
  * Adds cases to the end of a file. A case whose content is already in the file is skipped, and
  * existing lines are never touched. Returns the cases that were added, with any new IDs.
@@ -165,7 +170,7 @@ export interface AppendJudgeCasesOptions {
 export async function appendJudgeCases(
   path: string,
   additions: readonly JudgeCase[],
-  { onConflict = (conflict) => process.emitWarning(conflictMessage(conflict)) }: AppendJudgeCasesOptions = {},
+  { onConflict = (conflict) => warnAboutSkipped(path, conflict) }: AppendJudgeCasesOptions = {},
 ) {
   const before = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const existing = parseJudgeCases(before, path);
