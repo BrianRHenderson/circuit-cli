@@ -21,7 +21,8 @@ function commitOf({ gitCommit, gitDirty }: Execution['provenance']) {
   return gitCommit + (gitDirty === undefined ? '+unknown' : gitDirty ? '+changes' : '');
 }
 /** A commit with changes, or from a report that doesn't say, stands for more than one state of the code. */
-const isExact = (condition: RunCondition, value: string) => condition !== 'commit' || !value.includes('+');
+const isExact = (commit: string) => !commit.includes('+');
+const commitOnly = (commit: string) => commit.split('+')[0]!;
 
 const readers: Record<Exclude<RunCondition, 'config'>, (provenance: Execution['provenance']) => string | null> = {
   test: ({ testHash }) => testHash,
@@ -30,8 +31,10 @@ const readers: Record<Exclude<RunCondition, 'config'>, (provenance: Execution['p
   commit: commitOf,
 };
 
+type Reading = readonly (string | null)[];
+
 /** The distinct values over all agent runs, with null for a run that doesn't say. Empty without a run. */
-function readCondition(saved: SavedCase, condition: RunCondition) {
+function readCondition(saved: SavedCase, condition: RunCondition): Reading {
   const values =
     condition === 'config'
       ? [saved.configHash]
@@ -41,7 +44,7 @@ function readCondition(saved: SavedCase, condition: RunCondition) {
   return [...new Set(values.map((value) => (value === null || hasMask(value) ? unknown : value)))];
 }
 
-const known = (values: readonly (string | null)[]) => values.filter((value) => value !== unknown).sort();
+const known = (values: Reading) => values.filter((value) => value !== unknown).sort();
 
 /** The values that a case has for each condition, without gaps. */
 export const conditionValues = (saved: SavedCase) =>
@@ -52,20 +55,36 @@ export const conditionValues = (saved: SavedCase) =>
 /** `unknown`: nothing shows a difference, but a report has a gap, so they may not be equal. */
 export type ConditionResult = 'same' | 'changed' | 'unknown';
 
+/** What one side shows: its known values, and whether every agent run has one. */
+interface Shown {
+  values: readonly string[];
+  complete: boolean;
+}
+
+function compareShown(before: Shown, after: Shown): ConditionResult {
+  if (!before.values.length || !after.values.length) return 'unknown';
+  const onlyBefore = before.values.some((value) => !after.values.includes(value));
+  const onlyAfter = after.values.some((value) => !before.values.includes(value));
+  if (!before.values.some((value) => after.values.includes(value))) return 'changed';
+  // A gap may stand for the value that the other side has. Without one, the value is known to be missing.
+  if ((onlyBefore && after.complete) || (onlyAfter && before.complete)) return 'changed';
+  return before.complete && after.complete ? 'same' : 'unknown';
+}
+
 export function compareCondition(before: SavedCase, after: SavedCase, condition: RunCondition): ConditionResult {
-  const [left, right] = [readCondition(before, condition), readCondition(after, condition)];
-  const complete = (values: readonly (string | null)[]) => values.length > 0 && !values.includes(unknown);
-  const [knownLeft, knownRight] = [known(left), known(right)];
-  // The part before `+` is the commit itself, which can differ whatever else is unknown.
-  const base = (value: string) => (condition === 'commit' ? value.split('+')[0]! : value);
-  const disjoint = !knownLeft.some((value) => knownRight.some((other) => base(value) === base(other)));
-  if (knownLeft.length && knownRight.length && disjoint) return 'changed';
-  if (!complete(left) || !complete(right)) return 'unknown';
-  // The same commit, but a report doesn't say whether files had changed.
-  if (condition === 'commit' && [...knownLeft, ...knownRight].some((value) => value.endsWith('+unknown')))
-    return 'unknown';
-  if (knownLeft.join() !== knownRight.join()) return 'changed';
-  return knownLeft.every((value) => isExact(condition, value)) ? 'same' : 'unknown';
+  const [left, right] = [before, after].map((saved) => readCondition(saved, condition)) as [Reading, Reading];
+  const shown = (values: Reading, read = (value: string) => value): Shown => ({
+    values: known(values).map(read),
+    complete: values.length > 0 && !values.includes(unknown),
+  });
+  if (condition !== 'commit') return compareShown(shown(left), shown(right));
+  // The commit itself can differ whatever is known about the state of its files.
+  const commits = compareShown(shown(left, commitOnly), shown(right, commitOnly));
+  if (commits !== 'same') return commits;
+  const values = [...known(left), ...known(right)];
+  if (values.some((value) => value.endsWith('+unknown'))) return 'unknown';
+  const files = compareShown(shown(left), shown(right));
+  return files === 'same' && !values.every(isExact) ? 'unknown' : files;
 }
 
 /** What the pairs of two reports show about one condition. */

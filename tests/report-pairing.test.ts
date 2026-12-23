@@ -43,6 +43,8 @@ interface CaseSpec {
   config?: string;
   /** Metadata such as the commit. */
   metadata?: Partial<Metadata>;
+  /** The commit of each input's run, for a test whose agents have their own. */
+  commits?: (string | null)[];
 }
 /** Runs a case through the real trials, agent and matcher, and gives it as a report holds it. */
 async function savedCase(spec: CaseSpec = {}) {
@@ -61,12 +63,13 @@ async function savedCase(spec: CaseSpec = {}) {
       });
       const { task, redaction } = spec;
       await assertionScope.run({ findings: env.findings, task, redaction }, async () => {
-        for (const input of inputs) {
+        for (const [index, input] of inputs.entries()) {
           const metadata = {
             requestedModel: model,
             modelVersion: spec.modelVersion ?? null,
             testHash: 'test',
             ...spec.metadata,
+            ...(spec.commits && { gitCommit: spec.commits[index]!, gitDirty: false }),
           };
           const record = await runAgent(agent, { input, metadata }).catch((error) => {
             env.records.push(error.execution);
@@ -629,6 +632,19 @@ describe('stricter comparisons', () => {
       pairReports(left!, right!, { require: { commit: level } }).pairs[0]!.status;
     expect(status('unchanged')).toBe(result === 'changed' ? 'changed' : 'matched');
     expect(status('verified')).toBe({ same: 'matched', changed: 'changed', unknown: 'uncertain' }[result]);
+  });
+
+  it('finds a new commit among several runs, although another run has none', async () => {
+    const inputs = ['one', 'two', 'three'];
+    const whole = { inputs, commits: ['aaa', 'aaa', 'aaa'] };
+    const gap = { inputs, commits: ['aaa', 'bbb', null] };
+    const options = { require: { commit: 'unchanged' } } as const;
+    const changed = { status: 'changed', reasons: [{ field: 'commit', problem: 'changed' }] };
+    expect(await pair(whole, gap, options)).toMatchObject(changed);
+    expect(await pair(gap, whole, options)).toMatchObject(changed);
+    // With a gap on both sides, the missing value may be the one that the other report has.
+    const other = { inputs, commits: ['aaa', null, 'aaa'] };
+    expect(await pair(other, gap, options)).toMatchObject({ status: 'matched', noted: [], reasons: [] });
   });
 
   it('can require a value that is only listed as unverified by default', async () => {
