@@ -7,13 +7,16 @@ import {
   partlyRecorded,
   ranToTheEnd,
   redactedFields,
+  runVariables,
   sharedJudges,
   wasJudged,
+  workloadOf,
   type ComparedField,
   type ExperimentVariable,
   type Fingerprints,
 } from './case-fingerprints.js';
 import type { SavedCase, SavedReport, TrialCounts } from './report-reader.js';
+import { compareWorkloads } from './workload.js';
 
 export { experimentVariables, type ComparedField, type ExperimentVariable, type Fingerprints };
 
@@ -29,8 +32,12 @@ export type PairingReason =
   | { field: 'id'; problem: 'unstable' | 'duplicate' }
   /** A side's counts give no pass rate from 0 to 1. `parseReport` refuses such a report. */
   | { field: 'counts'; problem: 'invalid' }
-  /** `unknown`: a report doesn't say. `redacted`: equal, but only after redaction. */
-  | { field: ComparedField; problem: 'changed' | 'unknown' | 'redacted' };
+  /**
+   * `reassigned`: both sides had the same values, but with other inputs or not as often. On `workload`, it's
+   * the combination of several fields. `unknown`: a report doesn't say. `redacted`: equal, but only after
+   * redaction.
+   */
+  | { field: ComparedField; problem: 'changed' | 'reassigned' | 'unknown' | 'redacted' };
 
 export interface CasePair {
   id: string;
@@ -39,7 +46,7 @@ export interface CasePair {
   status: PairStatus;
   /** Empty for a matched, added or removed case. */
   reasons: PairingReason[];
-  /** Declared experiment variables that differ. */
+  /** Declared experiment variables that differ, or that the inputs got in another way. */
   allowed: ExperimentVariable[];
   /**
    * What the reports can't confirm, without stopping a match: fields that neither has for every agent run,
@@ -138,7 +145,22 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
     if (!judged.before || !judged.after) return 'missing';
     return compareValues(fingerprints.before.task, fingerprints.after.task, ended);
   }
-  const special = { rubric: () => judging('rubric'), judge: () => judging('judge'), task };
+  const workload = compareWorkloads(workloadOf(before), workloadOf(after));
+  const sameInputs = fingerprints.before.input.join() === fingerprints.after.input.join();
+  function input(): FieldResult {
+    const { before: left, after: right } = fingerprints;
+    if (!left.input.length && !right.input.length) return 'missing';
+    if (!left.workload.length || !right.workload.length) return compareValues(left.input, right.input, ended);
+    return sameInputs ? 'same' : workload;
+  }
+  const special = {
+    input,
+    // Without the same inputs, `input` says it.
+    workload: () => (sameInputs ? workload : 'same'),
+    rubric: () => judging('rubric'),
+    judge: () => judging('judge'),
+    task,
+  };
   const isSpecial = (field: ComparedField): field is keyof typeof special => Object.hasOwn(special, field);
   return (field: ComparedField): FieldResult => {
     const [left, right] = [fingerprints.before[field], fingerprints.after[field]];
@@ -151,14 +173,36 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
   };
 }
 
+/**
+ * Finds what the values of each field can't show: that they were used with other inputs. `fields` are the
+ * ones that don't differ otherwise, or their own reason says it.
+ */
+function reassignments({ before, after }: Pair, fields: readonly ExperimentVariable[], declared: ReadonlySet<string>) {
+  const [left, right] = [workloadOf(before), workloadOf(after)];
+  const reasons: PairingReason[] = [];
+  const allowed: ExperimentVariable[] = [];
+  const check = (field: ComparedField, together: readonly string[]) => {
+    const result = compareWorkloads(left, right, together);
+    if (result !== 'same') reasons.push({ field, problem: result === 'changed' ? 'reassigned' : 'unknown' });
+  };
+  const fixed = fields.filter((field) => !declared.has(field));
+  for (const field of fixed) check(field, [field]);
+  if (!reasons.length) check('workload', fixed);
+  for (const field of fields)
+    if (declared.has(field) && compareWorkloads(left, right, [field]) === 'changed') allowed.push(field);
+  return { reasons, allowed };
+}
+
 function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): CasePair {
   const fingerprints = { before: caseFingerprints(before), after: caseFingerprints(after) };
   const compare = fieldComparer({ before, after }, fingerprints);
   const reasons: PairingReason[] = [before, after].every(hasPassRate) ? [] : [{ field: 'counts', problem: 'invalid' }];
   const allowed: ExperimentVariable[] = [];
   const unverified: ComparedField[] = [];
-  for (const field of ['input', 'rubric', 'judge', 'task', ...experimentVariables] as const) {
+  const unchanged = new Set<ComparedField>();
+  for (const field of ['input', 'workload', 'rubric', 'judge', 'task', ...experimentVariables] as const) {
     const result = compare(field);
+    if (result === 'same' || result === 'missing') unchanged.add(field);
     if (result === 'same') continue;
     if (declared.has(field)) {
       if (result === 'changed') allowed.push(field as ExperimentVariable);
@@ -168,6 +212,15 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
     else if (field === 'input') reasons.push({ field, problem: 'unknown' });
     else unverified.push(field);
   }
+  if (unchanged.has('input') && unchanged.has('workload')) {
+    const moved = reassignments(
+      { before, after },
+      runVariables.filter((field) => unchanged.has(field)),
+      declared,
+    );
+    reasons.push(...moved.reasons);
+    allowed.push(...moved.allowed);
+  }
   const noted = (['config', 'test'] as const).filter(
     (field) => fingerprints.before[field].join() !== fingerprints.after[field].join(),
   );
@@ -176,7 +229,7 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
     name: after.name,
     status: !reasons.length
       ? 'matched'
-      : reasons.some(({ problem }) => problem === 'changed')
+      : reasons.some(({ problem }) => problem === 'changed' || problem === 'reassigned')
         ? 'changed'
         : 'uncertain',
     reasons,

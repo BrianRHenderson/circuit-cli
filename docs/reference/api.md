@@ -285,11 +285,11 @@ An attempt has `trialId`, `verdict`, `critical`, `error?`, `cleanupErrors`, `evi
 | `id`, `name` | The case. The name is the later report's. |
 | `status` | `matched`, `changed`, `uncertain`, `added` or `removed` |
 | `reasons` | `{ field, problem }` for each condition that excludes the pair |
-| `allowed` | Declared variables that differ |
+| `allowed` | Declared variables that differ, or were used with other inputs |
 | `unverified` | Fields that couldn't be confirmed, without excluding the pair |
 | `noted` | `config` or `test` when those differ, without excluding the pair |
 | `before?`, `after?` | The `SavedCase` of each report |
-| `fingerprints` | `{ before?, after? }`, each with the distinct values per field: names as recorded, and hashes for the rest |
+| `fingerprints` | `{ before?, after? }`, each with the distinct values per field: names as recorded, and hashes for the rest. `workload` has the share of the trials for each sequence of inputs, such as `2/3`, and a hash |
 | `equalTrials?` | Whether both sides planned the same number of trials |
 
 `summary` has `cases` (a count per status), `before` and `after` (`{ passRate, trials }`), `passRateChange` and `unequalTrials`.

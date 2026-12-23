@@ -1,0 +1,193 @@
+// What each trial of a case ran, and whether two cases ran the same: the same inputs, in the same order,
+// as often, under the same conditions. Pure, and part of `circuit-cli/report`.
+import { fingerprint, type Execution } from './records.js';
+import type { SavedCase, SavedTrial } from './report-reader.js';
+
+/** A condition of one agent run, by the name of its field. Null when the record doesn't say. */
+export type Conditions = Readonly<Record<string, string | null>>;
+export interface Step {
+  input: string | null;
+  conditions: Conditions;
+}
+/** The agent runs of a trial's last attempt. Earlier attempts are retries, which repeat the same work. */
+export interface TrialRun {
+  steps: Step[];
+  /** Only a trial that passed is known to have got through the whole test. Others may have stopped early. */
+  complete: boolean;
+  /** False when some runs overlapped, so that the order they are listed in means nothing. */
+  ordered: boolean;
+}
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const sortKey = ({ input, conditions }: Step) => JSON.stringify([input, conditions]);
+
+function overlaps(records: readonly Execution[]) {
+  const times = records.map(({ startedAt, finishedAt }) => [Date.parse(startedAt), Date.parse(finishedAt)] as const);
+  // Runs that follow each other can share a millisecond, so touching isn't overlapping.
+  return times.some(([start, end], i) => times.slice(0, i).some(([from, to]) => start < to && from < end));
+}
+
+function trialRun({ attempts, verdict }: SavedTrial, conditionsOf: (record: Execution) => Conditions): TrialRun {
+  const { records } = attempts.at(-1)!;
+  const steps = records.map((record) => ({
+    input: record.inputAvailable ? fingerprint(record.input) : null,
+    conditions: conditionsOf(record),
+  }));
+  return { steps, complete: verdict === 'pass', ordered: !overlaps(records) };
+}
+
+/** What each planned trial ran. One without an outcome may have run anything. */
+export function trialRuns(saved: SavedCase, conditionsOf: (record: Execution) => Conditions): TrialRun[] {
+  const lost = Array.from({ length: Math.max(0, saved.counts.missing) }, () => ({
+    steps: [],
+    complete: false,
+    ordered: true,
+  }));
+  return [...saved.trials.map((trial) => trialRun(trial, conditionsOf)), ...lost];
+}
+
+const greatestDivisor = (a: number, b: number): number => (b ? greatestDivisor(b, a % b) : a);
+
+/** Each sequence of inputs, as the share of the trials that ran it and a hash. */
+export function workloadFingerprints(runs: readonly TrialRun[]): string[] {
+  const counts = new Map<string, number>();
+  for (const { steps, ordered } of runs) {
+    const inputs = steps.map(({ input }) => input);
+    const hash = fingerprint(ordered ? inputs : { overlapping: inputs.map(String).sort() });
+    counts.set(hash, (counts.get(hash) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([hash, count]) => {
+      const divisor = greatestDivisor(count, runs.length);
+      return `${count / divisor}/${runs.length / divisor} ${hash}`;
+    })
+    .sort();
+}
+
+/** Whether one trial's runs are the start of the other's, or all of them. A condition that a record lacks fits any. */
+function startsLike(short: TrialRun, long: TrialRun, fields: readonly string[]) {
+  const ordered = short.ordered && long.ordered;
+  const fits = (a: Step, b: Step) =>
+    (a.input === b.input || a.input === null || b.input === null) &&
+    fields.every((field) => {
+      const [left, right] = [a.conditions[field] ?? null, b.conditions[field] ?? null];
+      return left === right || left === null || right === null;
+    });
+  if (ordered) return short.steps.every((step, i) => fits(step, long.steps[i]!));
+  const left = [...long.steps].sort((a, b) => compareText(sortKey(a), sortKey(b)));
+  return [...short.steps]
+    .sort((a, b) => compareText(sortKey(a), sortKey(b)))
+    .every((step) => {
+      const index = left.findIndex((other) => fits(step, other));
+      if (index >= 0) left.splice(index, 1);
+      return index >= 0;
+    });
+}
+
+/**
+ * Whether every trial can be given a counterpart on the other side, when each side counts as a whole
+ * however many trials it has. `fit` says which kinds of trial can be counterparts, and the counts how many
+ * there are of each kind. A maximum flow: each kind sends or takes its share along the pairs that fit.
+ */
+function canPairAll(
+  fit: readonly (readonly boolean[])[],
+  rowCounts: readonly number[],
+  columnCounts: readonly number[],
+) {
+  const [rows, columns] = [rowCounts.length, columnCounts.length];
+  const total = (counts: readonly number[]) => counts.reduce((sum, count) => sum + count, 0);
+  // Shares as whole numbers, so that nothing is rounded.
+  const supply = rowCounts.map((count) => count * total(columnCounts));
+  const demand = columnCounts.map((count) => count * total(rowCounts));
+  const flow = fit.map(() => Array<number>(columns).fill(0));
+
+  /** Finds a way from a row with supply left to a column with demand left, rerouting others, and uses it. */
+  function augment() {
+    const cameFrom = Array<number | undefined>(columns);
+    const reachedBy = Array<number | undefined>(rows);
+    const queue = supply.flatMap((left, row) => (left ? [row] : []));
+    const seen = new Set(queue);
+    for (const row of queue)
+      for (let column = 0; column < columns; column++) {
+        if (!fit[row]![column] || cameFrom[column] !== undefined) continue;
+        cameFrom[column] = row;
+        if (demand[column]) return send(column, cameFrom, reachedBy);
+        for (let other = 0; other < rows; other++)
+          if (flow[other]![column] && !seen.has(other)) {
+            seen.add(other);
+            reachedBy[other] = column;
+            queue.push(other);
+          }
+      }
+    return false;
+  }
+  function send(end: number, cameFrom: (number | undefined)[], reachedBy: (number | undefined)[]) {
+    const path: { row: number; column: number; back?: number }[] = [];
+    for (let column: number | undefined = end; column !== undefined;) {
+      const row: number = cameFrom[column]!;
+      const back: number | undefined = reachedBy[row];
+      path.push({ row, column, back });
+      column = back;
+    }
+    const start = path.at(-1)!.row;
+    const rerouted = path.flatMap(({ row, back }) => (back === undefined ? [] : [flow[row]![back]!]));
+    const amount = Math.min(supply[start]!, demand[end]!, ...rerouted);
+    for (const { row, column, back } of path) {
+      flow[row]![column]! += amount;
+      if (back !== undefined) flow[row]![back]! -= amount;
+    }
+    supply[start]! -= amount;
+    demand[end]! -= amount;
+    return true;
+  }
+  while (augment());
+  return supply.every((left) => !left);
+}
+
+/** The kinds of trial on one side, with how many there are of each. */
+function kindsOf(runs: readonly TrialRun[], fields: readonly string[]) {
+  const kinds = new Map<string, { run: TrialRun; count: number }>();
+  for (const run of runs) {
+    const steps = run.steps.map(({ input, conditions }) => [
+      input,
+      ...fields.map((field) => conditions[field] ?? null),
+    ]);
+    const key = JSON.stringify([run.complete, run.ordered, steps]);
+    const kind = kinds.get(key);
+    if (kind) kind.count++;
+    else kinds.set(key, { run, count: 1 });
+  }
+  return [...kinds.values()];
+}
+
+/**
+ * Compares what two sides ran, with the given conditions of each run. Trial order doesn't matter, and
+ * neither does the number of trials, only the share of them that ran something.
+ *
+ * A trial that didn't pass may have stopped before its later runs. If its own side shows how it would have
+ * gone on, it counts as that. If only the other side does, the result is `unknown`.
+ */
+export function compareWorkloads(
+  before: readonly TrialRun[],
+  after: readonly TrialRun[],
+  fields: readonly string[] = [],
+): 'same' | 'changed' | 'unknown' {
+  if (!before.length || !after.length) return before.length === after.length ? 'same' : 'unknown';
+  const [left, right] = [kindsOf(before, fields), kindsOf(after, fields)];
+  const sameLength = (a: TrialRun, b: TrialRun) => a.steps.length === b.steps.length;
+  const equal = (a: TrialRun, b: TrialRun) => sameLength(a, b) && startsLike(a, b, fields);
+  function compare(a: TrialRun, b: TrialRun) {
+    const [short, long, own] = a.steps.length <= b.steps.length ? [a, b, left] : [b, a, right];
+    const possible = (sameLength(short, long) || !short.complete) && startsLike(short, long, fields);
+    const shown = possible && (sameLength(short, long) || own.some(({ run }) => equal(run, long)));
+    return { possible, shown };
+  }
+  const pairs = left.map((a) => right.map((b) => compare(a.run, b.run)));
+  const all = (kind: 'possible' | 'shown') =>
+    canPairAll(
+      pairs.map((row) => row.map((pair) => pair[kind])),
+      left.map(({ count }) => count),
+      right.map(({ count }) => count),
+    );
+  return all('shown') ? 'same' : all('possible') ? 'unknown' : 'changed';
+}

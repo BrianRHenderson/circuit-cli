@@ -209,6 +209,127 @@ describe('conditions that have to be equal', () => {
   });
 });
 
+/** A run of a trial: its input, and optionally the model, as `left:A`. */
+type Trial = { runs: string[]; pass?: boolean };
+/** A case whose trials ran these inputs. Built on a real case, whose record is copied for each run. */
+async function workloadCase(trials: Trial[]) {
+  const item = JSON.parse(JSON.stringify(await savedCase({ judge: null }))) as RawCase;
+  const [attempt] = item.report.trials[0].attempts;
+  const record = attempt.records[0];
+  item.report.planned = trials.length;
+  item.report.trials = trials.map(({ runs, pass = true }, index) => {
+    const verdict = pass ? 'pass' : 'fail';
+    const records = runs.map((run, position) => {
+      const [input, model = null] = run.split(':');
+      // One after the other, a second apart.
+      const time = new Date(Date.UTC(2026, 0, 1, 0, 0, position)).toISOString();
+      const events = record.events.map((event: any, i: number) => ({
+        ...event,
+        timestamp: time,
+        ...(i ? {} : { input }),
+      }));
+      return {
+        ...record,
+        input,
+        events,
+        startedAt: time,
+        finishedAt: time,
+        provenance: { ...record.provenance, requestedModel: model },
+      };
+    });
+    return { trial: index + 1, verdict, attempts: [{ ...attempt, verdict, records }] };
+  });
+  return item;
+}
+const each = (inputs: string, ...failed: number[]): Trial[] =>
+  inputs.split(' ').map((input, i) => ({ runs: [input], pass: !failed.includes(i) }));
+const once = (inputs: string, pass = true): Trial[] => [{ runs: inputs.split(' '), pass }];
+
+describe('how the inputs were run', () => {
+  async function compare(before: Trial[], after: Trial[], options?: PairOptions) {
+    const [left, right] = await Promise.all([workloadCase(before), workloadCase(after)]);
+    return pairReports(saved(left), saved(right), options);
+  }
+  const changed = [{ field: 'workload', problem: 'changed' }];
+  const unknown = [{ field: 'workload', problem: 'unknown' }];
+  const swapped = [once('left:A right:B'), once('left:B right:A')] as const;
+
+  it.each<[string, Trial[], Trial[], object[]]>([
+    ['another share of the same inputs', each('easy hard hard', 1, 2), each('easy easy hard', 2), changed],
+    ['the same, within one trial', once('easy hard hard'), once('easy easy hard'), changed],
+    ['another order', once('write check'), once('check write'), changed],
+    ['another order, also when the trial failed', once('write check', false), once('check write'), changed],
+    ['the same trials in another order', each('easy hard hard', 1, 2), each('hard easy hard', 0, 2), []],
+    ['a balanced workload that was repeated', each('easy hard'), each('easy hard hard easy'), []],
+    ['one that was repeated unevenly', each('easy hard'), each('easy hard easy'), changed],
+    ['a trial that stopped where another went on', once('a a'), [...once('a a'), ...once('a', false)], []],
+    ['a side where every trial stopped', once('a a'), once('a', false), unknown],
+    ['a passing trial with fewer runs', once('a a'), once('a'), changed],
+    // It could have gone on to either, and only `a c` makes the shares equal.
+    [
+      'a failed trial that fits more than one way',
+      [...once('a b'), ...once('a c'), ...once('a', false)],
+      [...once('a b'), ...once('a c'), ...once('a c')],
+      [],
+    ],
+    ['swapped models', ...swapped, [{ field: 'requestedModel', problem: 'reassigned' }]],
+    ['a model that is only known for some runs', once('left:A right:A'), once('left:A right'), []],
+  ])('compares %s', async (_, before, after, reasons) => {
+    for (const { pairs, summary } of [await compare(before, after), await compare(after, before)]) {
+      expect(pairs[0]!.reasons).toEqual(reasons);
+      expect(pairs[0]!.status).toBe(!reasons.length ? 'matched' : reasons === unknown ? 'uncertain' : 'changed');
+      expect(summary.cases.matched).toBe(reasons.length ? 0 : 1);
+    }
+  });
+
+  it('allows a swapped model that was declared, and still checks the rest', async () => {
+    const experiment = ['requestedModel'] as const;
+    const declared = await compare(...swapped, { experiment });
+    expect(declared.pairs[0]).toMatchObject({ status: 'matched', allowed: ['requestedModel'] });
+    const other = await compare(once('left:A right:A'), once('left:B right:B'), { experiment });
+    expect(other.pairs[0]).toMatchObject({ status: 'matched', allowed: ['requestedModel'] });
+    const reordered = await compare(once('left:A right:A'), once('right:B left:B'), { experiment });
+    expect(reordered.pairs[0]).toMatchObject({ status: 'changed', reasons: changed });
+  });
+
+  it('finds a combination that moved although each field alone looks the same', async () => {
+    const cases = await Promise.all([workloadCase(each('q:A q:B q:A q:B')), workloadCase(each('q:A q:B q:A q:B'))]);
+    const seeds = [
+      [1, 2, 1, 2],
+      [1, 1, 2, 2],
+    ];
+    cases.forEach((item, side) =>
+      item.report.trials.forEach((trial: any, i: number) => {
+        trial.attempts[0].records[0].provenance.seed = seeds[side]![i];
+      }),
+    );
+    expect(pairReports(saved(cases[0]!), saved(cases[1]!)).pairs[0]).toMatchObject({
+      status: 'changed',
+      reasons: [{ field: 'workload', problem: 'reassigned' }],
+    });
+  });
+
+  it('ignores the order of runs that overlapped', async () => {
+    const cases = await Promise.all([workloadCase(once('a b')), workloadCase(once('b a'))]);
+    for (const item of cases)
+      for (const record of item.report.trials[0].attempts[0].records)
+        record.finishedAt = new Date(Date.parse(record.startedAt) + 5000).toISOString();
+    expect(pairReports(saved(cases[0]!), saved(cases[1]!)).pairs[0]!.status).toBe('matched');
+  });
+
+  it('counts only the last attempt of a retried trial, and shows shares without inputs', async () => {
+    const [plain, retried] = await Promise.all([workloadCase(each('one two two')), workloadCase(each('one two two'))]);
+    const [first] = retried.report.trials[0].attempts;
+    retried.report.trials[0].attempts.unshift({ ...first, verdict: 'error' });
+    const [result] = pairReports(saved(plain), saved(retried)).pairs;
+    expect(result!.status).toBe('matched');
+    expect(result!.fingerprints.after!.workload).toEqual([
+      expect.stringMatching(/^1\/3 [a-f0-9]{64}$/),
+      expect.stringMatching(/^2\/3 [a-f0-9]{64}$/),
+    ]);
+  });
+});
+
 describe('missing evidence', () => {
   it('is uncertain when one report lacks a fingerprint', async () => {
     expect(await pair({ fixture: null }, {})).toMatchObject({
@@ -483,6 +604,26 @@ describe('reports from the command line', () => {
     });
     return { report: parseReport(JSON.parse(run.stdout)), text: run.stdout };
   }
+
+  it('excludes a case that only ran the inputs more or less often, or in another order', { timeout: 60_000 }, () => {
+    const code = `
+      const inputs = variant.split(' ');
+      test('function', { trials: 3, minPassRate: 0 }, async ({ run, trial }) => {
+        const { output } = await run((input) => input === 'easy', { input: inputs[trial - 1] });
+        expect(output).toBe(true);
+      });
+      test('sequence', async ({ run }) => {
+        for (const input of inputs) await run(() => 'done', { input });
+      });`;
+    const [before, after, again] = ['easy hard hard', 'easy easy hard', 'easy hard hard'].map((inputs) =>
+      reportOf(code, inputs),
+    );
+    expect([before!, after!].map(({ report }) => report.cases[0]!.counts.passed)).toEqual([1, 2]);
+    const { pairs, summary } = pairReports(before!.report, after!.report);
+    expect(pairs.map(({ reasons }) => reasons)).toEqual(Array(2).fill([{ field: 'workload', problem: 'changed' }]));
+    expect(summary.passRateChange).toBeNull();
+    expect(pairReports(before!.report, again!.report).summary.cases.matched).toBe(2);
+  });
 
   it("excludes a verdict that only the judge's task turned around", { timeout: 60_000 }, () => {
     const code = `
