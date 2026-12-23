@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { WorkerSettings } from './worker-settings.js';
-import { stableId } from './identity.js';
+import { hasInconsistentId, stableId } from './identity.js';
 import { REPORT_VERSIONS } from './report-version.js';
 import { ENGINE_ID_SOURCE, type RunnerCase } from './runner/types.js';
 
@@ -32,11 +32,11 @@ type SelectionRow = {
 export function parseRerun(data: unknown, errors: boolean, inconclusive: boolean): SelectionRow[] {
   const parsed = reportSchema.parse(data);
   const seen = new Set<string>();
-  for (const row of parsed.cases) {
+  for (const [index, row] of parsed.cases.entries()) {
     if (seen.has(row.id)) throw Error('Duplicate case ID in rerun report: ' + row.id);
     seen.add(row.id);
-    if (row.idSource === 'stable' && row.report && row.report.testId !== row.id)
-      throw Error('Inconsistent case ID in rerun report: ' + row.id);
+    if (hasInconsistentId(row))
+      throw Error(`Inconsistent case ID in rerun report: ${row.id} differs from cases.${index}.report.testId`);
   }
   const selected = parsed.cases.filter(
     (c) => c.verdict === 'fail' || (errors && c.verdict === 'error') || (inconclusive && c.verdict === 'inconclusive'),

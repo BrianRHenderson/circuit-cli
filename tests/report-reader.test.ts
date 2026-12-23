@@ -101,6 +101,112 @@ describe('parseReport', () => {
     expect(parseReport(report).cases[0]!.counts).toMatchObject({ planned: 2, passed: 1, failed: 0, missing: 1 });
   });
 
+  // Each edit is made to a case with two trials, the first of which passed.
+  it.each<[string, (saved: any) => void, RegExp]>([
+    ['a repeated trial', ({ report }) => (report.trials[1].trial = 1), /trials\.1\.trial repeats trial 1/],
+    ['more trials than planned', ({ report }) => (report.planned = 1), /trials\.1\.trial is 2, but 1 were planned/],
+    ['no planned trial', ({ report }) => (report.planned = 0), /report\.planned must be at least 1/],
+    ['another number', ({ report }) => (report.trials[0].trial = 900), /trials\.0\.trial is 900, but 2 were/],
+    ['another test', ({ report }) => (report.testId = 'other'), /report\.testId differs from the case's stable ID/],
+    [
+      "another attempt's record",
+      ({ report }) => (report.trials[0].attempts[0].trialId = 'other'),
+      /attempts\.0\.records\.0\.trialId differs from its attempt's trialId/,
+    ],
+    [
+      "another trial's record",
+      ({ report }) => ([report.trials[0].trial, report.trials[1].trial] = [2, 1]),
+      /attempts\.0\.records\.0\.trial is 1, but it is in trial 2/,
+    ],
+  ])('refuses %s, naming the field and the case, in both versions', (_, edit, message) => {
+    for (const version of [1, 2] as const) {
+      const report = raw(version);
+      edit(report.cases[0]);
+      expect(() => parseReport(report)).toThrow(message);
+      expect(() => parseReport(report)).toThrow(/^Invalid report: cases\.0\.report\..*, in case [a-f0-9]{64}$/);
+    }
+  });
+
+  it('keeps a record that a test made outside `run`', () => {
+    const report = raw();
+    const [attempt] = report.cases[0].report.trials[0].attempts;
+    attempt.records.push({ ...attempt.records[0], testId: 'standalone', trialId: 'own', trial: 7 });
+    expect(parseReport(report).cases[0]!.trials[0]!.attempts[0]!.records).toHaveLength(2);
+  });
+
+  const unexplained = (edit: (saved: any) => void, name = 'empty output') => {
+    const report = raw();
+    edit(report.cases.find((item: { name: string }) => item.name === name));
+    return (named(parseReport(report), name).disagreements ?? []).map(({ path, message }) => [
+      path.replace(/^cases\.\d\./, ''),
+      message,
+    ]);
+  };
+
+  it('says nothing about verdicts that agree, also with a met pass rate, a retry or a skip', () => {
+    for (const version of [1, 2] as const)
+      for (const item of parseReport(raw(version)).cases) expect(item).not.toHaveProperty('disagreements');
+    expect(unexplained((saved) => (saved.verdict = 'skip'))).toEqual([]);
+  });
+
+  it.each<[string, (saved: any) => void, string[][]]>([
+    [
+      'a failed case with a passing report',
+      (saved) => (saved.verdict = 'fail'),
+      [['verdict', 'The case is fail, but its report is pass and no message says why.']],
+    ],
+    [
+      'the same without a verdict in the report',
+      (saved) => {
+        saved.verdict = 'fail';
+        delete saved.report.verdict;
+      },
+      [['verdict', 'The verdict is fail, but every trial passed.']],
+    ],
+    [
+      'a failed report with passing trials',
+      (saved) => Object.assign(saved, { verdict: 'fail', message: 'x', report: { ...saved.report, verdict: 'fail' } }),
+      [['report.verdict', 'The verdict is fail, but every trial passed.']],
+    ],
+    [
+      'a trial that passed after a failed last attempt',
+      (saved) => (saved.report.trials[0].attempts[0].verdict = 'fail'),
+      [
+        ['report.verdict', 'The verdict is pass, but 0 of 1 trials passed, which is below minPassRate 1.'],
+        ['report.trials.0.verdict', 'The trial is pass, but its last attempt is fail.'],
+      ],
+    ],
+    [
+      'a passing report with an error',
+      (saved) => {
+        saved.report.trials[0].verdict = saved.report.trials[0].attempts[0].verdict = 'error';
+      },
+      [['report.verdict', 'The verdict is pass, but some trials have an error or no outcome.']],
+    ],
+    [
+      'a passing report with a critical violation',
+      (saved) => (saved.report.trials[0].attempts[0].critical = true),
+      [['report.verdict', 'The verdict is pass, but a trial has a critical violation.']],
+    ],
+  ])('reports %s', (_, edit, expected) => {
+    expect(unexplained(edit)).toEqual(expected);
+  });
+
+  it('respects what can override the trials: a hook, a critical violation and an undecided critical criterion', () => {
+    const judged = (critical: boolean, finding?: object) => (saved: any) => {
+      const verdict = critical ? 'fail' : 'inconclusive';
+      Object.assign(saved, { verdict, message: '1/1 passed. ', report: { ...saved.report, verdict } });
+      const [attempt] = saved.report.trials[0].attempts;
+      attempt.critical = critical;
+      const base = { matcher: 'm', negated: false, explanation: 'e', evidenceIds: [], durationMs: 0 };
+      if (finding) attempt.findings.push({ ...base, ...finding });
+    };
+    expect(unexplained((saved) => Object.assign(saved, { verdict: 'error', message: 'afterEach broke' }))).toEqual([]);
+    expect(unexplained(judged(true))).toEqual([]);
+    expect(unexplained(judged(false, { critical: true, verdict: 'inconclusive' }))).toEqual([]);
+    expect(unexplained(judged(false))).toHaveLength(1);
+  });
+
   it('has no trials for a skipped test', () => {
     const skipped = named(parseReport(raw()), 'skipped');
     expect(skipped).toMatchObject({ verdict: 'skip', idSource: 'vitest', fixtureHash: null, trials: [] });

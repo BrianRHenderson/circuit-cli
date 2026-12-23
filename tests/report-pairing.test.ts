@@ -383,6 +383,25 @@ describe('summary', () => {
     expect(summary).toMatchObject({ before: { passRate: null }, after: { passRate: null }, passRateChange: null });
   });
 
+  it.each([
+    [2, 1],
+    [1, 0],
+    [0, 0],
+    [-1, 1],
+  ])('leaves out a case that says %i of %i planned trials passed', async (passed, planned) => {
+    const good = saved(await savedCase());
+    const [item] = good.cases;
+    // `parseReport` refuses such a file, but the caller can build a report too.
+    const bad = { ...good, cases: [{ ...item!, counts: { ...item!.counts, passed, planned } }] };
+    for (const result of [pairReports(good, bad), pairReports(bad, good)]) {
+      expect(result.pairs[0]).toMatchObject({
+        status: 'uncertain',
+        reasons: [{ field: 'counts', problem: 'invalid' }],
+      });
+      expect(result.summary).toMatchObject({ cases: { matched: 0, uncertain: 1 }, passRateChange: null });
+    }
+  });
+
   it('leaves the reports alone', async () => {
     const report = saved(await savedCase());
     const copy = structuredClone(report);

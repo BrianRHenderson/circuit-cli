@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseRerun } from '../src/rerun.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 let sandbox: CliSandbox | undefined;
@@ -61,6 +62,14 @@ beforeAll(() => {
   save(original);
 }, 60000);
 afterAll(() => sandbox?.remove());
+
+test('rejects a case whose report names another test', () => {
+  const report = structuredClone(original);
+  report.cases[0].report.testId = 'other';
+  expect(() => parseRerun(report, false, false)).toThrow(
+    `Inconsistent case ID in rerun report: ${report.cases[0].id} differs from cases.0.report.testId`,
+  );
+});
 
 test('rejects mixed fallback selection before any callback and emits JSON', () => {
   clear();

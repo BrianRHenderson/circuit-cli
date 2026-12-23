@@ -300,6 +300,7 @@ circuit-cli/report
   parseReport
   type CasePair
   type ComparedField
+  type Disagreement
   type Evidence
   type Execution
   type ExperimentVariable

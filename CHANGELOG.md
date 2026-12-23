@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.43.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.43.0) - 2026-12-23
+
+### Added
+
+- A case that `loadReport` or `parseReport` returns has `disagreements` when a verdict contradicts its own evidence, such as a failed case whose trials all passed. Failures that the report explains, such as a broken `afterEach` hook or a critical criterion, aren't listed. ([#93](https://github.com/BrianRHenderson/circuit-cli/issues/93))
+
+### Fixed
+
+- `loadReport` and `parseReport` refuse a report with impossible trials: a repeated trial number, one above the planned number, or no planned trial. They also refuse a case whose report names another test, and an attempt with the record of another attempt. Before, such a report could give a pass rate of 200%. Circuit doesn't write such reports, so this only affects files that were changed afterwards. ([#93](https://github.com/BrianRHenderson/circuit-cli/issues/93))
+- `pairReports` leaves a case whose counts give no pass rate from 0 to 1 out of the summary. The pair is `uncertain`, with the reason `counts invalid`. ([#93](https://github.com/BrianRHenderson/circuit-cli/issues/93))
+
 ## [0.42.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.42.0) - 2026-12-22
 
 ### Added

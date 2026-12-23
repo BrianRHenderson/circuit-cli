@@ -27,6 +27,8 @@ export type PairStatus = 'matched' | 'changed' | 'uncertain' | 'added' | 'remove
 export type PairingReason =
   /** The ID can change between runs, or two cases of one report have it. Such cases are never paired. */
   | { field: 'id'; problem: 'unstable' | 'duplicate' }
+  /** A side's counts give no pass rate from 0 to 1. `parseReport` refuses such a report. */
+  | { field: 'counts'; problem: 'invalid' }
   /** `unknown`: a report doesn't say. `redacted`: equal, but only after redaction. */
   | { field: ComparedField; problem: 'changed' | 'unknown' | 'redacted' };
 
@@ -144,7 +146,7 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
 function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): CasePair {
   const fingerprints = { before: caseFingerprints(before), after: caseFingerprints(after) };
   const compare = fieldComparer({ before, after }, fingerprints);
-  const reasons: PairingReason[] = [];
+  const reasons: PairingReason[] = [before, after].every(hasPassRate) ? [] : [{ field: 'counts', problem: 'invalid' }];
   const allowed: ExperimentVariable[] = [];
   const unverified: ComparedField[] = [];
   for (const field of ['input', 'rubric', 'judge', ...experimentVariables] as const) {
@@ -205,12 +207,19 @@ function duplicateIds({ cases }: SavedReport) {
   return cases.flatMap(({ id }) => (seen.size === seen.add(id).size ? [id] : []));
 }
 
+const passRateOf = ({ counts }: SavedCase) => counts.passed / counts.planned;
+/** False for counts that can't be, which only a report that wasn't made by `parseReport` has. */
+function hasPassRate(saved: SavedCase) {
+  const rate = passRateOf(saved);
+  return rate >= 0 && rate <= 1;
+}
+
 function sideTotals(cases: readonly SavedCase[]): SideTotals {
   const trials: TrialCounts = { planned: 0, passed: 0, failed: 0, errors: 0, inconclusive: 0, missing: 0, blocked: 0 };
   let rates = 0;
-  for (const { counts } of cases) {
-    for (const key of Object.keys(trials) as (keyof TrialCounts)[]) trials[key] += counts[key];
-    rates += counts.passed / counts.planned;
+  for (const saved of cases) {
+    for (const key of Object.keys(trials) as (keyof TrialCounts)[]) trials[key] += saved.counts[key];
+    rates += passRateOf(saved);
   }
   return { passRate: cases.length ? rates / cases.length : null, trials };
 }

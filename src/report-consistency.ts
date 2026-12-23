@@ -1,0 +1,112 @@
+// Whether the parts of a saved case agree. What would give a wrong score is refused, and a verdict that
+// its own evidence doesn't explain is reported. Part of `circuit-cli/report`, so nothing here may load Vitest.
+import { hasInconsistentId } from './identity.js';
+import type { Verdict } from './matchers.js';
+import type { SavedTrial, TrialCounts } from './report-reader.js';
+import type { ENGINE_ID_SOURCE } from './runner/types.js';
+
+/** Two parts of a case that contradict each other, although either of them can be right. */
+export interface Disagreement {
+  /** The verdict that isn't explained, such as `cases.0.verdict`. */
+  path: string;
+  message: string;
+}
+
+/** What the checks read of a case, as the file has it. */
+interface CaseParts {
+  id: string;
+  idSource?: 'stable' | typeof ENGINE_ID_SOURCE;
+  verdict: Verdict | 'skip';
+  message: string;
+  report?: {
+    testId: string;
+    planned: number;
+    minPassRate?: number;
+    verdict?: Verdict;
+    trials: readonly { trial: number; verdict?: Verdict }[];
+  };
+}
+
+/** Refuses a case whose identity or trial numbers can't be right. `where` is the case's path. */
+export function checkCase(saved: CaseParts, trials: readonly SavedTrial[], where: string) {
+  const { id, report } = saved;
+  const refuse = (path: string, problem: string): never => {
+    throw Error(`Invalid report: ${where}.${path} ${problem}, in case ${id}`);
+  };
+  if (!report) return;
+  if (hasInconsistentId(saved)) refuse('report.testId', "differs from the case's stable ID");
+  if (report.planned < 1) refuse('report.planned', 'must be at least 1');
+  const seen = new Set<number>();
+  for (const [index, { trial, attempts }] of trials.entries()) {
+    const path = `report.trials.${index}`;
+    if (trial > report.planned) refuse(`${path}.trial`, `is ${trial}, but ${report.planned} were planned`);
+    if (seen.has(trial)) refuse(`${path}.trial`, `repeats trial ${trial}`);
+    seen.add(trial);
+    for (const [a, attempt] of attempts.entries())
+      for (const [r, record] of attempt.records.entries()) {
+        // A test can add a record that it made outside `run`. That one names another test.
+        if (record.testId !== report.testId) continue;
+        const recordPath = `${path}.attempts.${a}.records.${r}`;
+        if (record.trialId !== attempt.trialId) refuse(`${recordPath}.trialId`, "differs from its attempt's trialId");
+        if (record.trial !== trial) refuse(`${recordPath}.trial`, `is ${record.trial}, but it is in trial ${trial}`);
+      }
+  }
+}
+
+const severity = { pass: 0, inconclusive: 1, fail: 2, error: 3 };
+
+/** Why the trials can't have led to `verdict`, or undefined when they can. */
+function unexplainedByTrials(
+  verdict: Verdict,
+  minPassRate: number | undefined,
+  trials: readonly SavedTrial[],
+  { planned, passed, errors, missing }: TrialCounts,
+) {
+  const critical = trials.some((trial) => trial.critical);
+  if (verdict === 'pass') {
+    if (errors || missing) return 'some trials have an error or no outcome';
+    if (critical) return 'a trial has a critical violation';
+    if (minPassRate !== undefined && passed / planned < minPassRate)
+      return `${passed} of ${planned} trials passed, which is below minPassRate ${minPassRate}`;
+    return undefined;
+  }
+  // An undecided critical criterion keeps the test inconclusive, even when the test caught it.
+  const undecided = trials.some((trial) =>
+    trial.attempts.at(-1)!.findings.some((finding) => finding.critical && finding.verdict === 'inconclusive'),
+  );
+  return passed === planned && !critical && !undecided ? 'every trial passed' : undefined;
+}
+
+/**
+ * The verdicts of a case that nothing in the report explains. A failure outside the trials, such as in an
+ * `afterEach` hook, makes the case worse than its report, and then the case's message says why.
+ */
+export function findDisagreements(
+  { verdict, message, report }: CaseParts,
+  trials: readonly SavedTrial[],
+  counts: TrialCounts,
+  where: string,
+): Disagreement[] {
+  if (!report) return [];
+  const found: Disagreement[] = [];
+  const add = (path: string, message: string) => found.push({ path: `${where}.${path}`, message });
+  // A test can skip itself after its first trial.
+  if (report.verdict !== undefined && verdict !== 'skip' && verdict !== report.verdict) {
+    const worse = severity[verdict] > severity[report.verdict];
+    if (!worse || !message)
+      add('verdict', `The case is ${verdict}, but its report is ${report.verdict} and no message says why.`);
+  }
+  // Without the report's own verdict, a message can still explain a case that is worse than its trials.
+  const [path, stated] =
+    report.verdict !== undefined ? (['report.verdict', report.verdict] as const) : (['verdict', verdict] as const);
+  const explained = report.verdict === undefined && stated !== 'pass' && !!message;
+  const reason =
+    stated === 'skip' || explained ? undefined : unexplainedByTrials(stated, report.minPassRate, trials, counts);
+  if (reason) add(path, `The verdict is ${stated}, but ${reason}.`);
+  for (const [index, { verdict: stated }] of report.trials.entries()) {
+    const last = trials[index]!.verdict;
+    if (stated !== undefined && stated !== last)
+      add(`report.trials.${index}.verdict`, `The trial is ${stated}, but its last attempt is ${last}.`);
+  }
+  return found;
+}
