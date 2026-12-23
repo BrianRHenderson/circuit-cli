@@ -5,7 +5,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 ## 2026-12-23: Runs that checked nothing (0.53.0)
 
 - **A matcher that is still checking when the test function returns is an error.** Its result would come after the verdict. Vitest 5 does the same for `resolves` and `rejects`, but not for async custom matchers, which `toMeetCriterion` is too. **Rejected:** waiting for the result, which hides the missing `await`: the test goes on before the check is done, and `soft` and `try` don't see its failure.
-- **A matcher that finished without `await` isn't reported.** It passed, or its failure is an unhandled error, which already fails the run.
+- **A matcher that finished without `await` isn't reported.** It passed, or its failure is an unhandled error, which already fails the run. `soft` catches that error, so a `soft` that is still running when the test function returns is an error too.
 - **`-t` is checked with the same capitals as in Vitest.** A pattern that Vitest doesn't match selects nothing, and that is exit code 2. **Rejected:** ignoring capitals in Circuit's check only, which let a run without tests pass.
 
 ## 2026-12-23: Vitest 5 (0.52.0)

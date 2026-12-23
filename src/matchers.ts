@@ -37,8 +37,11 @@ export interface Finding {
 }
 export interface AssertionScope {
   findings: Finding[];
-  /** The matchers whose check hasn't finished. One left when the test function returns wasn't awaited. */
-  running?: Set<{ matcher: string }>;
+  /**
+   * The matchers and `soft` checks that haven't finished. One left when the test function returns
+   * wasn't awaited. One object per call, because a test can use a matcher twice.
+   */
+  running?: Set<{ name: string }>;
   redaction?: Redaction;
   evaluator?: Evaluator;
   /** Aborts when the trial ends. Passed to evaluators, so a slow judge stops with its trial. */
@@ -349,7 +352,7 @@ type Check = (subject: any, ...args: any[]) => MaybePromise<MatchResult>;
 function isCriticalRequirement([criterion]: unknown[]) {
   return !!(criterion as Partial<Criterion> | undefined)?.critical;
 }
-function wrap(matcher: string, compute: Check, isCritical?: (args: unknown[]) => boolean) {
+function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => boolean) {
   return function (this: MatcherContext, subject: unknown, ...args: unknown[]) {
     const start = performance.now(),
       negated = !!this.isNot,
@@ -425,14 +428,14 @@ function wrap(matcher: string, compute: Check, isCritical?: (args: unknown[]) =>
     }
     let result;
     try {
-      result = compute(subject, ...args);
+      result = check(subject, ...args);
     } catch (error) {
       return fail(error);
     }
     if (!(result instanceof Promise)) return finish(result);
-    const check = { matcher };
-    scope?.running?.add(check);
-    return result.finally(() => scope?.running?.delete(check)).then(finish, fail);
+    const call = { name: matcher };
+    scope?.running?.add(call);
+    return result.finally(() => scope?.running?.delete(call)).then(finish, fail);
   };
 }
 const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion, isCriticalRequirement);

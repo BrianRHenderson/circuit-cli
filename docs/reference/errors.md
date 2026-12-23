@@ -107,7 +107,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Scripted replies were not used: …` | [`strictScripts`](/guide/scripting-models#unused-replies) is on and the agent made fewer calls than the test scripted | Check why the agent stopped early, or remove the extra replies |
 | `Model request timed out after … ms. …` | The provider of a judge or of a `createStructuredModel` client didn't answer in time | Raise its `timeout`. In a test, `retries` also helps |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
-| `toMeetCriterion was not awaited, …` (or a custom matcher) | The test function returned while the matcher was still checking | Write `await expect(record).toMeetCriterion(…)` |
+| `toMeetCriterion was not awaited, …` (or a custom matcher, or `soft`) | The test function returned while the check was still running | Write `await expect(record).toMeetCriterion(…)`. If it has its `await`, look at the function around it: `soft` and `critical` need one too, and `forEach` never waits, so use a `for` loop |
 | `No tests selected.` | No test name matches `-t`. Capitals count | Correct the pattern |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |
