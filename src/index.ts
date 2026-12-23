@@ -74,8 +74,15 @@ export {
   parseJudgeCase,
   parseJudgeCases,
   readJudgeCases,
+  type AppendJudgeCasesOptions,
   type JudgeCase,
 } from './judge-cases.js';
+export {
+  lintJudgeCases,
+  type JudgeCaseConflict,
+  type JudgeCaseLint,
+  type LabeledCase,
+} from './judge-case-conflicts.js';
 
 export interface CircuitFixtures extends TrialEnvironment {
   run: Run;

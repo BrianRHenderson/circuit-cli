@@ -121,7 +121,7 @@ Writing cases by hand is slow. Any model can draft them. Give it a real output a
 {"id":"window-14-days","criterion":"policy","input":"Can I return these?","output":"Yes, within 14 days.","expected":"fail","origin":"generated","note":"Changed the window"}
 ```
 
-Ask for one clear fault in each bad version, such as a missing fact, a false claim or the wrong tone. Keep the task, input and tool calls of the original, and change only the output. In a script, [`appendJudgeCases`](/reference/api) checks each case and skips one whose content is already in the file.
+Ask for one clear fault in each bad version, such as a missing fact, a false claim or the wrong tone. Keep the task, input and tool calls of the original, and change only the output. In a script, [`appendJudgeCases`](/reference/api) checks each case and skips one whose content is already in the file. If the file has that content only with another verdict, it's skipped too, and a warning names the file and both cases. Pass `{ onConflict }` as the third argument to handle that yourself.
 
 ## Reviewing cases
 
@@ -134,6 +134,25 @@ To keep a record of a disagreement, set `"reviewDecision": "ambiguous"` and leav
 ```
 
 A reviewed case whose `reviewDecision` is `ambiguous`, or differs from `expected`, is an error when the file loads, so an unresolved case can't be scored.
+
+## Finding labels that disagree
+
+Two cases with the same content and different `expected` verdicts can't both pass. `lintJudgeCases` finds them:
+
+```js [lint-cases.mjs]
+import { lintJudgeCases, readJudgeCases } from 'circuit-cli';
+
+const { conflicts, comparedByPath } = lintJudgeCases(readJudgeCases('judges/refund-tone/cases.jsonl'));
+for (const { kind, cases } of conflicts)
+  console.log(kind, cases.map(({ id, expected, line }) => `${id} expects ${expected} (line ${line})`).join(', '));
+if (conflicts.some(({ kind }) => kind === 'reviewed')) process.exitCode = 1;
+```
+
+Cases have the same content when the judge would get the same criterion, task, input, output and tool calls. Pass `{ judge }` to also match a rubric key with an inline criterion that says the same. The `kind` is `reviewed` when reviewed labels contradict each other, and `draft` when only an unreviewed case differs. The result has IDs, verdicts and lines, and never the content.
+
+**Independent annotators.** A conflict isn't an error, so two people can label the same content. Keep each person's labels in a file of their own, and lint both together: `lintJudgeCases([...readJudgeCases('ann.jsonl'), ...readJudgeCases('bo.jsonl')])`. Settle each conflict before you copy the case to the file that `test.judge` runs. In one file, both labels would be scored.
+
+**Saved records.** Cases with a `record` are the same only when they name the same file. Copies of a record, and a record next to a case with `input` and `output`, aren't compared, because the files aren't read. `comparedByPath` lists these cases, so check them yourself.
 
 ## Guidance
 

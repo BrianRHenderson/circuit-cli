@@ -86,11 +86,12 @@ See [Datasets](/guide/datasets).
 | `readJudgeCases(path)` | Read and check a [case file](/guide/judge-tests#case-files). A missing file has no cases. |
 | `parseJudgeCases(text, source?)` | Parse case file text. Errors name the source and line. |
 | `parseJudgeCase(value)` | Check one case |
-| `appendJudgeCases(path, cases)` | Append cases, skipping any whose content is already in the file. Returns the cases added. |
+| `appendJudgeCases(path, cases, { onConflict? }?)` | Append cases, skipping any whose content is already in the file. Returns the cases added. `onConflict` gets each skipped case that has another verdict than the ones there. By default that's a warning. |
+| `lintJudgeCases(cases, { judge? }?)` | Find cases with the same content and different verdicts. Returns `{ conflicts, comparedByPath }`. See [Finding labels that disagree](/guide/judge-tests#finding-labels-that-disagree). |
 | `defaultCaseFile(name, root?)` | `judges/<name>/cases.jsonl` under `root` |
 | `judgeAgreement(verdicts, expected, critical, minAgreement)` | The rule a judge test uses to pass a case |
 
-Types: `JudgeCase`, `JudgeTestOptions`.
+Types: `JudgeCase`, `JudgeTestOptions`, `AppendJudgeCasesOptions`, `JudgeCaseLint`, `JudgeCaseConflict`, `LabeledCase`.
 
 ### `selectDataset(cases, options?)`
 

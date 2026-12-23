@@ -1,13 +1,14 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   appendJudgeCases,
   defineJudge,
   evaluate,
   isBudgetBlockedFinding,
   judgeAgreement,
+  lintJudgeCases,
   parseJudgeCase,
   parseJudgeCases,
   readJudgeCases,
@@ -18,6 +19,7 @@ import {
   type Criterion,
   type Evaluator,
   type JudgeCase,
+  type JudgeCaseConflict,
   type TestReport,
 } from '../src/index.js';
 import { fingerprint, validateExecution } from '../src/records.js';
@@ -133,7 +135,7 @@ describe('judge case files', () => {
     // A hand-edited line keeps its own spacing and key order.
     writeFileSync(file, '{"output":"a", "id":"a","criterion":"window","input":"q","expected":"pass","reviewed":true}');
     const again = await appendJudgeCases(file, [
-      { ...base, id: 'copy', expected: 'fail' } as JudgeCase,
+      { ...base, id: 'copy' } as JudgeCase,
       { ...base, id: 'b', output: 'other' } as JudgeCase,
     ]);
     expect(again.map((item) => item.id)).toEqual(['b']);
@@ -167,6 +169,151 @@ describe('judge case files', () => {
     expect(parseJudgeCases(line({ ...base, ...review, reviewed: true }))).toEqual([
       { ...base, ...review, reviewed: true },
     ]);
+  });
+});
+
+describe('cases with the same content', () => {
+  const sum = { criterion: 'accuracy', input: 'What is 2 + 2?', output: '4', reviewed: true };
+  const first = { id: 'first', ...sum, expected: 'pass' };
+  const lint = (...cases: object[]) =>
+    lintJudgeCases(parseJudgeCases(cases.map((item) => line({ ...item })).join('\n'), 'cases.jsonl'));
+
+  it('reports reviewed labels that contradict each other, with their lines and without content', () => {
+    const { conflicts } = lint(
+      first,
+      { ...sum, id: 'other', input: 'else', expected: 'fail' },
+      {
+        ...sum,
+        id: 'second',
+        expected: 'fail',
+      },
+    );
+    expect(conflicts).toEqual([
+      {
+        kind: 'reviewed',
+        cases: [
+          { id: 'first', expected: 'pass', reviewed: true, source: 'cases.jsonl', line: 1 },
+          { id: 'second', expected: 'fail', reviewed: true, source: 'cases.jsonl', line: 3 },
+        ],
+      },
+    ]);
+    // Built in code, a case has no line.
+    const [built] = lintJudgeCases([first, { ...first, id: 'second', expected: 'fail' }] as JudgeCase[]).conflicts;
+    expect(built!.cases[0]).toEqual({ id: 'first', expected: 'pass', reviewed: true });
+  });
+
+  it.each<[string, object[], ('reviewed' | 'draft')[]]>([
+    ['a copy with the same verdict', [{}], []],
+    ['another task', [{ expected: 'fail', task: 'Answer in words.' }], []],
+    ['another criterion', [{ expected: 'fail', criterion: 'tone' }], []],
+    ['another tool call', [{ expected: 'fail', toolCalls: [{ name: 'add' }] }], []],
+    ['no tool calls, written out', [{ expected: 'fail', toolCalls: [] }], ['reviewed']],
+    ['a draft', [{ expected: 'fail', reviewed: false }], ['draft']],
+    ['an ambiguous case', [{ expected: 'fail', reviewed: false, reviewDecision: 'ambiguous' }], ['draft']],
+    ['a draft and a second reviewed label', [{ reviewed: false }, { expected: 'fail' }], ['reviewed']],
+  ])('compares a reviewed case with %s', (_, others, kinds) => {
+    const { conflicts } = lint(first, ...others.map((other, i) => ({ ...first, id: `other-${i}`, ...other })));
+    expect(conflicts.map(({ kind }) => kind)).toEqual(kinds);
+  });
+
+  it('knows a rubric key and its requirement as one criterion when it gets the judge', () => {
+    const judge = defineJudge({
+      name: 'math',
+      instructions: 'Check it.',
+      rubric: { accuracy: { criterion: 'Is right' } },
+      evaluator: windowChecker(),
+    });
+    const cases = [first, { ...first, id: 'inline', criterion: { criterion: 'Is right' }, expected: 'fail' }];
+    expect(lintJudgeCases(cases as JudgeCase[]).conflicts).toEqual([]);
+    expect(lintJudgeCases(cases as JudgeCase[], { judge }).conflicts).toHaveLength(1);
+  });
+
+  it('compares a key that the rubric lacks as it is, even the name of an object method', () => {
+    const judge = defineJudge({ name: 'math', instructions: 'Check it.', evaluator: windowChecker() });
+    const cases = ['pass', 'fail'].map((expected) => ({ ...first, id: expected, criterion: 'constructor', expected }));
+    expect(lintJudgeCases(cases as JudgeCase[], { judge }).conflicts).toHaveLength(1);
+  });
+
+  it('compares records by their path from the case file, and says so', () => {
+    const file = (source: string, id: string, record: string, expected: string) =>
+      parseJudgeCases(line({ id, criterion: 'accuracy', record, expected, reviewed: true }), source);
+    const ann = file('judges/ann/cases.jsonl', 'ann', '../shared/r.json', 'pass');
+    const same = lintJudgeCases([...ann, ...file('judges/bo/cases.jsonl', 'bo', './../shared/r.json', 'fail')]);
+    expect(same.conflicts).toMatchObject([{ kind: 'reviewed', cases: [{ id: 'ann' }, { id: 'bo' }] }]);
+    const apart = lintJudgeCases([...ann, ...file('other/bo/cases.jsonl', 'bo', '../shared/r.json', 'fail')]);
+    expect(apart.conflicts).toEqual([]);
+    expect(apart.comparedByPath.map(({ id }) => id)).toEqual(['ann', 'bo']);
+  });
+
+  it('tells a skipped copy from a skipped disagreement when it appends, and keeps the file', async () => {
+    const file = join(dir, 'conflicts.jsonl');
+    await appendJudgeCases(file, [first as JudgeCase]);
+    const before = readFileSync(file, 'utf8');
+    const conflicts: unknown[] = [];
+    const append = (...cases: object[]) =>
+      appendJudgeCases(file, cases as JudgeCase[], { onConflict: (conflict) => conflicts.push(conflict) });
+    expect(await append({ ...first, id: 'copy' })).toEqual([]);
+    expect(conflicts).toEqual([]);
+    expect(await append({ ...first, id: 'second', expected: 'fail' })).toEqual([]);
+    expect(conflicts).toEqual([
+      {
+        kind: 'reviewed',
+        cases: [
+          { id: 'first', expected: 'pass', reviewed: true, source: file, line: 1 },
+          { id: 'second', expected: 'fail', reviewed: true },
+        ],
+      },
+    ]);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    // Two people's labels, added by hand. A copy of either is no news.
+    writeFileSync(file, before + line({ ...first, id: 'second', expected: 'fail' }));
+    await append({ ...first, id: 'third', expected: 'fail' });
+    expect(conflicts).toHaveLength(1);
+    // Two new cases that contradict each other.
+    const added = await append(
+      { ...first, id: 'x', output: '5' },
+      { ...first, id: 'y', output: '5', expected: 'fail' },
+    );
+    expect(added.map(({ id }) => id)).toEqual(['x']);
+    expect(conflicts[1]).toMatchObject({ cases: [{ id: 'x' }, { id: 'y' }] });
+  });
+
+  it('says where appended cases that disagree were read', async () => {
+    const lines = [first, { ...first, id: 'second', expected: 'fail' }].map((item) => line(item));
+    const read = parseJudgeCases(lines.join('\n'), 'bo.jsonl');
+    const conflicts: JudgeCaseConflict[] = [];
+    const added = await appendJudgeCases(join(dir, 'positions.jsonl'), read, {
+      onConflict: (conflict) => conflicts.push(conflict),
+    });
+    expect(conflicts[0]!.cases).toMatchObject([
+      { id: 'first', source: 'bo.jsonl', line: 1 },
+      { id: 'second', source: 'bo.jsonl', line: 2 },
+    ]);
+    // The added case is now in another file, so its old position would be wrong.
+    expect(lintJudgeCases([...added, read[1]!]).conflicts[0]!.cases[0]).not.toHaveProperty('source');
+  });
+
+  it('calls onConflict with the conflict only', async () => {
+    const onConflict = vi.fn();
+    const cases = [first, { ...first, id: 'second', expected: 'fail' }] as JudgeCase[];
+    await appendJudgeCases(join(dir, 'callback.jsonl'), cases, { onConflict });
+    expect(onConflict.mock.calls).toEqual([[expect.objectContaining({ kind: 'reviewed' })]]);
+  });
+
+  it('warns about a disagreement by default, without the content', async () => {
+    const file = join(dir, 'warned.jsonl');
+    await appendJudgeCases(file, [first as JudgeCase]);
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+    try {
+      await appendJudgeCases(file, [{ ...first, id: 'second', expected: 'fail' } as JudgeCase]);
+      expect(warn.mock.calls).toEqual([
+        [
+          `${file}: skipped judge case second. Reviewed judge cases with the same content expect different verdicts: first (pass, reviewed, ${file} line 1), second (fail, reviewed).`,
+        ],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
