@@ -56,7 +56,8 @@ function toResult(modules: readonly TestModule[], unhandled: readonly unknown[],
   };
   for (const module of modules) {
     for (const suite of [module, ...module.children.allSuites()])
-      for (const error of suite.errors()) result.errors.push(error.message ?? 'Suite failed');
+      for (const error of suite.errors())
+        result.errors.push(module.moduleId + ': ' + (error.message ?? 'Suite failed'));
     for (const test of module.children.allTests()) {
       const item = toCase(test);
       tests?.set(item, test);

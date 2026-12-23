@@ -24,11 +24,10 @@ swap the command's name. The options that change the list or its output are belo
         .filter((test) => test.mode !== 'skip')
         .map((test) => ({ file: redact(test.file, input.redaction), name: redact(test.fullName, input.redaction) }));
       if (!cases.length || result.errors.length) process.exitCode = 2;
-      console.log(
-        config.reporters.includes('json')
-          ? JSON.stringify(cases)
-          : cases.map((test) => test.file + ' > ' + test.name).join('\n'),
-      );
+      for (const message of result.errors) console.error(redact(message, input.redaction));
+      if (!cases.length && !result.errors.length) console.error('No tests selected.');
+      if (config.reporters.includes('json')) console.log(JSON.stringify(cases));
+      else if (cases.length) console.log(cases.map((test) => test.file + ' > ' + test.name).join('\n'));
     } finally {
       await runner.close();
     }
