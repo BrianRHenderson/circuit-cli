@@ -153,4 +153,6 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 
 Precedence is `2` > `1` > `3` > `0`. `circuit test`, `circuit list`, `circuit replay` and `circuit diff` all follow it.
 
+One code comes from Node: `--env-file` with a file that is missing exits with `9`, because Node reads that option before Circuit starts.
+
 With [`baselineChecks`](/guide/ci#regression-checks), a regression beyond tolerance exits `1` and a check that can't be compared exits `3`. A [rerun](/guide/ci#rerunning-failures) whose cases are missing, ambiguous or changed exits `2` before any test runs.

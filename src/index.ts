@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { stableId } from './identity.js';
 import { configHash } from './config-hash.js';
 import { registrationMeta, taskPath } from './runner/vitest-task.js';
+import { readableError } from './readable-error.js';
 import {
   BudgetLedger,
   ExecutionError,
@@ -159,7 +160,7 @@ function collectCliOverrides(
 
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
-  function prepare(options: CircuitTestOptions, pinned?: PinnedSettings) {
+  function prepare(options: CircuitTestOptions, pinned?: PinnedSettings, fixtureName = 'The fixture') {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
@@ -168,9 +169,15 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
     const cliOverrides = collectCliOverrides(suite, local, cli, pinned);
-    if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
-      throw Error('runBudget needs the Circuit CLI. Run the tests with circuit test.');
-    const fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
+    let fixtureHash = metadata?.fixtureHash ?? null;
+    // Reported by the test itself. Thrown here, it would take every test in the file with it.
+    let unusable: Error | undefined;
+    try {
+      if (fixture !== undefined) fixtureHash = fingerprint(fixture);
+    } catch (error) {
+      fixtureHash = null;
+      unusable = Error(fixtureName + " can't be used. " + readableError(error));
+    }
     const timeout = testLimit(config);
     /** Names the layer behind each limit of `key`, so a budget stop says which setting to change. */
     const setIn = (key: 'budget' | 'testBudget', runBudget?: Budget) =>
@@ -181,6 +188,10 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         ["run's options", runBudget],
       ]);
     async function execute(ctx: TestContext, fn: Callback) {
+      if (unusable) throw unusable;
+      // Checked here, not at registration: circuit list registers tests with no run budget to connect to.
+      if (!runBudgetEndpoint && hasRunBudgetLimits(config.runBudget))
+        throw Error('runBudget needs the Circuit CLI. Run the tests with circuit test.');
       const testId = stableId(taskPath(ctx.task), caseId, root),
         ledger = new BudgetLedger(config.testBudget, { name: 'testBudget', setIn: setIn('testBudget') });
       const selection = workerSettings().selection;
@@ -369,7 +380,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       rows.forEach((row, index) => {
         const caseId =
           row && typeof row === 'object' && 'id' in row && typeof row.id === 'string' ? name + ' ' + row.id : undefined;
-        const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId });
+        const { timeout, execute, registration } = prepare(
+          { ...options, fixture: row, caseId },
+          undefined,
+          'Row ' + (index + 1),
+        );
         // Vitest formats all other placeholders; preserve the original row index.
         const title = name
           .replace(/%%/g, '__vitest_escaped_%__')

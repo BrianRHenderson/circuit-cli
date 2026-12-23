@@ -1,8 +1,23 @@
 # Changelog
 
+## [1.0.0-rc.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.2) - 2026-12-23
+
+The second release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.
+
+### Changed
+
+- A baseline comparison in the terminal names each case by its test and file, where it showed the case ID. `--verbose` adds the ID.
+
+### Fixed
+
+- `circuit list` works in a project with a `runBudget`. It exited with `2` for every file.
+- A `test.each` row, or a `fixture`, that isn't plain data fails its own test, and the message gives the row. It stopped the whole file from loading.
+- The docs gave `@next` as the tag of the release candidate, which doesn't exist on npm.
+- The docs say that Node exits with `9`, before Circuit starts, for an `--env-file` that is missing.
+
 ## [1.0.0-rc.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.1) - 2026-12-23
 
-The release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@next`. The code is the same as in 0.53.1.
+The release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`. The code is the same as in 0.53.1.
 
 ### Added
 

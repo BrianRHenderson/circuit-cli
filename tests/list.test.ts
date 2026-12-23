@@ -11,6 +11,13 @@ beforeAll(() => {
   const write = (name: string, text: string) => writeFileSync(join(sandbox!.dir, name), text);
   write('circuit.config.ts', "export default { redaction: { secrets: ['private-value'] } };");
   write('valid.test.js', "import { test } from './dist/index.js';\ntest('refunds once', () => {});");
+  write('budget.config.ts', 'export default { runBudget: { modelCalls: 5 } };');
+  write(
+    'rows.test.js',
+    `import { test } from './dist/index.js';
+     test('plain', () => {});
+     test.each([{ id: 'ok', v: 1 }, { id: 'bad', v: /x/ }])('row $id', () => {});`,
+  );
   write('broken.test.js', "throw Error('No access with private-value');");
   write(
     'hook.test.js',
@@ -130,4 +137,24 @@ test('a -t pattern counts capitals, as Vitest does', { timeout: 60000 }, () => {
   };
   expect(select('refunds')).toEqual({ status: 0, errors: [] });
   expect(select('REFUNDS')).toEqual({ status: 2, errors: ['No tests selected.'] });
+});
+
+test('list works with a run budget, which only a run counts against', { timeout: 60000 }, () => {
+  expect(list('valid.test.js', '--circuit-config', 'budget.config.ts')).toEqual({
+    status: 0,
+    stdout: '<dir>/valid.test.js > refunds once\n',
+    errors: [],
+  });
+});
+
+test('a row that cannot be used fails its own test, and the others run', { timeout: 60000 }, () => {
+  const { status, stdout } = run('test', 'rows.test.js', '--reporter', 'json');
+  expect(status).toBe(2);
+  const { cases } = JSON.parse(stdout) as { cases: { name: string; verdict: string; message: string }[] };
+  expect(cases.map((c) => [c.name, c.verdict])).toEqual([
+    ['plain', 'pass'],
+    ['row ok', 'pass'],
+    ['row bad', 'error'],
+  ]);
+  expect(cases[2]!.message).toContain("Row 2 can't be used. Unsupported evidence at $.v");
 });

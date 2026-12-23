@@ -106,10 +106,12 @@ The terminal prints what moved, and the JSON report has every value:
 
 ```text
 Baseline comparison
-  refund-policy: matched
+  refund policy (evals/refunds.circuit.test.ts:8): matched
     pass rate 90.0% to 100.0%, median ms 12.3 to 11.0
     WARNING agent or configuration changed
 ```
+
+Each case is named by its test and file. `--verbose` adds the case ID.
 
 `matched` means that both runs have the case ID and the same `fixture`. Circuit doesn't compare the input itself, so give a test a `fixture` if you want to see when its input changed.
 
