@@ -15,7 +15,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **The names in `--experiment` are checked before anything is read.** A folder may have no two runs to compare, and a typo would then be on the page as something that changed on purpose.
 - **For a folder, `--out` can't end in `.json`.** The next history would read the page as a report, and fail. **Rejected:** skipping files that aren't reports, because a broken report would then be missing without a word.
 - **A history has no evidence.** It would grow with every failure of every run. It names the file, and the page of that report has the evidence.
-- **The reports of a folder are read twice.** Only the start times say which two follow each other, and two full reports in memory are enough. **Rejected:** an index or a cache, which could be out of date.
+- **The reports of a folder are read twice.** Only the start times say which two follow each other, and two full reports in memory are enough. A report whose start time is another one the second time stops the page, because the order would be wrong. **Rejected:** an index or a cache, which could be out of date.
 
 ## 2026-12-23: Reports can be read as a page (0.50.0)
 

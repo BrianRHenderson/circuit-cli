@@ -1,5 +1,5 @@
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { mkdir, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { checkExperiment } from '../report-pairing.js';
 import { loadReport } from '../report-reader.js';
 import { renderComparison } from '../viewer-comparison.js';
@@ -13,11 +13,18 @@ const isFolder = async (path: string) => !!(await stat(path).catch(() => undefin
 
 /** The names of the reports in a folder. */
 async function reportsIn(folder: string): Promise<string[]> {
-  const entries = await readdir(folder, { withFileTypes: true });
-  // Not `isFile()`, which would leave out a link to a report.
-  const files = entries.filter((entry) => entry.name.endsWith('.json') && !entry.isDirectory());
+  const files: string[] = [];
+  for (const name of (await readdir(folder)).sort()) {
+    if (!name.endsWith('.json')) continue;
+    const path = join(folder, name);
+    const entry = await stat(path);
+    if (entry.isDirectory()) continue;
+    // Reading a pipe that nothing writes to never ends.
+    if (!entry.isFile()) throw Error(path + " isn't a regular file.");
+    files.push(name);
+  }
   if (!files.length) throw Error('No JSON reports in ' + folder + '.');
-  return files.map(({ name }) => name).sort();
+  return files;
 }
 
 export const reportCommand = defineCommand({
@@ -49,18 +56,20 @@ Exits with 0 when the page is written, also when tests in a report failed.`,
         if (await isFolder(path)) throw Error(path + ' is a folder. Name two report files, or only the folder.');
       if (isSameFile(first, second)) throw Error('Both reports are the same file: ' + first + '.');
     }
-    const files = second === undefined && (await isFolder(first)) ? await reportsIn(first) : undefined;
-    if (experiment.length && !files && second === undefined)
+    // The real path, because `join` would take the `..` in `link/..` from the link and not from its target.
+    const folder = second === undefined && (await isFolder(first)) ? await realpath(first) : undefined;
+    const files = folder === undefined ? [] : await reportsIn(folder);
+    if (experiment.length && folder === undefined && second === undefined)
       throw Error('--experiment needs two reports, or a folder of reports.');
-    for (const input of files ? files.map((file) => join(first, file)) : args)
+    for (const input of folder === undefined ? args : files.map((file) => join(folder, file)))
       if (isSameFile(input, out)) throw Error('--out would replace the report ' + input + '. Use another path.');
-    if (files && out.endsWith('.json'))
+    if (folder !== undefined && out.endsWith('.json'))
       throw Error("--out can't end in .json for a folder. The next history would read the page as a report.");
     // Everything is read and rendered before the write, so a bad report leaves an older page as it is.
     let page: string;
-    if (files) {
-      const history = await readHistory(files, (file) => loadReport(join(first, file)), experiment);
-      page = renderHistory(basename(resolve(first)), history, experiment);
+    if (folder !== undefined) {
+      const history = await readHistory(files, (file) => loadReport(join(folder, file)), experiment);
+      page = renderHistory(basename(folder), history, experiment);
     } else if (second === undefined) page = renderReport(basename(first), await loadReport(first));
     else page = renderComparison([first, second], await loadReport(first), await loadReport(second), experiment);
     await mkdir(dirname(out), { recursive: true });

@@ -46,16 +46,16 @@ export async function readHistory(
   experiment: readonly ExperimentVariable[],
 ): Promise<HistoryRun[]> {
   const found: { file: string; time: number }[] = [];
-  for (const file of files) {
-    const { startedAt } = await load(file);
-    // Runs without a time come last.
-    found.push({ file, time: startedAt === undefined ? Infinity : Date.parse(startedAt) });
-  }
+  // Runs without a time come last.
+  const timeOf = ({ startedAt }: SavedReport) => (startedAt === undefined ? Infinity : Date.parse(startedAt));
+  for (const file of files) found.push({ file, time: timeOf(await load(file)) });
   found.sort((a, b) => (a.time === b.time ? 0 : a.time - b.time));
   const history: HistoryRun[] = [];
   let previous: SavedReport | undefined;
   for (const { file, time } of found) {
     const report = await load(file);
+    // A run that ended in the meantime can replace a report.
+    if (timeOf(report) !== time) throw Error(file + ' changed while the reports were read. Try again.');
     const dated = time !== Infinity;
     const tied = dated && found.filter((other) => other.time === time).length > 1;
     let change: Pairing | string;

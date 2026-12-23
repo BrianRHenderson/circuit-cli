@@ -164,6 +164,14 @@ describe('renderHistory', () => {
     expect(charts(page)['Pass rate']).toEqual({ latest: '-', points: 1, lines: 0 });
   });
 
+  it('stops when a report gets another start time while the reports are read', async () => {
+    // Read twice, a.json starts before b.json the first time and after it the second time.
+    const times: Record<string, string[]> = { 'a.json': ['10', '12'], 'b.json': ['11', '11'] };
+    const load = async (file: string) =>
+      parseReport(run([], { startedAt: `2026-12-23T${times[file]!.shift()}:00:00Z` }));
+    await expect(readHistory(['a.json', 'b.json'], load, [])).rejects.toThrow('a.json changed while the reports were');
+  });
+
   it('keeps no trials of the runs that it has read', async () => {
     const saved = parseReport(run([await refundCase({ refunds: [1] })]));
     const runs = await readHistory(['a.json', 'b.json'], async () => saved, []);

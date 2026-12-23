@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   linkSync,
@@ -176,8 +176,9 @@ describe('circuit report', () => {
     expect(readFileSync(path('page.html'), 'utf8')).toMatch(/^<!doctype html>/);
   });
 
-  it('never writes over the report, also under another name', async () => {
+  it('never writes over a report, also under another name', async () => {
     const before = readFileSync(path('run.json'), 'utf8');
+    writeFileSync(path('other.json'), before);
     linkSync(path('run.json'), path('link.html'));
     mkdirSync(path('real'));
     mkdirSync(path('deep'));
@@ -185,18 +186,26 @@ describe('circuit report', () => {
     const names = ['run.json', 'link.html', 'missing/../run.json'];
     // This goes up from `real`, except on Windows, which goes up before it follows links.
     if (process.platform !== 'win32') names.push('deep/link/../run.json');
-    for (const out of names) {
-      const outcome = report(path('run.json'), '--out', dir + '/' + out).then(
-        () => 'written',
-        (error: Error) => error.message,
-      );
-      expect({ out, outcome: await outcome }).toEqual({ out, outcome: expect.stringMatching(/^--out would replace/) });
-      expect(readFileSync(path('run.json'), 'utf8')).toBe(before);
-    }
+    // One report, either of two, and one of the reports in a folder.
+    for (const words of [['run.json'], ['run.json', 'other.json'], ['other.json', 'run.json'], ['']])
+      for (const out of names) {
+        const outcome = report(...words.map(path), '--out', dir + '/' + out).then(
+          () => 'written',
+          (error: Error) => error.message,
+        );
+        const refused = expect.stringMatching(/^--out would replace/);
+        expect({ words, out, outcome: await outcome }).toEqual({ words, out, outcome: refused });
+        expect(readFileSync(path('run.json'), 'utf8')).toBe(before);
+      }
   });
 
-  it('compares two files in the order given, and takes a folder as a history', async () => {
+  const page = async (...words: string[]) => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
+    await report(...words, '--out', path('page.html'));
+    return readFileSync(path('page.html'), 'utf8');
+  };
+
+  it('compares two files in the order given, and takes a folder as a history', async () => {
     mkdirSync(path('runs'));
     for (const [file, day] of [
       ['b.json', 1],
@@ -204,10 +213,6 @@ describe('circuit report', () => {
     ] as const)
       writeFileSync(path('runs/' + file), JSON.stringify(run([], { startedAt: `2026-12-0${day}T00:00:00Z` })));
     writeFileSync(path('runs/notes.txt'), 'not a report');
-    const page = async (...words: string[]) => {
-      await report(...words, '--out', path('page.html'));
-      return readFileSync(path('page.html'), 'utf8');
-    };
     const [a, b] = [path('runs/a.json'), path('runs/b.json')];
     expect(await page(a, b)).toContain(`<th scope="col">Before: ${a}</th><th scope="col">After: ${b}</th>`);
     expect(await page(a, b, '--experiment', 'seed,mode')).toContain('Changed on purpose: seed, mode.');
@@ -219,17 +224,34 @@ describe('circuit report', () => {
   });
 
   it('leaves out the folders in a folder, but not a link to a report', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {});
     mkdirSync(path('runs/old.json'), { recursive: true });
     writeFileSync(path('runs/a.json'), JSON.stringify(run([])));
     // Only an administrator can make this link on Windows.
     const linked = process.platform !== 'win32';
     if (linked) symlinkSync(path('run.json'), path('runs/link.json'));
-    await report(path('runs'), '--out', path('page.html'));
-    const history = readFileSync(path('page.html'), 'utf8');
+    const history = await page(path('runs'));
     expect(history).toContain('a.json');
     expect(history).not.toContain('old.json');
     expect(history.includes('link.json')).toBe(linked);
+  });
+
+  // Windows has no such pipes, and goes up before it follows a link.
+  describe.skipIf(process.platform === 'win32')('except on Windows', () => {
+    it('refuses a folder with a pipe, which could wait forever', async () => {
+      mkdirSync(path('runs'));
+      execFileSync('mkfifo', [path('pipe')]);
+      symlinkSync(path('pipe'), path('runs/a.json'));
+      await expect(page(path('runs'))).rejects.toThrow("runs/a.json isn't a regular file.");
+    });
+
+    it('reads the reports of the folder that a path with a link leads to', async () => {
+      mkdirSync(path('real'));
+      mkdirSync(path('deep'));
+      symlinkSync(path('real'), path('deep/link'));
+      // The folder is `dir`, and not `deep`, which has a report with the same name.
+      writeFileSync(path('deep/run.json'), JSON.stringify(run([], { exitCode: 0 })));
+      expect(await page(dir + '/deep/link/..')).toBe(await page(dir));
+    });
   });
 
   it('refuses a folder as a whole when one report is wrong, and one without reports', async () => {
