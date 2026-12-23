@@ -131,10 +131,14 @@ function checkRequirements(required: Requirements, declared: ReadonlySet<string>
   }
 }
 
-function declaredVariables(experiment: readonly ExperimentVariable[] = []): ReadonlySet<string> {
-  for (const name of experiment)
-    if (!experimentVariables.includes(name))
+export function checkExperiment(names: readonly string[]): asserts names is readonly ExperimentVariable[] {
+  for (const name of names)
+    if (!(experimentVariables as readonly string[]).includes(name))
       throw Error(`Unknown experiment variable ${JSON.stringify(name)}. Use ${experimentVariables.join(', ')}.`);
+}
+
+function declaredVariables(experiment: readonly ExperimentVariable[] = []): ReadonlySet<string> {
+  checkExperiment(experiment);
   // A provider reports the version of the model it was asked for, so one can't change without the other.
   return new Set(experiment.includes('requestedModel') ? [...experiment, 'modelVersion'] : experiment);
 }

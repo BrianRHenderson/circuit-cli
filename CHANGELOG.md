@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.51.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.51.0) - 2026-12-23
+
+### Added
+
+- `circuit report before.json after.json --out change.html` compares two saved reports on one page: which tests can be compared and why not, the change of each number, and for each failed trial the same trial of the other run with what differs between the two traces. See [Comparing two runs](https://brianrhenderson.github.io/circuit-cli/guide/ci#comparing-two-runs).
+- `circuit report reports --out history.html` shows every report in a folder, ordered by start time, with charts for each test. A line joins only runs that can be compared. See [Following a folder of runs](https://brianrhenderson.github.io/circuit-cli/guide/ci#following-a-folder-of-runs).
+- `--experiment <names>` for both, for what you changed on purpose. The names are those of `pairReports`.
+
+### Changed
+
+- The hint of the removed `circuit compare` names `circuit report` for two reports that already exist.
+
 ## [0.50.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.50.0) - 2026-12-23
 
 ### Added

@@ -233,6 +233,39 @@ In CI, write the page also when the tests failed. For GitHub Actions:
   run: npx circuit report reports/circuit.json --out reports/circuit.html
 ```
 
+### Comparing two runs
+
+Name two reports, the earlier one first:
+
+```sh
+npx circuit report before.json after.json --out change.html
+```
+
+A test is only compared when both runs did the same: the same input, rubric, judge, prompt, model and so on. The page says for each test whether it could be compared, and if not, why. Changed settings, another version of the test file or of Circuit, another lockfile or commit don't exclude a test, but the page names them. An edited assertion shows only there, so look at it before you trust a change. A comparable test has the change of each number. For each of its trials that failed in either run, the page has the trial with the same number from both runs, and what differs between the two traces, such as an extra tool call.
+
+When you changed something on purpose, name it. Otherwise the change you want to measure is what keeps the tests from being compared:
+
+```sh
+npx circuit report before.json after.json --experiment promptHash --out change.html
+```
+
+[Declaring the experiment](#declaring-the-experiment) has the names. When a name would make more tests comparable, the page suggests it.
+
+The pass rate is the mean of the comparable tests, so a test counts once, however many trials it had. A sum such as the cost has no change when another number of trials ran.
+
+### Following a folder of runs
+
+Keep the reports in a folder, and name the folder:
+
+```sh
+npx circuit test --output json=reports/2026-12-23.json
+npx circuit report reports --out history.html
+```
+
+The page lists the runs by their start time, whatever the files are called, and has charts of the pass rate, median time, cost and judge cost of each test. A line joins two runs that follow each other, and only when the test can be compared and both have the number, so a changed prompt or a missing run is a gap. Changed settings or an edited test file leave the line as it is, and are named under "Numbers of every run". `--experiment` works here too.
+
+The folder is the whole history: Circuit doesn't collect, move or delete reports. Reports from before Circuit 0.50.0 have no start time. They come last, and are in the table but not in the charts. For the evidence of a run, write a page of its own report.
+
 ## Reading a report in a script
 
 `circuit-cli/report` reads a saved JSON report without running a test or loading Vitest. This script prints how each case's trials ended:
@@ -289,7 +322,7 @@ A case has `disagreements` when one of its verdicts contradicts the rest of it, 
 
 ## Comparing two reports
 
-A baseline has to be saved before the run that you compare. For two reports that you already have, `pairReports` finds the cases that can be compared. It reads only the reports, so it needs no credentials and runs no tests:
+A baseline has to be saved before the run that you compare. For two reports that you already have, `circuit report` [makes a page](#comparing-two-runs). For your own checks, such as a release gate, `pairReports` finds the cases that can be compared. The page uses it too, with its defaults. It reads only the reports, so it needs no credentials and runs no tests:
 
 ```js [compare-models.mjs]
 import { loadReport, pairReports } from 'circuit-cli/report';

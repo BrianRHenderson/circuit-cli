@@ -140,6 +140,8 @@ When verdicts are mixed, the exit code follows the precedence `2` > `1` > `3` > 
 | `circuit replay <file\|dir> --check <module>` | Run a check against saved records |
 | `circuit diff <left> <right>` | Compare two saved traces |
 | `circuit report <report.json> --out <page.html>` | Write a JSON report as an [HTML page](/guide/ci#reading-a-report-in-a-browser) |
+| `circuit report <before.json> <after.json> --out <page.html>` | [Compare two runs](/guide/ci#comparing-two-runs) on a page |
+| `circuit report <folder> --out <page.html>` | [Follow a folder of runs](/guide/ci#following-a-folder-of-runs) on a page |
 | `circuit init` | Create `circuit.config.ts` and print the flag that keeps Circuit tests out of your own Vitest script |
 
 All flags: [CLI](/reference/cli).

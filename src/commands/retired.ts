@@ -26,7 +26,7 @@ const hints: ReadonlyMap<string, readonly string[]> = new Map([
     [
       'circuit compare was removed in 0.31.0.',
       'For future runs, save a baseline with circuit test --save-baseline <name>, then use circuit test --compare <name>.',
-      'This cannot compare two report files that already exist. For those, use pairReports from circuit-cli/report in a script.',
+      'For two report files that already exist, use circuit report before.json after.json --out comparison.html.',
       guide + 'ci#baselines',
       guide + 'ci#comparing-two-reports',
     ],
