@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: A file that can't be loaded is named (0.49.1)
+
+- **The runner adds the path, not `circuit list`.** `circuit test` and the reports show the same errors and had the same gap. An import that throws its own error often doesn't say which file it was.
+- **`circuit list` prints errors to stderr and keeps the array.** A script that reads `--reporter json` gets the tests that were found, and the exit code says that some are missing. **Rejected:** an object with `cases` and `errors`, because it breaks these scripts.
+- **`src/report.ts` is the `circuit-cli/report` entry point.** Every entry point's source file is now named after its import path, so the same import works in this repository and in the package. What was in that file, which writes reports and compares baselines, is in `src/run-report.ts`.
+
 ## 2026-12-23: A baseline knows the judge's task (0.49.0)
 
 - **The task is part of what identifies an evaluator.** It's hashed together with the judge and the requirement, so a task that moves to another judge is a change too. The requirement is what `pairReports` compares as the rubric: the expected value, the criterion that the judge got, and whether the check was negated. **Rejected:** a field of its own with its own reason, because the effect is the same as for another judge or criterion.

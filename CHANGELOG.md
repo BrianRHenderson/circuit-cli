@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.49.1) - 2026-12-23
+
+### Fixed
+
+- `circuit list` says why it exits with `2`. It prints the error of each test file that can't be loaded, redacted, or "No tests selected." Both go to stderr, so `--reporter json` still prints only the array. Before, it printed an empty line or a part of the tests, without a reason.
+- The error of a test file that can't be loaded, or of a suite hook, starts with the path of its test file. This also applies to the `errors` in a report.
+
 ## [0.49.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.49.0) - 2026-12-23
 
 ### Breaking changes

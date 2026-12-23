@@ -63,7 +63,7 @@ test('runs Circuit tests in each Vitest project under that project’s own confi
         result = run;
       },
     });
-    expect(result!.cases.map((c) => c.state)).toEqual(['passed', 'passed']);
+    expect(result!.cases.map((c) => c.errors[0]?.message ?? c.state)).toEqual(['passed', 'passed']);
     expect((await runner.collect('all')).cases).toHaveLength(2);
     let full: RunnerResult | undefined;
     const handle = await runner.run({

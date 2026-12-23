@@ -3,8 +3,4 @@ import { expect, test } from 'vitest';
 import { owner } from '#owner';
 
 test('b uses its own config', () =>
-  expect({ env: process.env.PACKAGE, setup: process.env.SETUP, alias: owner }).toEqual({
-    env: 'b',
-    setup: 'b',
-    alias: 'b',
-  }));
+  expect(`env ${process.env.PACKAGE}, setup ${process.env.SETUP}, alias ${owner}`).toBe('env b, setup b, alias b'));

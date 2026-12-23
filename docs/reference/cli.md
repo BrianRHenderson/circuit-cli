@@ -40,7 +40,7 @@ npx circuit list -t refund
 npx circuit list --reporter json
 ```
 
-With `--reporter json`, prints an array of `{ "file", "name" }` objects, each field redacted. An empty selection exits with `2`.
+With `--reporter json`, prints an array of `{ "file", "name" }` objects, each field redacted. When no test matches, or a test file can't be loaded, `circuit list` exits with `2` and says why on stderr. The tests that it did find are still on stdout.
 
 ### `circuit inspect <file>`
 

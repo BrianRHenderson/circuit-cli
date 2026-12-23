@@ -195,10 +195,10 @@ test('trial override', async ({run}) => {
 import { loadReport, pairReports, parseReport } from '${packageName}/report';
 const report = await loadReport('failure.json');
 console.log('failed trials:', report.cases.reduce((total, { counts }) => total + counts.failed, 0));
-const { pairs } = pairReports(report, parseReport(JSON.parse(readFileSync('failure.json', 'utf8'))));
-console.log('pairs:', pairs.length === report.cases.length);`,
+const same = parseReport(JSON.parse(readFileSync('failure.json', 'utf8')));
+console.log('matched cases:', pairReports(report, same).summary.cases.matched);`,
   );
-  assert.match(run('counts.mjs', [], dir), /failed trials: 1\npairs: true/);
+  assert.match(run('counts.mjs', [], dir), /failed trials: 1\nmatched cases: 2/);
   const failedTrial = failure.cases.find((c) => c.name === 'soft checks').report.trials[0];
   assert.equal(failedTrial.attempts[0].findings.length, 2);
   assert.equal(failedTrial.verdict, 'fail');
