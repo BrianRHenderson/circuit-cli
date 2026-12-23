@@ -33,6 +33,13 @@ const positions = new WeakMap<JudgeCase, { source: string; line: number }>();
 export function rememberPosition(item: JudgeCase, source: string, line: number) {
   positions.set(item, { source, line });
 }
+/** A copy of `item` that counts as read where `original` was. A new object, so that `item` keeps no position. */
+export function withPositionOf(original: JudgeCase, item: JudgeCase): JudgeCase {
+  const copy = { ...item };
+  const position = positions.get(original);
+  if (position) positions.set(copy, position);
+  return copy;
+}
 
 function describeCase(item: JudgeCase): LabeledCase {
   return { id: item.id, expected: item.expected, reviewed: !!item.reviewed, ...positions.get(item) };

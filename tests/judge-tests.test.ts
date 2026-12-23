@@ -19,6 +19,7 @@ import {
   type Criterion,
   type Evaluator,
   type JudgeCase,
+  type JudgeCaseConflict,
   type TestReport,
 } from '../src/index.js';
 import { fingerprint, validateExecution } from '../src/records.js';
@@ -269,6 +270,21 @@ describe('cases with the same content', () => {
     );
     expect(added.map(({ id }) => id)).toEqual(['x']);
     expect(conflicts[1]).toMatchObject({ cases: [{ id: 'x' }, { id: 'y' }] });
+  });
+
+  it('says where appended cases that disagree were read', async () => {
+    const lines = [first, { ...first, id: 'second', expected: 'fail' }].map((item) => line(item));
+    const read = parseJudgeCases(lines.join('\n'), 'bo.jsonl');
+    const conflicts: JudgeCaseConflict[] = [];
+    const added = await appendJudgeCases(join(dir, 'positions.jsonl'), read, {
+      onConflict: (conflict) => conflicts.push(conflict),
+    });
+    expect(conflicts[0]!.cases).toMatchObject([
+      { id: 'first', source: 'bo.jsonl', line: 1 },
+      { id: 'second', source: 'bo.jsonl', line: 2 },
+    ]);
+    // The added case is now in another file, so its old position would be wrong.
+    expect(lintJudgeCases([...added, read[1]!]).conflicts[0]!.cases[0]).not.toHaveProperty('source');
   });
 
   it('warns about a disagreement by default, without the content', async () => {

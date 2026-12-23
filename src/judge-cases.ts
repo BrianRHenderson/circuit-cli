@@ -12,6 +12,7 @@ import {
   conflictBetween,
   conflictMessage,
   rememberPosition,
+  withPositionOf,
   type JudgeCaseConflict,
 } from './judge-case-conflicts.js';
 import type { AnyJudge } from './judge-shape.js';
@@ -175,14 +176,15 @@ export async function appendJudgeCases(
   const ids = new Set(existing.map((item) => item.id));
   const added: JudgeCase[] = [];
   const conflicts: JudgeCaseConflict[] = [];
-  for (const item of additions.map(parseJudgeCase)) {
+  for (const original of additions) {
+    const item = parseJudgeCase(original);
     const hash = caseContentHash(item, path);
     const same = byContent.get(hash);
     if (same) {
       // With several labels in the file, a copy of any of them is only a copy.
       const conflict = same.some(({ expected }) => expected === item.expected)
         ? undefined
-        : conflictBetween([...same, item]);
+        : conflictBetween([...same, withPositionOf(original, item)]);
       if (conflict) conflicts.push(conflict);
       continue;
     }
@@ -190,7 +192,8 @@ export async function appendJudgeCases(
     ids.add(id);
     // Parsed again, because a suffix can make an ID too long.
     const addition = id === item.id ? item : parseJudgeCase({ ...item, id });
-    remember(addition, hash);
+    // Only the remembered copy has the old position: the returned case now belongs to this file.
+    remember(withPositionOf(original, addition), hash);
     added.push(addition);
   }
   // After the loop, so that a call that throws reports nothing.
