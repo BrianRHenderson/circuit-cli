@@ -2,6 +2,15 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Vitest 5 (0.52.0)
+
+- **Vitest 5 comes before 1.0.** `npm install circuit-cli` failed in a new project with npm 10, which comes with Node 20 and 22, and with npm 11 before 11.6. Vitest 4.1 sets that off, and Vitest 5 doesn't. Its new types and Node versions would also have been a breaking change soon after 1.0. **Rejected:** Vitest 4.0, which installs but gets no more fixes, and asking users for `--legacy-peer-deps`.
+- **Node 20 goes with it.** Vitest 5 doesn't support it, and it reached its end of life in April 2026. CI tests 22.12.0, the current 22, and 26.
+- **The package test runs with the npm of each Node version.** It used npm 11 to get around the crash, which hid that users couldn't.
+- **`circuit list` and `--rerun` still run the test files to find the tests.** Vitest 5 reads the code instead by default, and then sees neither the registration that stable IDs need nor an error in the file.
+- **Vitest's config isn't looked up in the folders above, as in Vitest itself.** **Rejected:** our own search, which would find a config that a plain `vitest` in the same folder ignores.
+- **The matchers are declared on `Assertion<R, T>`, and custom ones on `Matchers<R, T>`.** Vitest recommends `Matchers`, but its own `toSatisfy` would then hide the older form that Circuit still accepts.
+
 ## 2026-12-23: Pages that compare runs (0.51.0)
 
 - **Two files are compared in the order given, and a folder is ordered by start time.** The number of files never changes what an order means. **Rejected:** a pattern such as `reports/*.json`. Most shells expand it before Circuit sees it, so two matches would look like an explicit before and after, in alphabetical order. More than two files are refused, with a hint to name the folder.

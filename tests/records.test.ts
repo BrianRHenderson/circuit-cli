@@ -253,7 +253,7 @@ test('reads the steps metric of older records only when it equals modelCalls', a
   expect(() => validateExecution(older(2))).toThrow('metrics');
 });
 declare module 'vitest' {
-  interface Assertion<T = any> {
+  interface Matchers<R, T> {
     toObserveCount(n: number): Promise<void>;
   }
 }
@@ -281,6 +281,10 @@ test('collects async custom matcher results, diffs, negation and telemetry requi
   await expect(expect(run).toObserveCount(3)).rejects.toThrow('count');
   const plain = await runAgent(() => true, { input: null });
   expect(() => expect(plain).toObserveCount(0)).toThrow(InconclusiveError);
+});
+test('a matcher after `resolves` returns a promise, also for the compiler', async () => {
+  const pending: Promise<void> = expect(capture()).resolves.toHaveCalledTool('missing');
+  await expect(pending).rejects.toThrow('missing');
 });
 test('cancels hanging tools and preserves the final trace', async () => {
   const env = createEnvironment(),

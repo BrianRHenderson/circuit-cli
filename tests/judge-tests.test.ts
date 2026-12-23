@@ -23,6 +23,7 @@ import {
   type TestReport,
 } from '../src/index.js';
 import { fingerprint, validateExecution } from '../src/records.js';
+import { caseRequirement } from '../src/judge-cases.js';
 import { registerJudgeTests } from '../src/judge-tests.js';
 import { assertionScope } from '../src/matchers.js';
 import { RunBudgetCounter } from '../src/run-budget.js';
@@ -541,6 +542,15 @@ describe('a judge that disagrees', () => {
     await expect(captured.get('no-entry')!(env())).rejects.toThrow(
       'Case no-entry: judge returns-desk has no rubric entry missing.',
     );
+  });
+  it.each(['constructor', 'toString', '__proto__'])('needs a rubric entry of its own for %s', (criterion) => {
+    const item = { id: 'one', criterion } as JudgeCase;
+    expect(() => caseRequirement(returnsDesk, item)).toThrow(
+      `Case one: judge returns-desk has no rubric entry ${criterion}.`,
+    );
+    const rubric = Object.fromEntries([[criterion, { criterion: 'Answers the question.' }]]);
+    const judge = defineJudge({ name: 'own-entry', evaluator: windowChecker(), rubric });
+    expect(caseRequirement(judge, item)).toEqual({ criterion: 'Answers the question.' });
   });
 });
 

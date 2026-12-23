@@ -129,7 +129,7 @@ Name your Circuit test files to match, or change `include`.
 
 ## Next to an existing Vitest suite
 
-Circuit runs its own Vitest (4.x). If your project already has a Vitest suite, Vitest's default include also matches `*.circuit.test.ts`, so plain `vitest` would load Circuit files under your Vitest too.
+Circuit runs its own Vitest (5.x), also when your project has another version. If your project already has a Vitest suite, Vitest's default include also matches `*.circuit.test.ts`, so plain `vitest` would load Circuit files under your Vitest too.
 
 Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vitest config, so an `exclude` there would hide its own files from Circuit as well:
 

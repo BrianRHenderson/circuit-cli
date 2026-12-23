@@ -13,10 +13,12 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
         node: [22]
-        # The oldest Node that package.json allows, on one system.
+        # The oldest Node that package.json allows and the newest line, on one system.
         include:
           - os: ubuntu-latest
-            node: 20.19.0
+            node: 22.12.0
+          - os: ubuntu-latest
+            node: 26
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,5 +28,5 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      # Node 22's bundled npm 10 can crash resolving Vitest peers (edgesOut).
-      - run: npm exec --yes --package=npm@11.21.3 -- npm run test:package
+      # With the npm that comes with each Node, as most users have it.
+      - run: npm run test:package
