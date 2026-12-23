@@ -200,7 +200,7 @@ Different fixtures, settings and sample sizes can move results. Use enough trial
 
 ### Baselines from another version
 
-A baseline has a format number. When an upgrade of Circuit changes the format, `--compare` stops before the run and says so. Save the baseline again:
+A baseline has a format number, and any minor release can change it. [Baselines aren't part of what 1.x keeps](/guide/compatibility#files-from-another-version). `--compare` then stops before the run and says so. Save the baseline again, from a version of your agent that you trust:
 
 ```sh
 npx circuit test --save-baseline main --update-baseline
@@ -265,6 +265,18 @@ npx circuit report reports --out history.html
 The page lists the runs by their start time, whatever the files are called, and has charts of the pass rate, median time, cost and judge cost of each test. A line joins two runs that follow each other, and only when the test can be compared and both have the number, so a changed prompt or a missing run is a gap. Changed settings or an edited test file leave the line as it is, and are named under "Numbers of every run". `--experiment` works here too.
 
 The folder is the whole history: Circuit doesn't collect, move or delete reports. Reports from before Circuit 0.50.0 have no start time. They come last, and are in the table but not in the charts. For the evidence of a run, write a page of its own report.
+
+### How large it gets
+
+The JSON report has every trial, about 5 kB for an agent with two tool calls and a short answer. A page has the evidence of the trials that didn't pass only, so it stays small until much fails. Measured with 100 tests of an offline agent, Circuit 1.0.0-rc.1, Node 22 and 4 cores, as the median of 5 runs:
+
+| Trials per test | `circuit test` | Memory | JSON report | Page, one failing test |
+| --- | --- | --- | --- | --- |
+| 1 | 1.1 s | 270 MB | 0.6 MB | 0.04 MB |
+| 10 | 2.9 s | 320 MB | 4.8 MB | 0.06 MB |
+| 100 | 20 s | 540 MB | 47 MB | 0.24 MB |
+
+When all 10,000 trials failed, the page had 20 MB and took 2.5 seconds to open. The page of a folder with 100 reports of 4.8 MB took 27 seconds to write and had 4.9 MB.
 
 ## Reading a report in a script
 

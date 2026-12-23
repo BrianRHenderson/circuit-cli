@@ -16,7 +16,7 @@ description: Circuit is a local-first test framework for TypeScript AI agents, b
 </div>
 
 ::: tip Versioning
-Circuit follows semantic versioning. While it's on 0.x, a minor release (0.1 → 0.2) may include breaking changes. Read the [changelog](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md) before upgrading.
+Circuit follows semantic versioning. [Compatibility and upgrades](/guide/compatibility) says what stays the same during 1.x, and how to upgrade from 0.x.
 :::
 
 ## What is Circuit?

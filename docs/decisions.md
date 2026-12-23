@@ -2,6 +2,14 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: What 1.x keeps (1.0.0-rc.1)
+
+- **A release candidate first.** The compatibility page is a promise, so people can try it and object before it holds. The code is the same as in 0.53.0.
+- **Baselines aren't covered.** Circuit reads one baseline format, its own, and any minor release can change it. **Rejected:** reading older formats or converting them, because a comparison with half of the evidence is worse than none.
+- **A fix for a run that passed by mistake can come in a minor release.** Otherwise a missed failure would have to stay until 2.0.
+- **`toSatisfy(criterion)` stays until 2.0.** **Rejected:** removing it before 1.0. It costs a few lines, and suites from 0.8.0 use it.
+- **The package test follows the documentation.** It takes the first project's files from the quickstart page, and upgrades projects of 0.8.0 and 0.42.0 as the compatibility page says. Both versions are fixed, because npm's tags will move on. It packs once, so every check uses the same file, and prints its hash.
+
 ## 2026-12-23: Runs that checked nothing (0.53.0)
 
 - **A matcher that is still checking when the test function returns is an error.** Its result would come after the verdict. Vitest 5 does the same for `resolves` and `rejects`, but not for async custom matchers, which `toMeetCriterion` is too. **Rejected:** waiting for the result, which hides the missing `await`: the test goes on before the check is done, and `soft` and `try` don't see its failure.

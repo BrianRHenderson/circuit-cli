@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0-rc.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.1) - 2026-12-23
+
+The release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@next`. The code is the same as in 0.53.0.
+
+### Added
+
+- [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) says what stays the same during 1.x, which files each version reads, and how to upgrade from 0.8.0 and 0.42.0. Baselines aren't covered: save them again when Circuit says so.
+
+### Changed
+
+- `expect(record).toSatisfy(criterion)`, deprecated since 0.4.0, stays until 2.0.
+
 ## [0.53.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.0) - 2026-12-23
 
 ### Breaking changes
