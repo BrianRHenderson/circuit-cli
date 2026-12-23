@@ -281,7 +281,7 @@ List what you changed on purpose in `experiment`. Any other difference excludes 
 
 The agent's input, how it was run, the rubric, the judge and the [task](/guide/judges#the-task-under-test) that the judge got have to be the same, and can't be declared. The report has only a hash of the task. To compare judges, [run both over one case file](/guide/judge-tests#comparing-judge-versions).
 
-The `workload` field is how the inputs were run: in which share of the trials, and in which order inside a trial. Three trials with one easy and two hard inputs can't be compared with two easy ones and one hard one, although both have the same inputs. The number of trials and their order don't matter, so repeating every input ten times is fine. Neither does the order of runs that overlapped. What your agent does inside a run, such as its choice of tools, isn't compared.
+The `workload` field is how the inputs were run: in which share of the trials, and in which order inside a trial. Three trials with one easy and two hard inputs can't be compared with two easy ones and one hard one, although both have the same inputs. The number of trials and their order don't matter, so repeating every input ten times is fine. The order of runs that overlapped doesn't matter either, but the runs before and after them still have to come in the same order. What your agent does inside a run, such as its choice of tools, isn't compared.
 
 If the model is part of your `fixture`, its hash differs as well, and a hash can't show which part changed. Declare both: `experiment: ['requestedModel', 'fixture']`. The recorded input is still compared.
 

@@ -14,23 +14,45 @@ export interface TrialRun {
   steps: Step[];
   /** Only a trial that passed is known to have got through the whole test. Others may have stopped early. */
   complete: boolean;
-  /** False when some runs overlapped, so that the order they are listed in means nothing. */
-  ordered: boolean;
+  /**
+   * The steps in groups, by the index after the last one of each. A group is a single run, or runs that
+   * overlapped, whose order means nothing. Each group started after the one before it had finished.
+   */
+  groupEnds: number[];
 }
 
-function overlaps(records: readonly Execution[]) {
-  const times = records.map(({ startedAt, finishedAt }) => [Date.parse(startedAt), Date.parse(finishedAt)] as const);
-  // Runs that follow each other can share a millisecond, so touching isn't overlapping.
-  return times.some(([start, end], i) => times.slice(0, i).some(([from, to]) => start < to && from < end));
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const sortKey = ({ input, conditions }: Step) => JSON.stringify([input, conditions]);
+
+/** Where every earlier run had finished before any later one started. Records are listed as they finish. */
+function groupEndsOf(records: readonly Execution[]) {
+  const starts = records.map(({ startedAt }) => Date.parse(startedAt));
+  const ends = records.map(({ finishedAt }) => Date.parse(finishedAt));
+  const firstStartFrom = [...starts, Infinity];
+  for (let i = starts.length - 1; i >= 0; i--) firstStartFrom[i] = Math.min(starts[i]!, firstStartFrom[i + 1]!);
+  let lastEnd = -Infinity;
+  return ends.flatMap((end, i) => {
+    lastEnd = Math.max(lastEnd, end);
+    // Runs that follow each other can share a millisecond, so touching isn't overlapping.
+    return lastEnd <= firstStartFrom[i + 1]! ? [i + 1] : [];
+  });
 }
+
+const groupsOf = <T>(items: readonly T[], groupEnds: readonly number[]) =>
+  groupEnds.map((end, i) => items.slice(groupEnds[i - 1] ?? 0, end));
 
 function trialRun({ attempts, verdict }: SavedTrial, conditionsOf: (record: Execution) => Conditions): TrialRun {
   const { records } = attempts.at(-1)!;
+  const groupEnds = groupEndsOf(records);
   const steps = records.map((record) => ({
     input: record.inputAvailable ? fingerprint(record.input) : null,
     conditions: conditionsOf(record),
   }));
-  return { steps, complete: verdict === 'pass', ordered: !overlaps(records) };
+  // One order for runs that overlapped, so that equal trials look equal.
+  const sorted = groupsOf(steps, groupEnds).flatMap((group) =>
+    group.sort((a, b) => compareText(sortKey(a), sortKey(b))),
+  );
+  return { steps: sorted, complete: verdict === 'pass', groupEnds };
 }
 
 /** What each planned trial ran. One without an outcome may have run anything. */
@@ -38,7 +60,7 @@ export function trialRuns(saved: SavedCase, conditionsOf: (record: Execution) =>
   const lost = Array.from({ length: Math.max(0, saved.counts.missing) }, () => ({
     steps: [],
     complete: false,
-    ordered: true,
+    groupEnds: [],
   }));
   return [...saved.trials.map((trial) => trialRun(trial, conditionsOf)), ...lost];
 }
@@ -48,9 +70,10 @@ const greatestDivisor = (a: number, b: number): number => (b ? greatestDivisor(b
 /** Each sequence of inputs, as the share of the trials that ran it and a hash. */
 export function workloadFingerprints(runs: readonly TrialRun[]): string[] {
   const counts = new Map<string, number>();
-  for (const { steps, ordered } of runs) {
+  for (const { steps, groupEnds } of runs) {
     const inputs = steps.map(({ input }) => input);
-    const hash = fingerprint(ordered ? inputs : { overlapping: inputs.map(String).sort() });
+    const groups = groupsOf(inputs, groupEnds);
+    const hash = fingerprint(groups.map((group) => (group.length === 1 ? group[0]! : { overlapping: group })));
     counts.set(hash, (counts.get(hash) ?? 0) + 1);
   }
   return [...counts]
@@ -75,15 +98,20 @@ function fitsInAnyOrder(short: readonly Step[], long: readonly Step[], fits: (a:
 
 /** Whether one trial's runs are the start of the other's, or all of them. A condition that a record lacks fits any. */
 function startsLike(short: TrialRun, long: TrialRun, fields: readonly string[]) {
-  const ordered = short.ordered && long.ordered;
   const fits = (a: Step, b: Step) =>
     (a.input === b.input || a.input === null || b.input === null) &&
     fields.every((field) => {
       const [left, right] = [a.conditions[field] ?? null, b.conditions[field] ?? null];
       return left === right || left === null || right === null;
     });
-  if (ordered) return short.steps.every((step, i) => fits(step, long.steps[i]!));
-  return fitsInAnyOrder(short.steps, long.steps, fits);
+  // An order counts only where both trials have it: runs can overlap in one and just miss it in the other.
+  const { length } = short.steps;
+  const shared = long.groupEnds.filter((end) => end < length && short.groupEnds.includes(end));
+  // The short trial may have stopped in the middle of a group.
+  const last = long.groupEnds.find((end) => end >= length) ?? 0;
+  const shortGroups = groupsOf(short.steps, [...shared, length]);
+  const longGroups = groupsOf(long.steps, [...shared, last]);
+  return shortGroups.every((group, i) => fitsInAnyOrder(group, longGroups[i]!, fits));
 }
 
 /**
@@ -155,7 +183,7 @@ function kindsOf(runs: readonly TrialRun[], fields: readonly string[]) {
       input,
       ...fields.map((field) => conditions[field] ?? null),
     ]);
-    const key = JSON.stringify([run.complete, run.ordered, steps]);
+    const key = JSON.stringify([run.complete, run.groupEnds, steps]);
     const kind = kinds.get(key);
     if (kind) kind.count++;
     else kinds.set(key, { run, count: 1 });

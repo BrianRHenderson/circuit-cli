@@ -326,6 +326,13 @@ describe('how the inputs were run', () => {
       expect((await compareFrom(0, once('a b'), once('b a'))).status).toBe('matched');
     });
 
+    it('still compares the order of the other runs', async () => {
+      const sameStart = await compareFrom(2, once('write check a b'), once('write check b a'));
+      expect(sameStart.status).toBe('matched');
+      const result = await compareFrom(2, once('write check a b'), once('check write a b'));
+      expect(result).toMatchObject({ status: 'changed', reasons: changed });
+    });
+
     it('finds the counterparts when a run without a model fits several', async () => {
       const cases = await Promise.all([workloadCase(once('q:A q:B q:B')), workloadCase(once('q q:A q:B'))]);
       for (const item of cases)
