@@ -10,6 +10,7 @@ jobs:
   checks:
     name: checks (${{ matrix.os }}${{ matrix.node != 22 && format(', Node {0}', matrix.node) || '' }})
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         node: [22]
@@ -25,7 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: corepack enable
+      # Not Corepack: the one in Node 22.12.0 refuses pnpm's signature, and Node 26 has none.
+      - run: npm install --global $(node -p "require('./package.json').packageManager")
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       # With the npm that comes with each Node, as most users have it.
