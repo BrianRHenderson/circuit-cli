@@ -224,6 +224,8 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
   const noted = (['config', 'test'] as const).filter(
     (field) => fingerprints.before[field].join() !== fingerprints.after[field].join(),
   );
+  // A field can lack a value in one run and have been reassigned in others. The reason says more.
+  const excluding = new Set<string>(reasons.map(({ field }) => field));
   return {
     id: before.id,
     name: after.name,
@@ -234,7 +236,7 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
         : 'uncertain',
     reasons,
     allowed,
-    unverified,
+    unverified: unverified.filter((field) => !excluding.has(field)),
     noted,
     before,
     after,

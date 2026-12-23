@@ -348,6 +348,12 @@ describe('how the inputs were run', () => {
     });
   });
 
+  it("doesn't call a field that excludes the pair unverified as well", async () => {
+    const { pairs } = await compare(once('left:A right:B other'), once('left:B right:A other'));
+    expect(pairs[0]!.reasons).toEqual([{ field: 'requestedModel', problem: 'reassigned' }]);
+    expect(pairs[0]!.unverified).not.toContain('requestedModel');
+  });
+
   it('counts only the last attempt of a retried trial, and shows shares without inputs', async () => {
     const [plain, retried] = await Promise.all([workloadCase(each('one two two')), workloadCase(each('one two two'))]);
     const [first] = retried.report.trials[0].attempts;
