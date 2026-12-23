@@ -283,6 +283,7 @@ test('collects async custom matcher results, diffs, negation and telemetry requi
   expect(() => expect(plain).toObserveCount(0)).toThrow(InconclusiveError);
 });
 test('a matcher after `resolves` returns a promise, also for the compiler', async () => {
+  // With a wrong return type, the type check fails on this line, not the test.
   const pending: Promise<void> = expect(capture()).resolves.toHaveCalledTool('missing');
   await expect(pending).rejects.toThrow('missing');
 });

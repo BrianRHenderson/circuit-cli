@@ -40,7 +40,7 @@ test('starts by looking up the order', async ({ run, tools }) => {
 });
 ```
 
-TypeScript has to find the same Vitest as Circuit for this declaration. If your project has a Vitest of its own, it needs version 5 too. With an older one, the matcher works but its type is missing.
+If your project has a Vitest of its own, it needs version 5 for this declaration, or TypeScript reports an error on it. The tests themselves always run on Circuit's Vitest.
 
 ::: tip Register once
 Put matchers in a module and import it from a Vitest [setup file](https://vitest.dev/config/#setupfiles) so every test file gets them.

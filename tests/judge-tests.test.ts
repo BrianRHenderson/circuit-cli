@@ -509,7 +509,15 @@ writeFileSync(
       expected: 'fail',
       reviewed: true,
     },
-    { id: 'no-entry', criterion: 'missing', input: 'q', output: 'a', expected: 'pass', reviewed: true },
+    // The last three are keys that every object inherits.
+    ...['missing', 'constructor', 'toString', '__proto__'].map((criterion) => ({
+      id: 'no-' + criterion,
+      criterion,
+      input: 'q',
+      output: 'a',
+      expected: 'pass',
+      reviewed: true,
+    })),
   ]
     .map((item) => JSON.stringify(item))
     .join('\n'),
@@ -538,16 +546,16 @@ describe('a judge that disagrees', () => {
     );
     expect(target.findings[0]).toMatchObject({ matcher: 'judge', verdict: 'fail', expected: 'fail', actual: 'pass' });
   });
-  it('names a rubric key the judge lacks', async () => {
-    await expect(captured.get('no-entry')!(env())).rejects.toThrow(
-      'Case no-entry: judge returns-desk has no rubric entry missing.',
-    );
-  });
-  it.each(['constructor', 'toString', '__proto__'])('needs a rubric entry of its own for %s', (criterion) => {
+  it.each(['missing', 'constructor', 'toString', '__proto__'])(
+    'names the rubric key %s the judge lacks',
+    async (key) => {
+      await expect(captured.get('no-' + key)!(env())).rejects.toThrow(
+        `Case no-${key}: judge returns-desk has no rubric entry ${key}.`,
+      );
+    },
+  );
+  it.each(['constructor', '__proto__'])('finds a rubric entry named %s', (criterion) => {
     const item = { id: 'one', criterion } as JudgeCase;
-    expect(() => caseRequirement(returnsDesk, item)).toThrow(
-      `Case one: judge returns-desk has no rubric entry ${criterion}.`,
-    );
     const rubric = Object.fromEntries([[criterion, { criterion: 'Answers the question.' }]]);
     const judge = defineJudge({ name: 'own-entry', evaluator: windowChecker(), rubric });
     expect(caseRequirement(judge, item)).toEqual({ criterion: 'Answers the question.' });

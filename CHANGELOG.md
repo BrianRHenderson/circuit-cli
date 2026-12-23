@@ -5,9 +5,9 @@
 ### Breaking changes
 
 - Circuit runs Vitest 5, which needs Node.js 22.12 or later on 22.x, 24, or 26 and later. Node 20 is no longer supported. It reached its end of life in April 2026.
-- Declare the types of custom matchers on `Matchers<R, T>` in place of `Assertion<T>`. If your project has a Vitest of its own, update it to version 5 as well, or TypeScript doesn't find these types. See [Custom matchers](https://brianrhenderson.github.io/circuit-cli/guide/custom-matchers).
-- Vitest no longer looks for its config in the folders above. If you run `circuit test` from a subfolder, pass the config, such as `--config ../vitest.config.ts`. Without it, your aliases and setup files are missing.
-- A text that `$name` puts into the title of `test.each`, `test.for` or `describe.each` has no quotes: `row a` instead of `row 'a'`. The stable ID changes with the title, so such tests don't match older reports and baselines. Rows with an `id`, such as those of a dataset, keep their IDs.
+- Declare the types of custom matchers on `Matchers<R, T>` in place of `Assertion<T>`. If your project has a Vitest of its own, update it to version 5 as well, or TypeScript reports an error on the declaration. See [Custom matchers](https://brianrhenderson.github.io/circuit-cli/guide/custom-matchers).
+- Vitest no longer looks for its config in the folders above. From a subfolder, name the project's folder: `circuit test --root .. sub/` runs the tests in `sub` with the config above it. Without `--root`, your aliases and setup files are missing.
+- A text that `$name` puts into the title of `test.each`, `test.for` or `describe.each` has no quotes: `row a` instead of `row 'a'`. The stable ID changes with the title, so such tests don't match older reports and baselines. Save their baselines again after the upgrade. Until then, a comparison lists these tests as missing and as added, doesn't compare them, and still passes. Rows with an `id`, such as those of a dataset, keep their IDs.
 - Vitest's own changes apply to your tests too. The ones you are most likely to notice: a test with an `expect(...).resolves` or `.rejects` that isn't awaited is an error, `-t` matches names joined with ` > `, `clearMocks` is on, and inline `projects` inherit the root config. See [Vitest's migration guide](https://vitest.dev/guide/migration).
 
 ### Fixed

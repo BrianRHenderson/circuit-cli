@@ -8,7 +8,8 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **Node 20 goes with it.** Vitest 5 doesn't support it, and it reached its end of life in April 2026. CI tests 22.12.0, the current 22, and 26.
 - **The package test runs with the npm of each Node version.** It used npm 11 to get around the crash, which hid that users couldn't.
 - **`circuit list` and `--rerun` still run the test files to find the tests.** Vitest 5 reads the code instead by default, and then sees neither the registration that stable IDs need nor an error in the file.
-- **Vitest's config isn't looked up in the folders above, as in Vitest itself.** **Rejected:** our own search, which would find a config that a plain `vitest` in the same folder ignores.
+- **Vitest's config isn't looked up in the folders above, as in Vitest itself.** From a subfolder, `--root ..` is the way. **Rejected:** our own search, which would find a config that a plain `vitest` in the same folder ignores, and recommending `--config ../vitest.config.ts`, because relative setup files are then looked up in the subfolder.
+- **Stable IDs follow Vitest's new titles.** A text from `$name` has lost its quotes, so the ID of such a test changes once. **Rejected:** putting the quotes back for the ID, which would then never match the title.
 - **The matchers are declared on `Assertion<R, T>`, and custom ones on `Matchers<R, T>`.** Vitest recommends `Matchers`, but its own `toSatisfy` would then hide the older form that Circuit still accepts.
 
 ## 2026-12-23: Pages that compare runs (0.51.0)
