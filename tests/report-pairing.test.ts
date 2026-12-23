@@ -330,6 +330,24 @@ describe('missing evidence', () => {
     });
   });
 
+  it('still says that a task was redacted when another verdict has no fingerprint', async () => {
+    const [left, right] = await Promise.all(
+      ['amber', 'olive'].map(async (secret) => {
+        const item = await savedCase({ task: `say ${secret}`, redaction: { secrets: [secret] } });
+        const { findings } = item.report.trials[0]!.attempts[0]!;
+        // As from a custom matcher that calls `evaluate` itself.
+        const { taskFingerprint, ...evaluation } = findings[0]!.evaluation!;
+        expect(taskFingerprint).toMatchObject({ redacted: true });
+        findings.push({ ...findings[0]!, evaluation });
+        return saved(item);
+      }),
+    );
+    expect(pairReports(left!, right!).pairs[0]).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'task', problem: 'redacted' }],
+    });
+  });
+
   it('says when an evaluator has no judge hash', async () => {
     const plain = { judge: evaluator('judge-1') };
     const result = await pair(plain, plain);

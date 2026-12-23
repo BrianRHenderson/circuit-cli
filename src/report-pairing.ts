@@ -136,9 +136,7 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
   function task(): FieldResult {
     if (!judged.before && !judged.after) return judging('judge');
     if (!judged.before || !judged.after) return 'missing';
-    const [left, right] = [fingerprints.before.task, fingerprints.after.task];
-    const result = compareValues(left, right, ended);
-    return result === 'same' && partly.some((fields) => fields.has('task')) ? 'missing' : result;
+    return compareValues(fingerprints.before.task, fingerprints.after.task, ended);
   }
   const special = { rubric: () => judging('rubric'), judge: () => judging('judge'), task };
   const isSpecial = (field: ComparedField): field is keyof typeof special => Object.hasOwn(special, field);
@@ -147,7 +145,8 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
     const result = isSpecial(field) ? special[field]() : compareValues(left, right, ended);
     if (result !== 'same') return result;
     if (redacted.has(field)) return 'redacted';
-    const known = isSpecial(field) || (left.length && !partly.some((fields) => fields.has(field)));
+    // After redaction, which excludes the pair: a missing value elsewhere in the case can't make up for it.
+    const known = (isSpecial(field) || left.length) && !partly.some((fields) => fields.has(field));
     return known ? 'same' : 'missing';
   };
 }
