@@ -309,12 +309,36 @@ describe('how the inputs were run', () => {
     });
   });
 
-  it('ignores the order of runs that overlapped', async () => {
-    const cases = await Promise.all([workloadCase(once('a b')), workloadCase(once('b a'))]);
-    for (const item of cases)
-      for (const record of item.report.trials[0].attempts[0].records)
+  describe('with runs that overlapped', () => {
+    /** Makes the runs from this position on overlap. The ones before it still follow each other. */
+    function overlapFrom(item: RawCase, position: number) {
+      for (const record of item.report.trials[0].attempts[0].records.slice(position))
         record.finishedAt = new Date(Date.parse(record.startedAt) + 5000).toISOString();
-    expect(pairReports(saved(cases[0]!), saved(cases[1]!)).pairs[0]!.status).toBe('matched');
+      return item;
+    }
+    async function compareFrom(position: number, before: Trial[], after: Trial[], options?: PairOptions) {
+      const cases = await Promise.all([workloadCase(before), workloadCase(after)]);
+      const [left, right] = cases.map((item) => saved(overlapFrom(item, position)));
+      return pairReports(left!, right!, options).pairs[0]!;
+    }
+
+    it('ignores their order', async () => {
+      expect((await compareFrom(0, once('a b'), once('b a'))).status).toBe('matched');
+    });
+
+    it('finds the counterparts when a run without a model fits several', async () => {
+      const cases = await Promise.all([workloadCase(once('q:A q:B q:B')), workloadCase(once('q q:A q:B'))]);
+      for (const item of cases)
+        overlapFrom(item, 0).report.trials[0].attempts[0].records.forEach((record: any, i: number) => {
+          record.provenance = { ...record.provenance, promptHash: `prompt-${i}` };
+        });
+      const [left, right] = cases.map((item) => saved(item));
+      // The prompts list the run without a model first, where taking the first that fits would use it up.
+      expect(pairReports(left!, right!, { experiment: ['promptHash'] }).pairs[0]).toMatchObject({
+        reasons: [],
+        status: 'matched',
+      });
+    });
   });
 
   it('counts only the last attempt of a retried trial, and shows shares without inputs', async () => {

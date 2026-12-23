@@ -18,9 +18,6 @@ export interface TrialRun {
   ordered: boolean;
 }
 
-const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-const sortKey = ({ input, conditions }: Step) => JSON.stringify([input, conditions]);
-
 function overlaps(records: readonly Execution[]) {
   const times = records.map(({ startedAt, finishedAt }) => [Date.parse(startedAt), Date.parse(finishedAt)] as const);
   // Runs that follow each other can share a millisecond, so touching isn't overlapping.
@@ -64,6 +61,18 @@ export function workloadFingerprints(runs: readonly TrialRun[]): string[] {
     .sort();
 }
 
+/** Whether each of the short list's runs can have its own counterpart in the long one, in any order. */
+function fitsInAnyOrder(short: readonly Step[], long: readonly Step[], fits: (a: Step, b: Step) => boolean) {
+  if (long.length === 1) return short.every((step) => fits(step, long[0]!));
+  // What the short list doesn't have may be anything, so one more row takes the rest of the long one.
+  const table = [...short.map((step) => long.map((other) => fits(step, other))), long.map(() => true)];
+  return canPairAll(
+    table,
+    [...short.map(() => 1), long.length - short.length],
+    long.map(() => 1),
+  );
+}
+
 /** Whether one trial's runs are the start of the other's, or all of them. A condition that a record lacks fits any. */
 function startsLike(short: TrialRun, long: TrialRun, fields: readonly string[]) {
   const ordered = short.ordered && long.ordered;
@@ -74,20 +83,14 @@ function startsLike(short: TrialRun, long: TrialRun, fields: readonly string[]) 
       return left === right || left === null || right === null;
     });
   if (ordered) return short.steps.every((step, i) => fits(step, long.steps[i]!));
-  const left = [...long.steps].sort((a, b) => compareText(sortKey(a), sortKey(b)));
-  return [...short.steps]
-    .sort((a, b) => compareText(sortKey(a), sortKey(b)))
-    .every((step) => {
-      const index = left.findIndex((other) => fits(step, other));
-      if (index >= 0) left.splice(index, 1);
-      return index >= 0;
-    });
+  return fitsInAnyOrder(short.steps, long.steps, fits);
 }
 
 /**
- * Whether every trial can be given a counterpart on the other side, when each side counts as a whole
- * however many trials it has. `fit` says which kinds of trial can be counterparts, and the counts how many
- * there are of each kind. A maximum flow: each kind sends or takes its share along the pairs that fit.
+ * Whether everything can be given a counterpart on the other side, when each side counts as a whole
+ * however many it has. Used for the trials of two cases, and for overlapping runs of two trials. `fit` says
+ * which kinds can be counterparts, and the counts how many there are of each kind. A maximum flow: each
+ * kind sends or takes its share along the pairs that fit.
  */
 function canPairAll(
   fit: readonly (readonly boolean[])[],
