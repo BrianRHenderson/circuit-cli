@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { TestReport } from '../src/index.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 let sandbox: CliSandbox | undefined;
@@ -20,6 +21,41 @@ beforeAll(() => {
   write(
     'floating.test.js',
     "import { test } from './dist/index.js';\nPromise.reject(Error('Too late'));\ntest('a', () => {});",
+  );
+  const matcher = `import { defineMatcher, expect, test } from './dist/index.js';
+     const later = (value, ms = 200) => new Promise((resolve) => setTimeout(resolve, ms, value));
+     defineMatcher('toFail', {
+       check: async (_record, ms) => (ms && (await later(0, ms)), { pass: false, expected: 1, actual: 2, explanation: 'No' }),
+     });
+     const start = (run) => run(() => 'answer', { input: 'question' });\n`;
+  write(
+    'awaiting.test.js',
+    `${matcher}
+     const judge = { evaluate: ({ events }) => later({
+       verdict: 'fail', criterion: 'Good', explanation: 'Bad', evidence: [{ eventId: events.at(-1).id }],
+       evaluator: { provider: 'local', model: 'judge' },
+     }) };
+     test('judge', async ({ run }) => { expect(await start(run)).toMeetCriterion('Good', judge); });
+     test('judge, awaited', async ({ run }) => { await expect(await start(run)).toMeetCriterion('Good', judge); });
+     test('would pass', async ({ run }) => { expect(await start(run)).not.toFail(200); });
+     test('twice', async ({ run }) => {
+       const r = await start(run);
+       expect(r).not.toFail(5);
+       expect(r).not.toFail(200);
+       await later(0, 50);
+     });
+     test('in soft', async ({ run, soft }) => { const r = await start(run); await soft(() => { expect(r).toFail(200); }); });
+     test('soft', async ({ run, soft }) => { const r = await start(run); soft(() => expect(r).toFail(0)); });
+     test('soft, sync', ({ soft }) => { soft(() => { expect(1).toBe(1); }); });
+     test('all', async ({ run }) => {
+       const r = await start(run);
+       await Promise.all([expect(r).not.toFail(5), expect(r).not.toFail(20)]);
+     });`,
+  );
+  write(
+    'early.test.js',
+    `${matcher}
+     test('early', async ({ run }) => { expect(await start(run)).toFail(0); await later(0, 50); });`,
   );
 }, 60000);
 afterAll(() => sandbox?.remove());
@@ -61,4 +97,37 @@ test('an error outside a test names its file in the report', { timeout: 60000 },
     '<dir>/floating.test.js: Too late',
     '<dir>/hook.test.js: No database',
   ]);
+});
+
+test('a check that nobody awaits is an error, whatever its result would be', { timeout: 60000 }, () => {
+  const { status, stdout } = run('test', 'awaiting.test.js', '--reporter', 'json');
+  expect(status).toBe(2);
+  const { cases } = JSON.parse(stdout) as { cases: { name: string; verdict: string; report: TestReport }[] };
+  const lost = (name: string) =>
+    `${name} was not awaited, so its result is lost. Await it, and the function that calls it.`;
+  expect(cases.map((c) => [c.name, c.verdict, c.verdict === 'error' ? c.report.trials[0]!.error : ''])).toEqual([
+    ['judge', 'error', lost('toMeetCriterion')],
+    ['judge, awaited', 'fail', ''],
+    ['would pass', 'error', lost('toFail')],
+    ['twice', 'error', lost('toFail')],
+    ['in soft', 'error', lost('toFail')],
+    ['soft', 'error', lost('soft')],
+    ['soft, sync', 'pass', ''],
+    ['all', 'pass', ''],
+  ]);
+});
+
+test('a matcher that nobody awaits but fails before the test returns gives exit code 2', { timeout: 60000 }, () => {
+  const { status, stdout } = run('test', 'early.test.js', '--reporter', 'json');
+  expect(status).toBe(2);
+  expect(JSON.parse(stdout).errors).toEqual(['<dir>/early.test.js: Expected No Expected 1, observed 2']);
+});
+
+test('a -t pattern counts capitals, as Vitest does', { timeout: 60000 }, () => {
+  const select = (pattern: string) => {
+    const { status, stdout } = run('test', 'valid.test.js', '-t', pattern, '--reporter', 'json');
+    return { status, errors: JSON.parse(stdout).errors };
+  };
+  expect(select('refunds')).toEqual({ status: 0, errors: [] });
+  expect(select('REFUNDS')).toEqual({ status: 2, errors: ['No tests selected.'] });
 });

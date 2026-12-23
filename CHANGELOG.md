@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.53.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.0) - 2026-12-23
+
+### Breaking changes
+
+Both of these let a run pass that had checked nothing. Suites that relied on them now exit with `2`.
+
+- A test that returns while `toMeetCriterion`, an async custom matcher or `soft` is still checking is an error, and the message names it. Without `await`, the result came after the verdict, so a check that failed counted as passed.
+- `-t` with a pattern that differs from the test names only in its capitals is an error, `No tests selected.` It ran nothing and exited with `0`.
+
 ## [0.52.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.52.0) - 2026-12-23
 
 ### Breaking changes

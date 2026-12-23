@@ -119,7 +119,7 @@ These apply to `test` and `list`, and `--env-file` and `--circuit-config` also t
 
 | Flag | Config key | Description |
 | --- | --- | --- |
-| `-t <pattern>` | | Only tests whose name matches the pattern |
+| `-t <pattern>` | | Only tests whose name matches the pattern, a regular expression. Capitals count, and a pattern that no name matches is an error |
 | `--watch` | | Re-run on file changes. Press `q` or Ctrl+C to stop. |
 | `--project <name>` | | Run one Vitest project |
 | `--mode <mock\|live>` | `mode` | Dependency mode |

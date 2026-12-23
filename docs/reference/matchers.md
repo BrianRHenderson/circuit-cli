@@ -97,7 +97,7 @@ Failure messages include invalid JSON paths.
 
 ### `toMeetCriterion(criterion, evaluator?)`
 
-Asks an evaluator whether the record satisfies `criterion`, a string or [requirement object](/guide/evaluation#requirements). Uses the test's `evaluator` option when none is passed. Must be awaited.
+Asks an evaluator whether the record satisfies `criterion`, a string or [requirement object](/guide/evaluation#requirements). Uses the test's `evaluator` option when none is passed. Must be awaited: a test that returns while the judge is still working is an error.
 
 ```ts
 await expect(record).toMeetCriterion('Explains the return window', judge);

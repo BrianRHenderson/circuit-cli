@@ -37,6 +37,11 @@ export interface Finding {
 }
 export interface AssertionScope {
   findings: Finding[];
+  /**
+   * The matchers and `soft` checks that haven't finished. One left when the test function returns
+   * wasn't awaited. One object per call, because a test can use a matcher twice.
+   */
+  running?: Set<{ name: string }>;
   redaction?: Redaction;
   evaluator?: Evaluator;
   /** Aborts when the trial ends. Passed to evaluators, so a slow judge stops with its trial. */
@@ -427,7 +432,10 @@ function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => b
     } catch (error) {
       return fail(error);
     }
-    return result instanceof Promise ? result.then(finish, fail) : finish(result);
+    if (!(result instanceof Promise)) return finish(result);
+    const call = { name: matcher };
+    scope?.running?.add(call);
+    return result.finally(() => scope?.running?.delete(call)).then(finish, fail);
   };
 }
 const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion, isCriticalRequirement);

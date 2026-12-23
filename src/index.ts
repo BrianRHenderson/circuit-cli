@@ -18,7 +18,7 @@ import { workerSettings } from './runner/vitest-settings.js';
 import { testArtifacts } from './test-artifacts.js';
 import type { Evaluator } from './evaluation.js';
 import { redact, redactRecord } from './redaction.js';
-import { assertionScope, InconclusiveError } from './matchers.js';
+import { assertionScope, InconclusiveError, type AssertionScope } from './matchers.js';
 import { resolveConfig, type CircuitConfig, type Config } from './config.js';
 import { markLive } from './unused-scripts.js';
 import {
@@ -196,6 +196,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           env.budgets = [ledger];
           if (runBudgetEndpoint) env.runBudget = connectRunBudget(runBudgetEndpoint);
           const softErrors: unknown[] = [];
+          const running: NonNullable<AssertionScope['running']> = new Set();
           const run: Run = async (agent, opts) => {
             let limits: Config;
             try {
@@ -255,16 +256,21 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             conversation: conversations(run),
             attach: (path: string) => attach(env, path),
             async soft(check: () => MaybePromise<void>) {
+              const call = { name: 'soft' };
+              running.add(call);
               try {
                 await check();
               } catch (error) {
                 softErrors.push(error);
+              } finally {
+                running.delete(call);
               }
             },
           });
           await assertionScope.run(
             {
               findings: env.findings,
+              running,
               signal: env.signal,
               redaction: config.redaction,
               evaluator,
@@ -274,6 +280,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             },
             async () => fn(context),
           );
+          // Its result would come after the verdict, so a failed check would count as passed.
+          for (const { name } of running)
+            softErrors.push(
+              Error(`${name} was not awaited, so its result is lost. Await it, and the function that calls it.`),
+            );
           for (const verdict of ['error', 'fail', 'inconclusive']) {
             const error = softErrors.find((e) => classify(e) === verdict);
             if (error) throw error;
