@@ -150,15 +150,15 @@ test("a changed judge's task is not a changed pass rate, in either direction", {
     const saved = judged(before, '--save-baseline', name);
     expect(saved.status, saved.stderr).toBe(0);
     const changed = judged(after, '--compare', name);
+    expect(changed.status, changed.stderr).toBe(3);
     expect(changed.report.comparison[0]).toMatchObject({
       state: 'matched',
       evaluatorChanged: true,
       rules: [{ rule: 'maxPassRateDrop', status: 'inconclusive', reason: 'evaluator_changed' }],
     });
-    expect(changed.status).toBe(3);
     const same = judged(before, '--compare', name);
+    expect(same.status, same.stderr).toBe(0);
     expect(same.report.comparison[0]).toMatchObject({ evaluatorChanged: false, rules: [{ status: 'pass' }] });
-    expect(same.status).toBe(0);
     expect(readFileSync(join(dir, `.circuit/baselines/${name}.json`), 'utf8')).not.toContain(before);
   }
 });

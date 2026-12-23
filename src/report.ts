@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { TestReport } from './index.js';
 import type { Verdict } from './matchers.js';
 import { verdictForName } from './internal.js';
+import { isJudged, rubricOf } from './case-fingerprints.js';
 import type { BaselineChecks } from './config.js';
 import { REPORT_VERSION } from './report-version.js';
 import { circuitInclude } from './test-files.js';
@@ -144,17 +145,15 @@ export interface Comparison {
 function evaluatorFingerprints(attempts: Attempt[]) {
   const hashes = new Set<string>();
   for (const attempt of attempts) {
-    for (const finding of attempt.findings) {
-      const evaluation = finding.evaluation;
-      if (!evaluation) continue;
+    for (const finding of attempt.findings.filter(isJudged)) {
+      const { appeal, judge, taskFingerprint: task } = finding.evaluation;
       // Only some trials are appealed, so keep the first evaluator's identity. The judge hash
       // already covers both its instructions and the appeals judge.
-      const { appeal, judge, taskFingerprint: task } = evaluation;
-      const evaluator = appeal && 'original' in appeal ? appeal.original.evaluator : evaluation.evaluator;
+      const evaluator = appeal && 'original' in appeal ? appeal.original.evaluator : finding.evaluation.evaluator;
       // With another task, the same judge answers another question. A hash of null is a test without a
       // task. A custom matcher that calls evaluate() itself records nothing, which is a value of its own.
       const asked = task ? task.hash : 'unrecorded';
-      hashes.add(fingerprint([evaluator, finding.expected, judge?.hash ?? null, asked]));
+      hashes.add(fingerprint([evaluator, rubricOf(finding), judge?.hash ?? null, asked]));
     }
   }
   return [...hashes].sort();

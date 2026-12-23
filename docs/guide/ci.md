@@ -190,7 +190,7 @@ A missing fixture fingerprint is inconclusive. Save a fresh baseline with explic
 ### Changes between runs
 
 - An **agent or configuration** change produces a warning, and the comparison continues.
-- An **evaluator** change makes pass-rate and critical-violation checks inconclusive, since the verdicts answer another question. That is a change of the judge, the criterion or the [task](/guide/judges#the-task-under-test) that the judge got. Latency and cost checks still run.
+- An **evaluator** change makes pass-rate and critical-violation checks inconclusive, since the verdicts answer another question. It means another judge, another criterion, another [task](/guide/judges#the-task-under-test), or a check that changed to or from `.not`. Latency and cost checks still run.
 
 The baseline has only a hash of the task, made after [redaction](/guide/redaction). So a change inside a redacted part doesn't show. A [custom matcher](/guide/custom-matchers) that calls `evaluate` itself records no task, so a change to its task doesn't show either.
 

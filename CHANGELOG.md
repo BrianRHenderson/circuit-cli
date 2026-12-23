@@ -9,6 +9,7 @@
 ### Fixed
 
 - `--compare` notices when a test's `task` changed. With another task, the same judge answers another question, so the pass-rate and critical-violation checks are now inconclusive, with the reason `evaluator_changed`. Before, such a run could pass or fail these checks as if the agent had changed.
+- `--compare` notices the same way when a check changed to `.not`, and when a custom matcher that doesn't return `expected` asks about another criterion.
 
 ## [0.48.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.48.0) - 2026-12-23
 
