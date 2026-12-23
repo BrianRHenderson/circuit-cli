@@ -2,7 +2,10 @@
 // run knows what it couldn't measure. Part of `circuit-cli/report`, so nothing here may load Vitest.
 import { z } from 'zod';
 
-/** A recorded number, or null when the run couldn't measure it. Absent when the report has no such field. */
+/**
+ * A recorded number. Null when the run couldn't measure it, or when there was nothing to measure, which a
+ * count of 0 in `executions` or `calls` shows. Absent when the report has no such field.
+ */
 type Measured = number | null;
 
 /**
