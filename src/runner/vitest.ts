@@ -49,15 +49,21 @@ function toCase(test: TestCase): RunnerCase {
   };
 }
 
+/** Names the test file, when it is known. An error that a file throws while it loads often doesn't. */
+const inFile = (file: string | undefined, message: string) => (file ? file + ': ' : '') + message;
+
 function toResult(modules: readonly TestModule[], unhandled: readonly unknown[], tests?: Map<RunnerCase, TestCase>) {
   const result: RunnerResult = {
     cases: [],
-    errors: unhandled.map((e) => String((e as Error)?.message ?? e)),
+    errors: unhandled.map((e) => {
+      // Vitest adds the path to an error that it catches in a worker.
+      const error = e as (Error & { VITEST_TEST_PATH?: string }) | undefined;
+      return inFile(error?.VITEST_TEST_PATH, String(error?.message ?? e));
+    }),
   };
   for (const module of modules) {
     for (const suite of [module, ...module.children.allSuites()])
-      for (const error of suite.errors())
-        result.errors.push(module.moduleId + ': ' + (error.message ?? 'Suite failed'));
+      for (const error of suite.errors()) result.errors.push(inFile(module.moduleId, error.message ?? 'Suite failed'));
     for (const test of module.children.allTests()) {
       const item = toCase(test);
       tests?.set(item, test);

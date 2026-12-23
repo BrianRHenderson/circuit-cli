@@ -25,7 +25,8 @@ swap the command's name. The options that change the list or its output are belo
         .map((test) => ({ file: redact(test.file, input.redaction), name: redact(test.fullName, input.redaction) }));
       if (!cases.length || result.errors.length) process.exitCode = 2;
       for (const message of result.errors) console.error(redact(message, input.redaction));
-      if (!cases.length && !result.errors.length) console.error('No tests selected.');
+      if (!cases.length && !result.errors.length)
+        console.error('No tests to run. None matched, or all of them are skipped.');
       if (config.reporters.includes('json')) console.log(JSON.stringify(cases));
       else if (cases.length) console.log(cases.map((test) => test.file + ' > ' + test.name).join('\n'));
     } finally {

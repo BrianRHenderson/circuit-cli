@@ -4,7 +4,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-23: A file that can't be loaded is named (0.49.1)
 
-- **The runner adds the path, not `circuit list`.** `circuit test` and the reports show the same errors and had the same gap. An import that throws its own error often doesn't say which file it was.
+- **The runner adds the path, not `circuit list`.** `circuit test` and the reports show the same errors and had the same gap. An import that throws its own error often doesn't say which file it was. The path is absolute, like `file` in `circuit list` and `location` in a report. A rejection that nothing handled gets the path that Vitest recorded, and has none when Vitest doesn't know the file.
 - **`circuit list` prints errors to stderr and keeps the array.** A script that reads `--reporter json` gets the tests that were found, and the exit code says that some are missing. **Rejected:** an object with `cases` and `errors`, because it breaks these scripts.
 - **`src/report.ts` is the `circuit-cli/report` entry point.** Every entry point's source file is now named after its import path, so the same import works in this repository and in the package. What was in that file, which writes reports and compares baselines, is in `src/run-report.ts`.
 
