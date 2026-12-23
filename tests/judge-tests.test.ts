@@ -228,6 +228,12 @@ describe('cases with the same content', () => {
     expect(lintJudgeCases(cases as JudgeCase[], { judge }).conflicts).toHaveLength(1);
   });
 
+  it('compares a key that the rubric lacks as it is, even the name of an object method', () => {
+    const judge = defineJudge({ name: 'math', instructions: 'Check it.', evaluator: windowChecker() });
+    const cases = ['pass', 'fail'].map((expected) => ({ ...first, id: expected, criterion: 'constructor', expected }));
+    expect(lintJudgeCases(cases as JudgeCase[], { judge }).conflicts).toHaveLength(1);
+  });
+
   it('compares records by their path from the case file, and says so', () => {
     const file = (source: string, id: string, record: string, expected: string) =>
       parseJudgeCases(line({ id, criterion: 'accuracy', record, expected, reviewed: true }), source);

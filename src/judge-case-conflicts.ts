@@ -50,14 +50,20 @@ function visibleCall({ name, input = {}, result = null, error }: NonNullable<Jud
   return error === undefined ? { name, input, result } : { name, input, error };
 }
 
+/** The requirement behind a rubric key. A key that the judge doesn't have, even `constructor`, stays as it is. */
+function criterionContent({ criterion }: JudgeCase, judge?: AnyJudge) {
+  if (typeof criterion !== 'string' || !judge || !Object.hasOwn(judge.rubric, criterion)) return criterion;
+  return judge.rubric[criterion];
+}
+
 /**
  * Identifies a case by what the judge sees, ignoring its ID, verdict and review state. A record's path is
  * relative to `caseFile`. With the judge, a rubric key counts as the requirement that it stands for.
  */
 export function caseContentHash(item: JudgeCase, caseFile = positions.get(item)?.source ?? '', judge?: AnyJudge) {
-  const { criterion, task, input, output, toolCalls, record } = item;
+  const { task, input, output, toolCalls, record } = item;
   return fingerprint({
-    criterion: (typeof criterion === 'string' && judge?.rubric[criterion]) || criterion,
+    criterion: criterionContent(item, judge),
     task: task ?? null,
     input: input ?? null,
     output: output ?? null,
