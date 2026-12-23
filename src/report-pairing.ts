@@ -5,7 +5,6 @@ import {
   experimentVariables,
   hasUnnamedJudge,
   partlyRecorded,
-  ranToTheEnd,
   redactedFields,
   runVariables,
   sharedJudges,
@@ -23,7 +22,7 @@ import {
   type ConditionSummary,
   type RunCondition,
 } from './run-conditions.js';
-import { compareWorkloads } from './workload.js';
+import { compareWorkloads, ranToTheEnd } from './workload.js';
 
 export {
   experimentVariables,

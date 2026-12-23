@@ -7,6 +7,7 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 - **The caller names each field and how strict it is.** `unchanged` and `verified` differ only in what a gap does, which depends on the gate. **Rejected:** one `strict: true`, because a commit usually changes on purpose between two reports, so nearly every pair would be excluded.
 - **Settings, test file, version, lockfile and commit stay notes by default.** They show that something else changed, not that the scores can't be compared.
 - **A commit with changed files is never confirmed as equal.** Two runs on one commit can have different edits. The same commit with and without changes is a known difference.
+- **A run that wasn't reached doesn't change a condition.** A test can run several agents, each with its own commit. If no later trial gets to the second one, its commit is unknown and not gone.
 - **`conditions` covers every case that both reports have,** also the ones that aren't matched, so that a requirement doesn't change the account of what happened.
 - **A field can't be both required and declared.** An unknown name or level is an error too, because a typo would open the gate without a word.
 

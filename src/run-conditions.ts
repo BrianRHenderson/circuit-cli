@@ -3,6 +3,7 @@
 import type { Execution } from './records.js';
 import { hasMask } from './redaction.js';
 import type { SavedCase } from './report-reader.js';
+import { ranToTheEnd } from './workload.js';
 
 /**
  * `config` and `test` are the hashes of the settings and of the test file, `framework` is Circuit's
@@ -22,7 +23,6 @@ function commitOf({ gitCommit, gitDirty }: Execution['provenance']) {
 }
 /** A commit with changes, or from a report that doesn't say, stands for more than one state of the code. */
 const isExact = (commit: string) => !commit.includes('+');
-const commitOnly = (commit: string) => commit.split('+')[0]!;
 
 const readers: Record<Exclude<RunCondition, 'config'>, (provenance: Execution['provenance']) => string | null> = {
   test: ({ testHash }) => testHash,
@@ -55,10 +55,11 @@ export const conditionValues = (saved: SavedCase) =>
 /** `unknown`: nothing shows a difference, but a report has a gap, so they may not be equal. */
 export type ConditionResult = 'same' | 'changed' | 'unknown';
 
-/** What one side shows: its known values, and whether every agent run has one. */
+/** What one side shows: its known values, whether every agent run has one, and whether a trial made every run. */
 interface Shown {
   values: readonly string[];
   complete: boolean;
+  ended: boolean;
 }
 
 function compareShown(before: Shown, after: Shown): ConditionResult {
@@ -66,24 +67,34 @@ function compareShown(before: Shown, after: Shown): ConditionResult {
   const onlyBefore = before.values.some((value) => !after.values.includes(value));
   const onlyAfter = after.values.some((value) => !before.values.includes(value));
   if (!before.values.some((value) => after.values.includes(value))) return 'changed';
-  // A gap may stand for the value that the other side has. Without one, the value is known to be missing.
-  if ((onlyBefore && after.complete) || (onlyAfter && before.complete)) return 'changed';
-  return before.complete && after.complete ? 'same' : 'unknown';
+  // A gap may stand for the value that the other side has. So may a run that no trial reached, unless the side
+  // has a value of its own instead.
+  const lacksBefore = onlyBefore && after.complete && (after.ended || onlyAfter);
+  const lacksAfter = onlyAfter && before.complete && (before.ended || onlyBefore);
+  if (lacksBefore || lacksAfter) return 'changed';
+  return !onlyBefore && !onlyAfter && before.complete && after.complete ? 'same' : 'unknown';
 }
 
+const withoutState = (shown: Shown): Shown => ({
+  ...shown,
+  values: shown.values.map((commit) => commit.split('+')[0]!),
+});
+
 export function compareCondition(before: SavedCase, after: SavedCase, condition: RunCondition): ConditionResult {
-  const [left, right] = [before, after].map((saved) => readCondition(saved, condition)) as [Reading, Reading];
-  const shown = (values: Reading, read = (value: string) => value): Shown => ({
-    values: known(values).map(read),
+  const [left, right] = [readCondition(before, condition), readCondition(after, condition)];
+  const shown = (saved: SavedCase, values: Reading): Shown => ({
+    values: known(values),
     complete: values.length > 0 && !values.includes(unknown),
+    ended: ranToTheEnd(saved),
   });
-  if (condition !== 'commit') return compareShown(shown(left), shown(right));
+  const [earlier, later] = [shown(before, left), shown(after, right)];
+  if (condition !== 'commit') return compareShown(earlier, later);
   // The commit itself can differ whatever is known about the state of its files.
-  const commits = compareShown(shown(left, commitOnly), shown(right, commitOnly));
+  const commits = compareShown(withoutState(earlier), withoutState(later));
   if (commits !== 'same') return commits;
-  const values = [...known(left), ...known(right)];
+  const values = [...earlier.values, ...later.values];
   if (values.some((value) => value.endsWith('+unknown'))) return 'unknown';
-  const files = compareShown(shown(left), shown(right));
+  const files = compareShown(earlier, later);
   return files === 'same' && !values.every(isExact) ? 'unknown' : files;
 }
 

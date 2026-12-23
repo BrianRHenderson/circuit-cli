@@ -331,7 +331,7 @@ for (const [name, { before, after, changed, unknown }] of Object.entries(conditi
 }
 ```
 
-`changed` and `unknown` have case IDs. A project without Git or a lockfile has those as `unknown`. A commit is `unknown` too when files differed from it in both runs, because the changes may not be the same. Such a commit ends with `+changes`. A [judge test](/guide/judge-tests) runs no agent, so only its `config` is known.
+`changed` and `unknown` have case IDs. A project without Git or a lockfile has those as `unknown`. A commit is `unknown` too when files differed from it in both runs, because the changes may not be the same. Such a commit ends with `+changes`. So is a value that only one report has, when no trial of the other ran to the end, because it may have stopped before it got there. A [judge test](/guide/judge-tests) runs no agent, so only its `config` is known.
 
 ### What the summary counts
 

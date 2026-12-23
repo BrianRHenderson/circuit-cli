@@ -21,6 +21,9 @@ export interface TrialRun {
   groupEnds: number[];
 }
 
+/** Whether some trial got through the whole test, so its inputs and judged requirements are all there. */
+export const ranToTheEnd = (saved: SavedCase) => saved.trials.some((trial) => trial.verdict === 'pass');
+
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const sortKey = ({ input, conditions }: Step) => JSON.stringify([input, conditions]);
 

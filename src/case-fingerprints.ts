@@ -170,8 +170,6 @@ export function redactedFields(saved: SavedCase): ReadonlySet<ComparedField> {
   return redacted;
 }
 
-/** Whether some trial got through the whole test, so its inputs and judged requirements are all there. */
-export const ranToTheEnd = (saved: SavedCase) => saved.trials.some((trial) => trial.verdict === 'pass');
 /** Whether any trial judged something. */
 export const wasJudged = (saved: SavedCase) => judgedFindings(saved).length > 0;
 /** Whether some verdict is from a plain evaluator, whose instructions the report doesn't have. */

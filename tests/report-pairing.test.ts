@@ -647,6 +647,20 @@ describe('stricter comparisons', () => {
     expect(await pair(other, gap, options)).toMatchObject({ status: 'matched', noted: [], reasons: [] });
   });
 
+  it("doesn't take a commit that no trial reached for a change", async () => {
+    const inputs = ['one', 'two'];
+    const whole = { inputs, commits: ['aaa', 'bbb'] };
+    const stopped = { ...whole, answers: [Error('down')] };
+    const options = { require: { commit: 'unchanged' } } as const;
+    for (const result of [await pair(whole, stopped, options), await pair(stopped, whole, options)]) {
+      expect(result).toMatchObject({ status: 'uncertain', noted: [] });
+      expect(result.unverified).toContain('commit');
+    }
+    // A trial that ran to the end shows that the second commit is gone.
+    const moved = await pair(whole, { inputs, commits: ['aaa', 'aaa'] }, options);
+    expect(moved).toMatchObject({ status: 'changed', reasons: [{ field: 'commit', problem: 'changed' }] });
+  });
+
   it('can require a value that is only listed as unverified by default', async () => {
     const options = { require: { agentHash: 'verified', commit: 'verified' } } as const;
     const result = await pair({}, {}, options);
