@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -21,6 +21,18 @@ import { testFlags } from '../src/commands/test-flags.js';
 import type { Config } from '../src/config.js';
 import type { TestRunner } from '../src/runner/types.js';
 import { createCliSandbox } from './support/cli-sandbox.js';
+
+// Windows 11 24H2 with Node 22.12 to 22.16: a path reports volume 0, unless its last name is a link. For one test.
+const windows = vi.hoisted(() => ({ volumeByNameIsZero: false }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const statSync = (path: string, options?: { bigint?: boolean }) => {
+    const stat = fs.statSync(path, options) as import('node:fs').BigIntStats;
+    if (windows.volumeByNameIsZero && !fs.lstatSync(path).isSymbolicLink()) stat.dev = 0n;
+    return stat;
+  };
+  return { ...fs, statSync };
+});
 
 const outputs = (reporters: Config['reporters'], ...args: string[]) =>
   reportOutputs(reporters, takeFlags(args, testFlags).taken);
@@ -101,6 +113,8 @@ describe('isSameFile', () => {
   test(
     'knows a folder and a file by another name',
     inFolder((folder) => {
+      windows.volumeByNameIsZero = true;
+      onTestFinished(() => void (windows.volumeByNameIsZero = false));
       mkdirSync(join(folder, 'real'));
       // A junction needs no special rights on Windows.
       symlinkSync(join(folder, 'real'), join(folder, 'link'), 'junction');

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.53.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.1) - 2026-12-23
+
+### Fixed
+
+- On Windows 11 24H2 with Node 22.12 to 22.16, 23, or 24.0 to 24.1, Circuit sees that two report paths name one file when one of them goes through a junction or a link. It accepted them, so one report replaced the other, and `circuit report --out` could replace a report that it read.
+
 ## [0.53.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.0) - 2026-12-23
 
 ### Breaking changes
