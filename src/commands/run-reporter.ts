@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import type { openBaselines } from '../baseline-files.js';
 import { errorMessage } from '../records.js';
 import { redact, type Redaction } from '../redaction.js';
-import { collectReport, junit, terminal, type RunReport } from '../report.js';
+import { collectReport, junit, terminal, type RunReport } from '../run-report.js';
 import type { serveRunBudget } from '../run-budget-ipc.js';
 import type { ReportOutput } from './report-outputs.js';
 import type { RunListener, RunnerResult, TestRunner } from '../runner/types.js';

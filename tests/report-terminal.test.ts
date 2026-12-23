@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { join, win32 } from 'node:path';
 import { defineAdapter, expect as circuitExpect, runAgent, runTrials } from '../src/index.js';
-import { terminal, type CaseReport, type RunReport } from '../src/report.js';
+import { terminal, type CaseReport, type RunReport } from '../src/run-report.js';
 import { displayLocation, runSummary } from '../src/report-terminal.js';
 import { RunBudgetCounter } from '../src/run-budget.js';
 import { explainGap } from '../src/inconclusive-message.js';

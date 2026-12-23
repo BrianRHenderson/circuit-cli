@@ -1,6 +1,6 @@
 // The JUnit reporter, for CI systems that show test results. Each test has its time and the same short
 // text as the terminal: counts, causes and evidence paths. The JSON report has the full data.
-import type { CaseReport, RuleDecision, RunReport } from './report.js';
+import type { CaseReport, RuleDecision, RunReport } from './run-report.js';
 import { caseLines } from './report-terminal.js';
 
 function xml(value: string) {

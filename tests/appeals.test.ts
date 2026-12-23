@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { RunBudgetCounter } from '../src/run-budget.js';
-import { baselineData, terminal, type RunReport } from '../src/report.js';
+import { baselineData, terminal, type RunReport } from '../src/run-report.js';
 import {
   AppealError,
   defineJudge,

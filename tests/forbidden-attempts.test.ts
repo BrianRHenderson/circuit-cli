@@ -8,7 +8,7 @@ import {
   type ExecutionContext,
   type TrialEnvironment,
 } from '../src/index.js';
-import { terminal } from '../src/report.js';
+import { terminal } from '../src/run-report.js';
 
 /** Tries `deleteAll` and carries on when that fails, as a careful agent does. */
 const agent = defineAdapter({

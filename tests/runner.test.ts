@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
-import { collectReport } from '../src/report.js';
+import { collectReport } from '../src/run-report.js';
 import { rerunSelectionMetadata, selectRerun, stableCaseId } from '../src/rerun.js';
 import type { RunnerCase } from '../src/runner/types.js';
 

@@ -4,7 +4,7 @@ import { link, mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadBaseline, openBaselines, saveBaseline } from '../src/baseline-files.js';
-import { baselineData, type CaseReport, type RunReport } from '../src/report.js';
+import { baselineData, type CaseReport, type RunReport } from '../src/run-report.js';
 
 // Passes every call through, so a test can make one of them fail.
 vi.mock('node:fs/promises', async (importOriginal) => {

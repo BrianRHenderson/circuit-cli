@@ -17,7 +17,7 @@ import {
   suiteTest,
 } from '../src/index.js';
 import { classify } from '../src/trials.js';
-import { terminal, type RunReport } from '../src/report.js';
+import { terminal, type RunReport } from '../src/run-report.js';
 
 async function failure(promise: Promise<unknown>) {
   try {
