@@ -107,8 +107,12 @@ export function findDisagreements(
   // A test can skip itself after its first trial.
   if (report.verdict !== undefined && verdict !== 'skip' && verdict !== report.verdict) {
     const worse = severity[verdict] > severity[report.verdict];
+    // A message can't explain a case that is better than its report.
     if (!worse || !message)
-      add('verdict', `The case is ${verdict}, but its report is ${report.verdict} and no message says why.`);
+      add(
+        'verdict',
+        `The case is ${verdict}, but its report is ${report.verdict}${worse ? ' and no message says why' : ''}.`,
+      );
   }
   // Without the report's own verdict, a message can still explain a case that is worse than its trials.
   const [path, stated] =

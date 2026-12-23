@@ -198,6 +198,11 @@ describe('parseReport', () => {
       [['report.verdict', 'The verdict is pass, but a trial has a critical violation.']],
     ],
     [
+      'a case that is better than its report, without asking for a message',
+      (saved) => (judged('fail', 'fail')(saved), (saved.verdict = 'pass')),
+      [['verdict', 'The case is pass, but its report is fail.']],
+    ],
+    [
       'an error without a trial that has one',
       judged('error', 'fail'),
       [['report.verdict', 'The verdict is error, but every trial has an outcome without an error.']],
