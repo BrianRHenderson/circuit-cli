@@ -1,9 +1,13 @@
 // Whether two paths, which may not exist yet, name one file. Only the file system can say: capitals, accents,
 // links and short names all depend on it, and one computer can have several with different rules.
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -21,9 +25,27 @@ function statOf(path: string) {
   }
 }
 
+/**
+ * The numbers that identify what `path` leads to, read through a handle where it opens. On Windows 11 24H2, Node
+ * 22.12 to 22.16, 23 and 24.0 to 24.1 report volume 0 for a path, except when its last name is a link.
+ */
+function identify(path: string) {
+  let file: number | undefined;
+  try {
+    // A pipe would otherwise wait for a writer.
+    file = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    return fstatSync(file, { bigint: true });
+  } catch {
+    // Nothing to read with: the path is all there is.
+    return statOf(path);
+  } finally {
+    if (file !== undefined) closeSync(file);
+  }
+}
+
 /** True for two existing paths of one file or folder, also through a link. */
 function isSameEntry(a: string, b: string) {
-  const [left, right] = [statOf(a), statOf(b)];
+  const [left, right] = [identify(a), identify(b)];
   if (!left || !right) return false;
   // Some network drives give every file the ID 0.
   if (left.ino && right.ino) return left.ino === right.ino && left.dev === right.dev;
