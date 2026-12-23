@@ -114,6 +114,15 @@ function childPolicy(policy: Policy, value: object, key: string): Policy {
   return 'report';
 }
 
+/** Whether redaction replaced something in a value, or in a key. Two such values may be equal without being the same. */
+export function hasMask(value: unknown): boolean {
+  return typeof value === 'string'
+    ? value.includes('[REDACTED]')
+    : !!value &&
+        typeof value === 'object' &&
+        Object.entries(value).some(([key, item]) => hasMask(key) || hasMask(item));
+}
+
 export function redact(value: unknown, options?: Redaction) {
   return traverse(value, options, 'dynamic');
 }

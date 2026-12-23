@@ -58,4 +58,16 @@ export const appealSchema = z.discriminatedUnion('status', [
   }),
 ]);
 
-export const findingSchema = evaluatorFindingSchema.extend({ appeal: appealSchema.optional() });
+/** Shows whether two judges got the same task, without its text. Circuit sets it; evaluators can't. */
+export const taskFingerprintSchema = z.strictObject({
+  /** Of the redacted task that the evaluator got. Null when the test has no task. */
+  hash: z.string().nullable(),
+  /** Set when redaction changed the task, so that an equal hash may stand for another one. */
+  redacted: z.literal(true).optional(),
+});
+
+export const findingSchema = evaluatorFindingSchema.extend({
+  appeal: appealSchema.optional(),
+  /** Only on the findings of a test. Absent in reports from before 0.44.0. */
+  taskFingerprint: taskFingerprintSchema.optional(),
+});

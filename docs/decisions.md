@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Reports have a fingerprint of the judge's task (0.44.0)
+
+- **A hash of what the evaluator got, after redaction, and never the text.** Redaction can miss something in free text, so a report shouldn't carry more of it than it needs. A hash of the task before redaction could confirm a guess at a secret. So the fingerprint says when redaction changed the task, and equal hashes then prove nothing.
+- **`null` is a test without a task, and no fingerprint is a report that doesn't say.** Old reports are treated like every other gap: uncertain when one side has it, and `unverified` when neither does.
+- **The matcher adds it, not the evaluator.** Circuit knows what it passed on, and a custom evaluator can't forget it or get it wrong.
+- **The task can't be declared as an experiment.** With another task the verdict answers another question, like another rubric.
+
 ## 2026-12-23: The file system says whether two report paths are one file (0.43.1)
 
 - **Existing paths are compared by file ID, and new ones by trying both names** in a temporary folder next to them, which is removed right away. That happens only when the names differ in no more than capitals, accents or dots at the end. A link to a missing file is followed first, because writing to it creates its target. **Rejected:** lowercasing on Windows and macOS, because a Windows folder and a macOS volume can be case-sensitive, and a Linux mount can be the opposite.

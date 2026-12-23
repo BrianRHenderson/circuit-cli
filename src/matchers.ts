@@ -5,7 +5,7 @@ import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymme
 import { explainGap, type Gap } from './inconclusive-message.js';
 import { jsonSchemas } from './json-schema.js';
 import type { MaybePromise } from './controllers.js';
-import { evaluate, type Criterion, type EvaluationFinding, type Evaluator } from './evaluation.js';
+import { evaluate, withTask, type Criterion, type EvaluationFinding, type Evaluator } from './evaluation.js';
 import { citableIds, executionSchema, isRecordVersion, serializeError, snapshot, type Execution } from './records.js';
 export { expect };
 export type Schema<T = unknown> =
@@ -334,7 +334,7 @@ const builtins = {
       actual: result.verdict,
       explanation: result.explanation,
       evidenceIds: result.evidence.map((e) => e.eventId),
-      evaluation: result,
+      evaluation: withTask(result, scope?.task, scope?.redaction),
     };
   },
 };

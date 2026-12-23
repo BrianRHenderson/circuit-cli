@@ -1,6 +1,7 @@
 // What a saved case shows about the conditions it ran under. report-pairing.ts decides what they mean.
 import type { Finding } from './matchers.js';
 import { fingerprint, type Execution } from './records.js';
+import { hasMask } from './redaction.js';
 import type { SavedCase } from './report-reader.js';
 
 /** The conditions that a caller can declare as the thing being tested. */
@@ -18,8 +19,8 @@ export const experimentVariables = [
   'seed',
 ] as const;
 export type ExperimentVariable = (typeof experimentVariables)[number];
-/** Everything that is compared. A pair with another `input`, `rubric` or `judge` is never comparable. */
-export type ComparedField = 'input' | 'rubric' | 'judge' | ExperimentVariable;
+/** Everything that is compared. A pair with another `input`, `rubric`, `judge` or judge's `task` is never comparable. */
+export type ComparedField = 'input' | 'rubric' | 'judge' | 'task' | ExperimentVariable;
 
 /**
  * The distinct values a case had for each field, sorted. Names such as a model are as recorded, and the
@@ -60,6 +61,14 @@ function evaluatorOf({ evaluation }: JudgedFinding) {
   return first.provider === 'circuit' && first.model === 'budget' ? undefined : first;
 }
 
+/** The tasks that the judges got, as hashes. A test without a task is `none`, unlike a report that doesn't say. */
+const tasksOf = (findings: readonly JudgedFinding[]) =>
+  distinct(
+    findings.flatMap(({ evaluation: { taskFingerprint } }) =>
+      taskFingerprint ? [taskFingerprint.hash ?? 'none'] : [],
+    ),
+  );
+
 /** Every judge of a case, with the requirement it judged. */
 const judgesOf = (findings: readonly JudgedFinding[]) =>
   distinct(
@@ -96,6 +105,7 @@ export function caseFingerprints(saved: SavedCase): Fingerprints {
     input: inputsOf(saved, records),
     rubric: distinct(findings.map(rubricOf)),
     judge: judgesOf(findings),
+    task: tasksOf(findings),
     fixture: saved.fixtureHash ? [saved.fixtureHash] : [],
     mode: valuesOf(records, (record) => record.mode),
     adapter: provenance('adapter'),
@@ -122,15 +132,8 @@ export function partlyRecorded(saved: SavedCase): ReadonlySet<ComparedField> {
     if (!inputAvailable) missing.add('input');
     for (const field of provenanceFields) if (provenance[field] === null) missing.add(field);
   }
+  if (judgedFindings(saved).some(({ evaluation }) => !evaluation.taskFingerprint)) missing.add('task');
   return missing;
-}
-
-function hasMask(value: unknown): boolean {
-  return typeof value === 'string'
-    ? value.includes('[REDACTED]')
-    : !!value &&
-        typeof value === 'object' &&
-        Object.entries(value).some(([key, item]) => hasMask(key) || hasMask(item));
 }
 
 /** The fields whose evidence was redacted, so that equal values may stand for different ones. */
@@ -141,8 +144,10 @@ export function redactedFields(saved: SavedCase): ReadonlySet<ComparedField> {
     for (const field of provenanceFields) if (hasMask(provenance[field])) redacted.add(field);
   }
   // A judge gets the redacted requirement, so its hash can't show a difference either.
-  for (const { expected, evaluation } of judgedFindings(saved))
+  for (const { expected, evaluation } of judgedFindings(saved)) {
     if (hasMask(expected) || hasMask(evaluation.criterion)) redacted.add('rubric');
+    if (evaluation.taskFingerprint?.redacted) redacted.add('task');
+  }
   return redacted;
 }
 

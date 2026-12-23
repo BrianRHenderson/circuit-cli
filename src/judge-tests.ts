@@ -4,7 +4,7 @@
 // judge-case-run.ts; this module registers.
 import { resolve } from 'node:path';
 import { checkConcurrency, DEFAULT_JUDGE_CONCURRENCY } from './concurrency.js';
-import type { EvaluationFinding } from './evaluation.js';
+import { withTask, type EvaluationFinding } from './evaluation.js';
 import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase, unusableMessage } from './judge-case-run.js';
 import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
 import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
@@ -143,7 +143,7 @@ function publish(
           explanation: finding.explanation,
           evidenceIds: finding.evidence.map((ref) => ref.eventId),
           durationMs: 0,
-          evaluation: finding,
+          evaluation: withTask(finding, item.task, redaction),
         },
         redaction,
       ) as Finding,

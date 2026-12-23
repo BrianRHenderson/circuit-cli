@@ -1,11 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineAdapter, defineJudge, runAgent, runTrials, type Criterion, type Evaluator } from '../src/index.js';
 import { assertionScope } from '../src/matchers.js';
 import { fingerprint } from '../src/records.js';
-import { redactRecord } from '../src/redaction.js';
+import { redactRecord, type Redaction } from '../src/redaction.js';
 import { pairReports, type CasePair, type PairOptions } from '../src/report-pairing.js';
 import { parseReport } from '../src/report-reader.js';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 /** A judge that passes output starting with "good". */
 const evaluator = (model: string): Evaluator => ({
@@ -33,6 +36,8 @@ interface CaseSpec {
   fixture?: unknown;
   judge?: Evaluator | null;
   rubric?: string | Criterion;
+  task?: string;
+  redaction?: Redaction;
   /** The answer of each trial. An Error is thrown by the agent, before anything is judged. */
   answers?: (string | Error)[];
   config?: string;
@@ -52,7 +57,8 @@ async function savedCase(spec: CaseSpec = {}) {
           return answer;
         },
       });
-      await assertionScope.run({ findings: env.findings }, async () => {
+      const { task, redaction } = spec;
+      await assertionScope.run({ findings: env.findings, task, redaction }, async () => {
         for (const input of inputs) {
           const metadata = { requestedModel: model, modelVersion: spec.modelVersion ?? null, testHash: 'test' };
           const record = await runAgent(agent, { input, metadata }).catch((error) => {
@@ -148,6 +154,8 @@ describe('conditions that have to be equal', () => {
     ['judge', {}, { judge: judge('Be strict.') }],
     ['judge', {}, { judge: judge(undefined, 'judge-2') }],
     ['fixture', {}, { fixture: { q: 2 } }],
+    ['task', { task: 'say red' }, { task: 'say blue' }],
+    ['task', {}, { task: 'say blue' }],
   ])('names a changed %s, and only that', async (field, before, after) => {
     const experiment = ['requestedModel'] as const;
     expect(await pair(before, after, { experiment })).toMatchObject({
@@ -295,6 +303,33 @@ describe('missing evidence', () => {
     expect(unverified).not.toContain('judge');
   });
 
+  it("treats a report without the judge's task as unknown, not as a test without one", async () => {
+    const [told, untold] = await Promise.all([savedCase({ task: 'say red' }), savedCase()]);
+    const old = structuredClone(untold);
+    // As written before 0.44.0.
+    for (const { findings } of old.report.trials[0]!.attempts) delete (findings[0] as any).evaluation.taskFingerprint;
+    for (const known of [told, untold])
+      expect(pairReports(saved(old), saved(known)).pairs[0]).toMatchObject({
+        status: 'uncertain',
+        reasons: [{ field: 'task', problem: 'unknown' }],
+      });
+    const [both] = pairReports(saved(old), saved(old)).pairs;
+    expect(both).toMatchObject({ status: 'matched' });
+    expect(both!.unverified).toContain('task');
+    expect(pairReports(saved(untold), saved(untold)).pairs[0]!.unverified).not.toContain('task');
+  });
+
+  it("doesn't take two redacted tasks for the same one, and never saves the text", async () => {
+    const [left, right] = await Promise.all(
+      ['amber', 'olive'].map((secret) => savedCase({ task: `say ${secret}`, redaction: { secrets: [secret] } })),
+    );
+    expect(JSON.stringify(left)).not.toMatch(/amber|say/);
+    expect(pairReports(saved(left!), saved(right!)).pairs[0]).toMatchObject({
+      status: 'uncertain',
+      reasons: [{ field: 'task', problem: 'redacted' }],
+    });
+  });
+
   it('says when an evaluator has no judge hash', async () => {
     const plain = { judge: evaluator('judge-1') };
     const result = await pair(plain, plain);
@@ -407,5 +442,48 @@ describe('summary', () => {
     const copy = structuredClone(report);
     pairReports(report, report, { experiment: ['requestedModel'] });
     expect(report).toEqual(copy);
+  });
+});
+
+describe('reports from the command line', () => {
+  let sandbox: CliSandbox;
+  beforeAll(() => {
+    sandbox = createCliSandbox('circuit-pairing-');
+  }, 60_000);
+  afterAll(() => sandbox?.remove());
+
+  /** Runs `code` as a test file, with `VARIANT` in its environment, and reads the JSON report. */
+  function reportOf(code: string, variant: string) {
+    writeFileSync(
+      join(sandbox.dir, 'case.test.js'),
+      "import { defineJudge, expect, test } from './dist/index.js';\nconst variant = process.env.VARIANT;\n" + code,
+    );
+    const run = spawnSync(process.execPath, [sandbox.cli, 'test', 'case.test.js', '--reporter', 'json'], {
+      cwd: sandbox.dir,
+      encoding: 'utf8',
+      env: { ...process.env, VARIANT: variant },
+    });
+    return { report: parseReport(JSON.parse(run.stdout)), text: run.stdout };
+  }
+
+  it("excludes a verdict that only the judge's task turned around", { timeout: 60_000 }, () => {
+    const code = `
+      const judge = defineJudge({ name: 'word', instructions: 'Check the word.', evaluator: {
+        async evaluate(record, { criterion }, { brief }) {
+          const verdict = brief.task === 'say ' + record.output ? 'pass' : 'fail';
+          const evidence = [{ eventId: record.events.at(-1).id }];
+          return { verdict, criterion, explanation: 'Read it.', evidence, evaluator: { provider: 'local', model: 'm' } };
+        },
+      } });
+      test('color', { evaluator: judge, task: 'say ' + variant }, async ({ run }) => {
+        await expect(await run(() => 'blue', { input: 'color' })).toMeetCriterion('Is the requested word');
+      });`;
+    const [red, blue, again] = ['red', 'blue', 'blue'].map((word) => reportOf(code, word));
+    expect([red!, blue!].map(({ report }) => report.cases[0]!.verdict)).toEqual(['fail', 'pass']);
+    const { pairs, summary } = pairReports(red!.report, blue!.report);
+    expect(pairs).toMatchObject([{ status: 'changed', reasons: [{ field: 'task', problem: 'changed' }] }]);
+    expect(summary).toMatchObject({ cases: { matched: 0 }, passRateChange: null });
+    expect(pairReports(blue!.report, again!.report).pairs[0]!.status).toBe('matched');
+    expect(red!.text).not.toContain('say red');
   });
 });

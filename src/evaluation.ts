@@ -1,10 +1,10 @@
-import { redactRecord } from './redaction.js';
+import { hasMask, redactRecord } from './redaction.js';
 import { BudgetBlockedError, countedCost, type RunBudget } from './run-budget.js';
 import type { z } from 'zod';
 import type { MaybePromise } from './controllers.js';
 import { safeEvidence } from './artifacts.js';
 import type { Redaction } from './redaction.js';
-import { citedIn, snapshot, type Execution } from './records.js';
+import { citedIn, fingerprint, snapshot, type Execution } from './records.js';
 import { criterionSchema, evaluatorFindingSchema, type findingSchema, text } from './evaluation-schema.js';
 import { AppealError, decided, skipped } from './appeals.js';
 import { appealOf } from './judge-registry.js';
@@ -66,6 +66,15 @@ function briefFor(task: string | undefined, options?: Redaction): Readonly<Judge
   if (task === undefined) return Object.freeze({});
   if (typeof task !== 'string' || !task.trim()) throw Error('A test task must be non-empty text.');
   return Object.freeze({ task: text.parse(redactRecord(task, options)) });
+}
+/** Adds what the evaluator got as the task, for reports. The text itself stays out. */
+export function withTask(finding: EvaluationFinding, task: string | undefined, options?: Redaction): EvaluationFinding {
+  const sent = briefFor(task, options).task;
+  const taskFingerprint =
+    sent === undefined
+      ? { hash: null }
+      : { hash: fingerprint(sent), ...(hasMask(sent) && { redacted: true as const }) };
+  return { ...finding, taskFingerprint };
 }
 export async function evaluate(
   execution: Execution,

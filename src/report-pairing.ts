@@ -43,7 +43,7 @@ export interface CasePair {
   allowed: ExperimentVariable[];
   /**
    * What the reports can't confirm, without stopping a match: fields that neither has for every agent run,
-   * a declared variable that one doesn't have, and a rubric or judge that no trial reached or named.
+   * a declared variable that one doesn't have, and a rubric, judge or task that no trial reached or named.
    */
   unverified: ComparedField[];
   /** The settings or the test file differ. They don't stop a match, but can explain a result. */
@@ -132,13 +132,22 @@ function fieldComparer({ before, after }: Pair, fingerprints: { before: Fingerpr
     const result = judges.before.length ? compareValues(judges.before, judges.after, ended) : 'unknown';
     return result === 'same' && (hasUnnamedJudge(before) || hasUnnamedJudge(after)) ? 'missing' : result;
   }
+  /** The judges' task. What a lost or unreached judge means is said by `rubric` and `judge`. */
+  function task(): FieldResult {
+    if (!judged.before && !judged.after) return judging('judge');
+    if (!judged.before || !judged.after) return 'missing';
+    const [left, right] = [fingerprints.before.task, fingerprints.after.task];
+    const result = compareValues(left, right, ended);
+    return result === 'same' && partly.some((fields) => fields.has('task')) ? 'missing' : result;
+  }
+  const special = { rubric: () => judging('rubric'), judge: () => judging('judge'), task };
+  const isSpecial = (field: ComparedField): field is keyof typeof special => Object.hasOwn(special, field);
   return (field: ComparedField): FieldResult => {
     const [left, right] = [fingerprints.before[field], fingerprints.after[field]];
-    const result = field === 'rubric' || field === 'judge' ? judging(field) : compareValues(left, right, ended);
+    const result = isSpecial(field) ? special[field]() : compareValues(left, right, ended);
     if (result !== 'same') return result;
     if (redacted.has(field)) return 'redacted';
-    const known =
-      field === 'rubric' || field === 'judge' || (left.length && !partly.some((fields) => fields.has(field)));
+    const known = isSpecial(field) || (left.length && !partly.some((fields) => fields.has(field)));
     return known ? 'same' : 'missing';
   };
 }
@@ -149,7 +158,7 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
   const reasons: PairingReason[] = [before, after].every(hasPassRate) ? [] : [{ field: 'counts', problem: 'invalid' }];
   const allowed: ExperimentVariable[] = [];
   const unverified: ComparedField[] = [];
-  for (const field of ['input', 'rubric', 'judge', ...experimentVariables] as const) {
+  for (const field of ['input', 'rubric', 'judge', 'task', ...experimentVariables] as const) {
     const result = compare(field);
     if (result === 'same') continue;
     if (declared.has(field)) {
