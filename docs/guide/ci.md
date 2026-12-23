@@ -273,13 +273,15 @@ console.log(`${summary.cases.matched} comparable cases, change in pass rate: ${s
 | `uncertain` | The reports can't show that the conditions are equal |
 | `added`, `removed` | Only the later or only the earlier report has the case |
 
-`reasons` has a `field` and a `problem`: `changed`, `unknown` when a report doesn't say, or `redacted` when two values are equal only because both were [redacted](/guide/redaction). For the `id` field the problem is `duplicate`, or `unstable` for an ID that can change between runs. For the `counts` field the problem is `invalid`: the counts give no pass rate from 0 to 1, which only happens in a report that your script built or changed. Cases with an `id` problem are never paired, and neither are cases that only share a name. A test that was skipped has an unstable ID, so it's uncertain in one report and added or removed in the other.
+`reasons` has a `field` and a `problem`: `changed`, `unknown` when a report doesn't say, or `redacted` when two values are equal only because both were [redacted](/guide/redaction). A problem of `reassigned` means that both reports have the same values, but used them with other inputs. For the `id` field the problem is `duplicate`, or `unstable` for an ID that can change between runs. For the `counts` field the problem is `invalid`: the counts give no pass rate from 0 to 1, which only happens in a report that your script built or changed. Cases with an `id` problem are never paired, and neither are cases that only share a name. A test that was skipped has an unstable ID, so it's uncertain in one report and added or removed in the other.
 
 ### Declaring the experiment
 
 List what you changed on purpose in `experiment`. Any other difference excludes the pair. You can declare `fixture`, `mode`, `adapter`, `agentHash`, `promptHash`, `requestedModel`, `modelVersion`, `sampling`, `tools`, `toolDefinitions` and `seed`. `requestedModel` covers `modelVersion` too.
 
-The agent's input, the rubric, the judge and the [task](/guide/judges#the-task-under-test) that the judge got have to be the same, and can't be declared. The report has only a hash of the task. To compare judges, [run both over one case file](/guide/judge-tests#comparing-judge-versions).
+The agent's input, how it was run, the rubric, the judge and the [task](/guide/judges#the-task-under-test) that the judge got have to be the same, and can't be declared. The report has only a hash of the task. To compare judges, [run both over one case file](/guide/judge-tests#comparing-judge-versions).
+
+The `workload` field is how the inputs were run: in which share of the trials, and in which order inside a trial. Three trials with one easy and two hard inputs can't be compared with two easy ones and one hard one, although both have the same inputs. The number of trials and their order don't matter, so repeating every input ten times is fine. The order of runs that overlapped doesn't matter either, but the runs before and after them still have to come in the same order. What your agent does inside a run, such as its choice of tools, isn't compared.
 
 If the model is part of your `fixture`, its hash differs as well, and a hash can't show which part changed. Declare both: `experiment: ['requestedModel', 'fixture']`. The recorded input is still compared.
 
@@ -293,7 +295,7 @@ Each pair keeps the evidence behind its status:
 
 `summary` covers matched pairs only, so a case that one report doesn't have can't move it. `summary.cases` has the number of cases with each status. Look at it too, because a small share of matched cases says little about the whole suite.
 
-A case can also leave the summary because it got worse. If every later trial fails at its first check, the inputs and judges after it are never reached. The pair is then `uncertain`, and `passRateChange` doesn't include the drop. Compare `before.counts` and `after.counts` of the uncertain pairs before you call a change safe.
+A case can also leave the summary because it got worse. If every later trial fails at its first check, the inputs and judges after it are never reached. The same goes for a test that runs one input several times. The pair is then `uncertain`, and `passRateChange` doesn't include the drop. Compare `before.counts` and `after.counts` of the uncertain pairs before you call a change safe.
 
 `passRate` is the mean of the cases' pass rates. Each case has the same weight, however many trials it had, and errors and missing trials count as not passed, as in the report. `passRateChange` is a fraction: `-0.05` is five percentage points down.
 

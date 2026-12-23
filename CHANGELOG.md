@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.45.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.45.0) - 2026-12-23
+
+### Changed
+
+- `pairReports` compares how the inputs were run, and not only which ones there were. A pair stays out of the summary when an input ran in another share of the trials, or when a trial ran its inputs in another order. The reason is `workload changed`. When the same values of a field, such as the model, went to other inputs, the reason is that field with the new problem `reassigned`. The number and the order of the trials don't matter, and a declared variable may move. ([#90](https://github.com/BrianRHenderson/circuit-cli/issues/90))
+- When every trial on one side stopped before it repeated an input that the other side repeated, the pair is `uncertain`, with the reason `workload unknown`. It was matched before. ([#90](https://github.com/BrianRHenderson/circuit-cli/issues/90))
+
+### Added
+
+- `fingerprints.workload` in `pairReports` has each sequence of inputs as a hash, with the share of the trials that ran it. ([#90](https://github.com/BrianRHenderson/circuit-cli/issues/90))
+
 ## [0.44.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.44.0) - 2026-12-23
 
 ### Added

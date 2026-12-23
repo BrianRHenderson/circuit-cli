@@ -2,6 +2,14 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Pairs need the same workload (0.45.0)
+
+- **The unit is a trial's sequence of agent runs, and sides are compared by shares.** The order inside a trial can matter, and the order of independent trials can't. Shares let 10 trials be compared with 100. **Rejected:** comparing how often each input ran in total, which misses the order.
+- **A trial that didn't pass may have stopped early.** It counts as a longer sequence only when a trial on its own side shows that sequence. If only the other side does, the pair is `uncertain`, because the report can't tell a trial that stopped from a test that was shortened. Trials can fit more than one sequence, so the counterparts are found with a maximum flow. **Rejected:** taking the first that fits, which can miss the only way that works.
+- **Inputs are compared first, then each field with them, then all fields together.** So the reason names the field that moved. A value that a record doesn't have fits any, because a crashed run often has no model version, and the pair would lose the drop that it should show.
+- **Only the last attempt of a trial counts.** A retry runs the same work again because of an outage. The other attempts are still in `before` and `after`.
+- **Runs that overlap have no order among themselves.** Records are listed as they finish, which can differ each time. The runs before and after them still have one. **Rejected:** ignoring the order of the whole trial, which hides a swap of two runs that never overlapped.
+
 ## 2026-12-23: Reports have a fingerprint of the judge's task (0.44.0)
 
 - **A hash of what the evaluator got, after redaction, and never the text.** Redaction can miss something in free text, so a report shouldn't carry more of it than it needs. A hash of the task before redaction could confirm a guess at a secret. So the fingerprint says when redaction changed the task, and equal hashes then prove nothing.

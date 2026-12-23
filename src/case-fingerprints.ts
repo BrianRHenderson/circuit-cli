@@ -3,6 +3,7 @@ import type { Finding } from './matchers.js';
 import { fingerprint, type Execution } from './records.js';
 import { hasMask } from './redaction.js';
 import type { SavedCase } from './report-reader.js';
+import { trialRuns, workloadFingerprints } from './workload.js';
 
 /** The conditions that a caller can declare as the thing being tested. */
 export const experimentVariables = [
@@ -19,12 +20,14 @@ export const experimentVariables = [
   'seed',
 ] as const;
 export type ExperimentVariable = (typeof experimentVariables)[number];
-/** Everything that is compared. A pair with another `input`, `rubric`, `judge` or judge's `task` is never comparable. */
-export type ComparedField = 'input' | 'rubric' | 'judge' | 'task' | ExperimentVariable;
+/** Everything that is compared. A pair with another `input`, `workload`, `rubric`, `judge` or judge's `task`
+ * is never comparable. The workload is how often the inputs were run, and in which order. */
+export type ComparedField = 'input' | 'workload' | 'rubric' | 'judge' | 'task' | ExperimentVariable;
 
 /**
  * The distinct values a case had for each field, sorted. Names such as a model are as recorded, and the
- * rest are hashes. Empty when the report doesn't say.
+ * rest are hashes. Empty when the report doesn't say. `workload` has each sequence of inputs that a trial ran:
+ * the share of the trials, such as `2/3`, and a hash.
  */
 export type Fingerprints = Readonly<Record<ComparedField | 'config' | 'test', readonly string[]>>;
 
@@ -35,10 +38,24 @@ function valuesOf(records: readonly Execution[], read: (record: Execution) => un
   return distinct(
     records
       .map(read)
-      .filter((value) => value !== null && value !== undefined)
-      .map((value) => (typeof value === 'object' ? fingerprint(value) : String(value))),
+      .map(conditionValue)
+      .filter((value) => value !== null),
   );
 }
+
+const conditionValue = (value: unknown) =>
+  value === null || value === undefined ? null : typeof value === 'object' ? fingerprint(value) : String(value);
+
+/** The variables that belong to one agent run. The fixture is the whole test's. */
+export const runVariables = experimentVariables.filter((field) => field !== 'fixture');
+
+/** What each trial ran, with the conditions of each run. */
+export const workloadOf = (saved: SavedCase) =>
+  trialRuns(saved, (record) =>
+    Object.fromEntries(
+      runVariables.map((field) => [field, field === 'mode' ? record.mode : conditionValue(record.provenance[field])]),
+    ),
+  );
 
 type JudgedFinding = Finding & { evaluation: NonNullable<Finding['evaluation']> };
 const isJudged = (finding: Finding): finding is JudgedFinding => finding.evaluation !== undefined;
@@ -103,6 +120,7 @@ export function caseFingerprints(saved: SavedCase): Fingerprints {
   const provenance = (key: keyof Execution['provenance']) => valuesOf(records, (record) => record.provenance[key]);
   return {
     input: inputsOf(saved, records),
+    workload: records.length ? workloadFingerprints(workloadOf(saved)) : [],
     rubric: distinct(findings.map(rubricOf)),
     judge: judgesOf(findings),
     task: tasksOf(findings),
@@ -123,7 +141,7 @@ export function caseFingerprints(saved: SavedCase): Fingerprints {
 }
 
 /** The declarable fields that come from a record's provenance. */
-const provenanceFields = experimentVariables.filter((field) => field !== 'fixture' && field !== 'mode');
+const provenanceFields = runVariables.filter((field) => field !== 'mode');
 
 /** The fields that some of a case's records don't have, so that its fingerprints may be incomplete. */
 export function partlyRecorded(saved: SavedCase): ReadonlySet<ComparedField> {
