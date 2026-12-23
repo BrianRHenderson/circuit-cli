@@ -2,6 +2,13 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Judge cases that contradict each other are reported (0.47.0)
+
+- **A function that reports, not a rule for the file.** Two people can label the same content on purpose, and only the caller knows that. **Rejected:** refusing such a file when it loads, like a case that contradicts itself (0.40.0), because there no reading makes both fields right.
+- **Conflicts between reviewed labels are apart from drafts.** The first mean that a judge can't pass both tests. A draft is only a proposal that differs.
+- **`appendJudgeCases` still skips the second label.** Adding it would put a contradiction in the scored set, and replacing the first would lose a decision. It warns by default, because the returned list can't tell the two kinds of skip apart. **Rejected:** another return type, which breaks scripts that use the list.
+- **Records are compared by path.** Reading the files would make this async and could fail for a reason that has nothing to do with labels. The result lists these cases, so the gap is visible.
+
 ## 2026-12-23: The report reader has metrics and capture errors (0.46.0)
 
 - **Metrics are the recorded ones.** Sums over the records can't tell a judge that was never called from one that reported nothing, and planned trials say even less. **Rejected:** adding up the findings in the reader, which would be a second place that decides what an unknown cost means.

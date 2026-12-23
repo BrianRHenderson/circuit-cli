@@ -7,9 +7,16 @@ import { z } from 'zod';
 import type { Criterion } from './evaluation.js';
 import { criterionSchema, text, verdictSchema } from './evaluation-schema.js';
 import { loadExecution } from './artifacts.js';
+import {
+  caseContentHash,
+  conflictBetween,
+  conflictMessage,
+  rememberPosition,
+  type JudgeCaseConflict,
+} from './judge-case-conflicts.js';
 import type { AnyJudge } from './judge-shape.js';
 import { providerSchema } from './providers/names.js';
-import { errorMessage, fingerprint, type Execution } from './records.js';
+import { errorMessage, type Execution } from './records.js';
 import { syntheticRecord } from './synthetic.js';
 
 const toolCallSchema = z.strictObject({
@@ -120,6 +127,7 @@ export function parseJudgeCases(content: string, source = 'cases'): JudgeCase[] 
     }
     if (ids.has(parsed.id)) throw Error(`${where}: duplicate case id ${parsed.id}`);
     ids.add(parsed.id);
+    rememberPosition(parsed, source, index + 1);
     cases.push(parsed);
   }
   return cases;
@@ -128,19 +136,6 @@ export function parseJudgeCases(content: string, source = 'cases'): JudgeCase[] 
 /** Reads a case file. A missing file has no cases. */
 export function readJudgeCases(path: string): JudgeCase[] {
   return existsSync(path) ? parseJudgeCases(readFileSync(path, 'utf8'), path) : [];
-}
-
-/** Identifies a case by what the judge sees, ignoring its ID, verdict and review state. */
-export function caseContentHash(item: JudgeCase) {
-  const { criterion, task, input, output, toolCalls, record } = item;
-  return fingerprint({
-    criterion,
-    task: task ?? null,
-    input: input ?? null,
-    output: output ?? null,
-    toolCalls: toolCalls ?? null,
-    record: record ?? null,
-  });
 }
 
 /**
@@ -154,25 +149,52 @@ function freeId(item: JudgeCase, ids: ReadonlySet<string>, path: string) {
   return `${item.id}-${n}`;
 }
 
+export interface AppendJudgeCasesOptions {
+  /**
+   * Called for a case that was skipped because its content is already there, but only with other verdicts.
+   * The skipped case comes last in `cases`. By default it's a process warning.
+   */
+  onConflict?: (conflict: JudgeCaseConflict) => void;
+}
+
 /**
  * Adds cases to the end of a file. A case whose content is already in the file is skipped, and
  * existing lines are never touched. Returns the cases that were added, with any new IDs.
  */
-export async function appendJudgeCases(path: string, additions: readonly JudgeCase[]) {
+export async function appendJudgeCases(
+  path: string,
+  additions: readonly JudgeCase[],
+  { onConflict = (conflict) => process.emitWarning(conflictMessage(conflict)) }: AppendJudgeCasesOptions = {},
+) {
   const before = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const existing = parseJudgeCases(before, path);
-  const seen = new Set(existing.map(caseContentHash));
+  const byContent = new Map<string, JudgeCase[]>();
+  const remember = (item: JudgeCase, hash = caseContentHash(item, path)) =>
+    byContent.set(hash, [...(byContent.get(hash) ?? []), item]);
+  for (const item of existing) remember(item);
   const ids = new Set(existing.map((item) => item.id));
   const added: JudgeCase[] = [];
+  const conflicts: JudgeCaseConflict[] = [];
   for (const item of additions.map(parseJudgeCase)) {
-    const hash = caseContentHash(item);
-    if (seen.has(hash)) continue;
+    const hash = caseContentHash(item, path);
+    const same = byContent.get(hash);
+    if (same) {
+      // With several labels in the file, a copy of any of them is only a copy.
+      const conflict = same.some(({ expected }) => expected === item.expected)
+        ? undefined
+        : conflictBetween([...same, item]);
+      if (conflict) conflicts.push(conflict);
+      continue;
+    }
     const id = ids.has(item.id) ? freeId(item, ids, path) : item.id;
-    seen.add(hash);
     ids.add(id);
     // Parsed again, because a suffix can make an ID too long.
-    added.push(id === item.id ? item : parseJudgeCase({ ...item, id }));
+    const addition = id === item.id ? item : parseJudgeCase({ ...item, id });
+    remember(addition, hash);
+    added.push(addition);
   }
+  // After the loop, so that a call that throws reports nothing.
+  conflicts.forEach(onConflict);
   if (!added.length) return added;
   await mkdir(dirname(path), { recursive: true });
   const separator = before && !before.endsWith('\n') ? '\n' : '';

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.47.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.47.0) - 2026-12-23
+
+### Added
+
+- `lintJudgeCases(cases, { judge? })` finds judge cases that give the judge the same evidence, criterion and task but expect different verdicts. It tells reviewed labels that contradict each other from drafts, and gives IDs, verdicts and lines without the content. Cases with a `record` are compared by its path, and are listed. See [Finding labels that disagree](https://brianrhenderson.github.io/circuit-cli/guide/judge-tests#finding-labels-that-disagree). ([#95](https://github.com/BrianRHenderson/circuit-cli/issues/95))
+
+### Changed
+
+- `appendJudgeCases` says when it skips a case whose content is already there with another verdict. It's a process warning, or a call of the new `onConflict` option. The file is still left alone, and a plain copy is still skipped without a word. ([#95](https://github.com/BrianRHenderson/circuit-cli/issues/95))
+- `appendJudgeCases` treats cases as copies when they only write out what a judge sees anyway, such as `"toolCalls": []`. ([#95](https://github.com/BrianRHenderson/circuit-cli/issues/95))
+
 ## [0.46.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.46.0) - 2026-12-23
 
 ### Added

@@ -36,6 +36,7 @@ circuit-cli
   isInfrastructureError
   isTransportFailure
   judgeAgreement
+  lintJudgeCases
   loadDataset
   loadExecution
   loadExecutions
@@ -72,6 +73,7 @@ circuit-cli
   type Appeal
   type AppealingJudge
   type AppealsJudge
+  type AppendJudgeCasesOptions
   type Attempt
   type BaselineChecks
   type Budget
@@ -109,8 +111,11 @@ circuit-cli
   type Judge
   type JudgeBrief
   type JudgeCase
+  type JudgeCaseConflict
+  type JudgeCaseLint
   type JudgeOptions
   type JudgeTestOptions
+  type LabeledCase
   type MatchResult
   type MaybePromise
   type Message
