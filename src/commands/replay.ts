@@ -5,7 +5,7 @@ import { iterateExecutions, loadExecutions, replayExecution, safeEvidence } from
 import { redact, redactRecord, type Redaction } from '../redaction.js';
 import type { Verdict } from '../matchers.js';
 import { serializeError, type Execution } from '../records.js';
-import { exitCode } from '../report.js';
+import { exitCode } from '../run-report.js';
 import { classify } from '../trials.js';
 import { defineCommand } from './types.js';
 

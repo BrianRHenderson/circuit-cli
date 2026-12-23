@@ -1,6 +1,6 @@
 import { loadExecutions } from '../artifacts.js';
 import { redactRecord } from '../redaction.js';
-import { exitCode } from '../report.js';
+import { exitCode } from '../run-report.js';
 import { compareTraces } from '../trace-diff.js';
 import { defineCommand } from './types.js';
 

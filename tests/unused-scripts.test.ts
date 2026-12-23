@@ -9,7 +9,7 @@ import {
   type ExecutionContext,
   type TrialEnvironment,
 } from '../src/index.js';
-import { terminal } from '../src/report.js';
+import { terminal } from '../src/run-report.js';
 
 /** Calls the model `models` times and `getOrder` `tools` times. */
 const agent = defineAdapter({

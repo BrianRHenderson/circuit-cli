@@ -198,7 +198,7 @@ Here `review` calls the provider with `{ claim }` and passes the verdict to `sav
 
 Bind inside `execute` and use the function only during that execution. Each call shares the worker's trace, cancellation signal and budgets. The worker declares coverage, live support and any maximum cost per call. A bound method cannot account for other SDK calls made directly by your service.
 
-The [runnable example](https://github.com/BrianRHenderson/circuit-cli/blob/main/examples/provider-injection.circuit.test.ts) uses a local stand-in for the live client. From a built checkout, run `node dist/cli.js test examples/provider-injection.circuit.test.ts` without credentials.
+The [runnable example](https://github.com/BrianRHenderson/circuit-cli/blob/main/examples/provider-injection.circuit.test.ts) runs one service with two providers whose replies differ in shape, one of them without usage. Only the function that calls the client changes. Both clients are local stand-ins. From a built checkout, run `node dist/cli.js test examples/provider-injection.circuit.test.ts` without credentials.
 
 ## A single prompt
 

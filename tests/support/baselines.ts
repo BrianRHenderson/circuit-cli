@@ -1,6 +1,6 @@
 import { loadBaseline, saveBaseline as save } from '../../src/baseline-files.js';
 import type { BaselineChecks } from '../../src/config.js';
-import { baselineData, compareBaseline as compare, type RunReport } from '../../src/report.js';
+import { baselineData, compareBaseline as compare, type RunReport } from '../../src/run-report.js';
 
 /** Saves a run as a baseline in one step, as `--save-baseline` does. */
 export async function saveBaseline(dir: string, name: string, run: RunReport) {

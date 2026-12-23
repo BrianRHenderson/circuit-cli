@@ -10,7 +10,7 @@ import {
   classifyTestOutcome,
   exitCode,
   type RunReport,
-} from '../src/report.js';
+} from '../src/run-report.js';
 import { compareBaseline, saveBaseline } from './support/baselines.js';
 import { runTrials, runAgent, defineAdapter, defineConfig } from '../src/index.js';
 test('preserves exit precedence including infrastructure and no tests', () => {

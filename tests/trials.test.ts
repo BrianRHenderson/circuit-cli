@@ -17,7 +17,7 @@ import { wilsonInterval, aggregate } from '../src/trials.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { exitCode, terminal, type RunReport } from '../src/report.js';
+import { exitCode, terminal, type RunReport } from '../src/run-report.js';
 
 unit.each([
   [{ answer: 'private sibling', metadata: undefined }, '$.metadata', 'undefined'],

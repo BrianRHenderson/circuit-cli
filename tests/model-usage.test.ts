@@ -1,5 +1,5 @@
 import { runTrials } from '../src/trials.js';
-import { terminal } from '../src/report.js';
+import { terminal } from '../src/run-report.js';
 import { expect, test } from 'vitest';
 import { createEnvironment, defineAdapter, defineModelCall, runAgent, usageSchema } from 'circuit-cli/core';
 import { validateExecution } from '../src/records.js';

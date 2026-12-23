@@ -16,7 +16,7 @@ import {
   parseBaseline,
   type Baseline,
   type RunReport,
-} from './report.js';
+} from './run-report.js';
 
 function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name))

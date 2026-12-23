@@ -15,7 +15,7 @@ import {
   type ModelReply,
 } from '../src/index.js';
 import { costUnits } from '../src/cost-units.js';
-import { junit } from '../src/report.js';
+import { junit } from '../src/run-report.js';
 import { connectRunBudget, serveRunBudget } from '../src/run-budget-ipc.js';
 import { BudgetBlockedError, hasRunBudgetLimits, RunBudgetCounter, type RunBudget } from '../src/run-budget.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';

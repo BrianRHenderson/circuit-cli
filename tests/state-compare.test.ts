@@ -2,7 +2,7 @@ import { test, expect } from 'vitest';
 import { defineAdapter, runAgent, runTrials } from '../src/index.js';
 import { comparableState } from '../src/state-compare.js';
 import { compareTraces } from '../src/trace-diff.js';
-import { terminal, type RunReport } from '../src/report.js';
+import { terminal, type RunReport } from '../src/run-report.js';
 
 const order = (status: string, updatedAt: string) => ({
   id: 'O-1',

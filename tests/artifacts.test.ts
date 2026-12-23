@@ -61,11 +61,12 @@ beforeAll(() => {
       writeFileSync(log, 'second');
       await attach(log);
     };
-    test('attaches and passes', options, attachTwo);
     test('attaches and fails', options, async (ctx) => {
       await attachTwo(ctx);
       expect(1).toBe(2);
     });
+    // After a test whose copies stay, so removing these must leave those alone.
+    test('attaches and passes', options, attachTwo);
     test('attaches with never', { ...options, artifacts: 'never' }, async (ctx) => {
       await attachTwo(ctx);
       expect(ctx.artifacts).toEqual([]);
@@ -120,8 +121,8 @@ test('reports the expected verdicts', () => {
     ['passes', 'pass'],
     ['fails', 'fail'],
     ['adds files', 'pass'],
-    ['attaches and passes', 'pass'],
     ['attaches and fails', 'fail'],
+    ['attaches and passes', 'pass'],
     ['attaches with never', 'pass'],
     ['attaches in a cleanup', 'fail'],
     ['attaches with always', 'pass'],

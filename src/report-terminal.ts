@@ -4,7 +4,7 @@
 import { isAbsolute, relative, sep } from 'node:path';
 import type { Finding } from './matchers.js';
 import type { StateEntry } from './records.js';
-import type { CaseReport, Comparison, RunReport } from './report.js';
+import type { CaseReport, Comparison, RunReport } from './run-report.js';
 import type { summarizeAppeals } from './trials.js';
 import { describeUnused } from './unused-scripts.js';
 

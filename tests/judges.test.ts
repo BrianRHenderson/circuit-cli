@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { baselineData, type RunReport } from '../src/report.js';
+import { baselineData, type RunReport } from '../src/run-report.js';
 import {
   anthropicEvaluator,
   createEvaluator,
