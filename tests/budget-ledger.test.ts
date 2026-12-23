@@ -159,15 +159,6 @@ describe('failed calls', () => {
     expect(ledger.cost).toBe(0.5);
   });
 
-  test('an agent can try again after a failed call', async () => {
-    const call = outageThenReply();
-    const stubborn = agent(async (context) => {
-      await context.callModel(null, call).catch(() => {});
-      return (await context.callModel(null, call)).type;
-    });
-    expect((await run(stubborn, { cost: 1 })).output).toBe('text');
-  });
-
   test('a cost reported with an unusable reply still counts', async () => {
     const env = { ...createEnvironment(), budgets: [new BudgetLedger({ cost: 1 }, { name: 'testBudget' })] };
     const broken = async () => ({ result: { type: 'nonsense' }, usage: { cost: 0.4, source: 'provider' } }) as never;

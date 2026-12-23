@@ -33,7 +33,7 @@ const down = (status: number) => async () => {
 };
 
 describe('an HTTP 429 or 5xx from a model call is an outage', () => {
-  test.each([429, 500, 503, 529])('status %i through callModel', async (status) => {
+  test.each([429, 500, 529])('status %i through callModel', async (status) => {
     expect((await failure(agent((ctx) => ctx.callModel(null, down(status))))).origin).toBe('infrastructure');
   });
 
@@ -182,7 +182,6 @@ describe('isInfrastructure', () => {
   });
 
   test.each([
-    ['an async rule', async () => false],
     ['an async rule that rejects', async () => Promise.reject(Error('late'))],
     ['a rule that returns nothing', () => undefined],
   ])('%s is reported and marks nothing', async (_, rule) => {

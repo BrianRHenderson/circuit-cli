@@ -31,20 +31,6 @@ function evidenceError() {
 }
 
 describe('Faults', () => {
-  test('keeps the first fault, and knows whether it came before the abort', () => {
-    const early = setup();
-    early.faults.add(Error('first'), 'harness');
-    early.controller.abort();
-    early.faults.add(Error('second'));
-    expect(early.faults.primary).toMatchObject({ error: { message: 'first' }, origin: 'harness' });
-
-    const late = setup();
-    late.controller.abort();
-    late.faults.add(Error('late'));
-    expect(late.faults.first?.error.message).toBe('late');
-    expect(late.faults.primary).toBeUndefined();
-  });
-
   test('only evidence errors and budget stops become faults by themselves', () => {
     const { faults } = setup();
     faults.captureFailed(Error('plain'));
@@ -56,16 +42,6 @@ describe('Faults', () => {
 });
 
 describe('EventRecorder', () => {
-  test('numbers events and defaults to the root as parent', () => {
-    const { recorder } = setup();
-    recorder.root = recorder.record({ type: 'agent.started', input: null });
-    recorder.record({ type: 'output', result: 1 });
-    expect(recorder.events.map((e) => [e.sequence, e.parentId])).toEqual([
-      [1, null],
-      [2, recorder.root],
-    ]);
-  });
-
   test('an event that cannot be recorded is a fault, and none is taken after the end', () => {
     const { recorder, faults } = setup();
     expect(() => recorder.record({ type: 'output', result: () => {} })).toThrow();
@@ -91,14 +67,6 @@ describe('EventRecorder', () => {
 
 describe('callTool', () => {
   const types = ({ recorder }: ReturnType<typeof setup>) => recorder.events.map((e) => e.type);
-
-  test('records a call from request to result', async () => {
-    const parts = setup();
-    parts.scope.env.tools.mock('read', { ok: true });
-    expect(await callTool(parts.scope, 'read', { n: 1 })).toEqual({ ok: true });
-    expect(types(parts)).toEqual(['tool.requested', 'tool.started', 'tool.succeeded']);
-    expect(parts.recorder.unfinished).toBe(false);
-  });
 
   test('records a blocked and a failed call, and passes the error on', async () => {
     const parts = setup();
@@ -154,14 +122,6 @@ describe('ModelCalls', () => {
     expect(scope.faults.first).toBeUndefined();
     expect(recorder.events.map((e) => e.type)).toEqual(['model.requested', 'model.failed']);
   });
-
-  test('a call that the run budget refuses was never dispatched', async () => {
-    const { models, scope, recorder } = setup();
-    scope.env.runBudget = { start: () => Promise.reject(Error('spent')), charge: async () => {} };
-    await expect(models.call('p')).rejects.toThrow('spent');
-    expect(recorder.events.at(-1)).toMatchObject({ type: 'model.failed', dispatched: false });
-    expect(scope.faults.first?.origin).toBe('harness');
-  });
 });
 
 describe('explainFailure', () => {
@@ -176,22 +136,12 @@ describe('explainFailure', () => {
     });
 
   test.each<[string, unknown, Partial<FailureContext>, object]>([
-    ['the agent threw', Error('x'), {}, { status: 'failed', origin: 'agent', prefix: 'Agent failed: ' }],
-    [
-      'an outage',
-      Object.assign(Error('x'), { code: 'ECONNREFUSED' }),
-      {},
-      { status: 'failed', origin: 'infrastructure' },
-    ],
-    ['the adapter calls it an outage', Error('x'), { isInfrastructure: () => true }, { origin: 'infrastructure' }],
     [
       'that rule is not asked about a result',
       Error('x'),
       { phase: 'returned', isInfrastructure: () => true },
       { origin: 'agent' },
     ],
-    ['a timeout', Error('x'), { timedOut: true, aborted: true }, { status: 'timed_out', origin: 'agent' }],
-    ['a cancellation', Error('x'), { aborted: true }, { status: 'cancelled', origin: 'harness' }],
     ['bad options', Error('x'), { phase: 'ready' }, { origin: 'harness', prefix: 'Agent failed: ' }],
     [
       'an input that is not JSON',

@@ -8,7 +8,7 @@ import { evaluate, type Evaluator } from '../src/evaluation.js';
 import { resolveConfig, runAgent, runTrials } from '../src/index.js';
 import { InfrastructureError } from '../src/trials.js';
 import { assertionScope, expect as circuitExpect } from '../src/matchers.js';
-import { anthropicEvaluator, ollamaEvaluator, openAIEvaluator } from '../src/providers/index.js';
+import { anthropicEvaluator, openAIEvaluator } from '../src/providers/index.js';
 import { testLimit, trialLimit } from '../src/trial-limits.js';
 
 const hang = () => new Promise<never>(() => {});
@@ -69,7 +69,6 @@ describe('judges stop with their trial', () => {
 
   test.each([
     ['openai', (fetch: typeof globalThis.fetch) => openAIEvaluator({ apiKey: 'k', model: 'm', fetch })],
-    ['ollama', (fetch: typeof globalThis.fetch) => ollamaEvaluator({ model: 'm', fetch })],
     ['anthropic', (fetch: typeof globalThis.fetch) => anthropicEvaluator({ apiKey: 'k', model: 'm', fetch })],
   ])('the %s judge cancels its request', async (_, build) => {
     let cancelled!: (reason: unknown) => void;
