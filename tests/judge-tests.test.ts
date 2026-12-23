@@ -287,6 +287,13 @@ describe('cases with the same content', () => {
     expect(lintJudgeCases([...added, read[1]!]).conflicts[0]!.cases[0]).not.toHaveProperty('source');
   });
 
+  it('calls onConflict with the conflict only', async () => {
+    const onConflict = vi.fn();
+    const cases = [first, { ...first, id: 'second', expected: 'fail' }] as JudgeCase[];
+    await appendJudgeCases(join(dir, 'callback.jsonl'), cases, { onConflict });
+    expect(onConflict.mock.calls).toEqual([[expect.objectContaining({ kind: 'reviewed' })]]);
+  });
+
   it('warns about a disagreement by default, without the content', async () => {
     const file = join(dir, 'warned.jsonl');
     await appendJudgeCases(file, [first as JudgeCase]);

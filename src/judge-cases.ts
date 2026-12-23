@@ -202,7 +202,7 @@ export async function appendJudgeCases(
     added.push(addition);
   }
   // After the loop, so that a call that throws reports nothing.
-  conflicts.forEach(onConflict);
+  for (const conflict of conflicts) onConflict(conflict);
   if (!added.length) return added;
   await mkdir(dirname(path), { recursive: true });
   const separator = before && !before.endsWith('\n') ? '\n' : '';
