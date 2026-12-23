@@ -33,7 +33,10 @@ export interface SavedAppeals {
   skipped: number;
   /** `overturned` as a share of `upheld` and `overturned`. Null without either. */
   overturnRate: Measured;
-  /** By judge name. A judge without one is `unnamed`. */
+  /**
+   * By judge name. A judge without one is `unnamed`. One whose name redaction treats as sensitive, such as
+   * `credentials`, isn't here, but its appeals are in the counts above.
+   */
   byJudge?: Record<string, SavedJudgeAppeals>;
 }
 /** What the judges and other evaluators of a case used. */
@@ -84,6 +87,15 @@ const tokenCounts = {
   partialReasoningTokens: count.optional(),
 };
 const judgeAppeals = z.object({ appealed: count, overturned: count, overturnRate: measured });
+// Judge names are property names here, so redaction masks the counts of a judge with a sensitive name.
+const maskedJudge = z.literal('[REDACTED]');
+const appealsByJudge = z
+  .record(z.string(), judgeAppeals.or(maskedJudge))
+  .transform((judges) => Object.fromEntries(Object.entries(judges).flatMap(([name, saved]) => unmasked(name, saved))));
+
+function unmasked(name: string, saved: SavedJudgeAppeals | z.infer<typeof maskedJudge>): [string, SavedJudgeAppeals][] {
+  return typeof saved === 'string' ? [] : [[name, saved]];
+}
 
 /** Leaves out what it doesn't know. Every field is optional, because older versions recorded fewer. */
 export const caseMetrics: z.ZodType<CaseMetrics> = z.object({
@@ -111,7 +123,7 @@ export const caseMetrics: z.ZodType<CaseMetrics> = z.object({
           overturned: count,
           skipped: count,
           overturnRate: measured,
-          byJudge: z.record(z.string(), judgeAppeals).optional(),
+          byJudge: appealsByJudge.optional(),
         })
         .optional(),
     })

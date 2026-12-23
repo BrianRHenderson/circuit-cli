@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { redactRecord } from '../src/redaction.js';
 import { loadReport, parseReport, type SavedCase, type SavedReport } from '../src/report-reader.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -117,6 +118,26 @@ describe('parseReport', () => {
     expect(parseReport(report).cases[0]).not.toHaveProperty('metrics');
     report.cases[0].report.metrics = { evaluator: { calls: -1 } };
     expect(() => parseReport(report)).toThrow('cases.0.report.metrics.evaluator.calls');
+  });
+
+  it('reads the appeals of a judge whose name redaction masks', () => {
+    const report = raw();
+    const tone = { appealed: 1, overturned: 0, overturnRate: 0 };
+    const byJudge = { tone, credentials: { ...tone, overturned: 1, overturnRate: 1 } };
+    report.cases[0].report.metrics.evaluator.appeals = {
+      upheld: 1,
+      overturned: 1,
+      skipped: 0,
+      overturnRate: 0.5,
+      byJudge,
+    };
+    const redacted = redactRecord(report) as any;
+    const saved = redacted.cases[0].report.metrics.evaluator.appeals;
+    expect(saved.byJudge.credentials).toBe('[REDACTED]');
+    const { appeals } = parseReport(redacted).cases[0]!.metrics!.evaluator!;
+    expect(appeals).toStrictEqual({ upheld: 1, overturned: 1, skipped: 0, overturnRate: 0.5, byJudge: { tone } });
+    saved.byJudge.credentials = 'many';
+    expect(() => parseReport(redacted)).toThrow('appeals.byJudge.credentials');
   });
 
   it('keeps the diagnostic of a value that could not be recorded, on its own attempt', () => {
