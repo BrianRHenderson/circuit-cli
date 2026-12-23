@@ -2,6 +2,14 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-23: Stricter comparisons are opt-in (0.48.0)
+
+- **The caller names each field and how strict it is.** `unchanged` and `verified` differ only in what a gap does, which depends on the gate. **Rejected:** one `strict: true`, because a commit usually changes on purpose between two reports, so nearly every pair would be excluded.
+- **Settings, test file, version, lockfile and commit stay notes by default.** They show that something else changed, not that the scores can't be compared.
+- **A commit with changed files is never confirmed as equal.** Two runs on one commit can have different edits. The same commit with and without changes is a known difference.
+- **`conditions` covers every case that both reports have,** also the ones that aren't matched, so that a requirement doesn't change the account of what happened.
+- **A field can't be both required and declared.** An unknown name or level is an error too, because a typo would open the gate without a word.
+
 ## 2026-12-23: Judge cases that contradict each other are reported (0.47.0)
 
 - **A function that reports, not a rule for the file.** Two people can label the same content on purpose, and only the caller knows that. **Rejected:** refusing such a file when it loads, like a case that contradicts itself (0.40.0), because there no reading makes both fields right.

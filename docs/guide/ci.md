@@ -300,7 +300,38 @@ Each pair keeps the evidence behind its status:
 
 - `fingerprints` has the original values from both reports, and `allowed` lists the declared fields that differ.
 - `unverified` lists fields that can't be confirmed but don't exclude the pair, such as an `agentHash` that neither report has. Set it in your adapter's [metadata](/guide/running-agents#run-options) to have it checked. `rubric` and `judge` are listed when neither report has a verdict and one of them has no passing trial, because a trial that stops early may not reach its judge. `task` is listed for the same reason, and when neither report has its hash. That is so for reports from before Circuit 0.44.0, and for a [custom matcher](/guide/custom-matchers) that calls `evaluate` itself. If only one report has the hash, a judged case is `uncertain`. `judge` is also listed for an evaluator without [`defineJudge`](/guide/judges), because the report has only its provider and model.
-- `noted` says `config` or `test` when the settings or the test file differ. An edited assertion shows only here, so look at it before you trust a change.
+- `noted` lists what differs around the run: `config` for the settings, `test` for the test file, `framework` for Circuit's version, `lockfile` and `commit`. An edited assertion shows only here, so look at it before you trust a change. If a report doesn't have one of these, it's in `unverified`.
+
+### Stricter comparisons
+
+By default, other settings or an edited test file don't exclude a pair, because they often change for a good reason. For a release gate, name what has to be equal in `require`:
+
+```js
+const { summary, conditions } = pairReports(before, after, {
+  experiment: ['requestedModel'],
+  require: { config: 'unchanged', test: 'verified' },
+});
+```
+
+| Level | A pair is excluded when |
+| --- | --- |
+| `unchanged` | the field is known to differ |
+| `verified` | the field is known to differ, or a report can't show that it's the same |
+
+You can require `config`, `test`, `framework`, `lockfile` and `commit`, and also `rubric`, `judge`, `task` and any variable that you didn't declare in `experiment`. A difference in those already excludes a pair, so only `verified` makes them stricter: it also excludes what would be in `unverified`. An excluded pair has the field in its `reasons` and counts in `summary.cases`, but not in the pass rates. If no pair is left, `passRateChange` is `null`.
+
+`config` covers `trials` and `minPassRate`. A lower `minPassRate` can turn a failed case into a passed one, while its pass rate stays the same.
+
+`conditions` sums up what changed around the run, whatever you require. It covers the cases that both reports have:
+
+```js
+for (const [name, { before, after, changed, unknown }] of Object.entries(conditions)) {
+  if (changed.length) console.log(`${name} changed from ${before} to ${after} in ${changed.length} cases`);
+  if (unknown.length) console.log(`${name} can't be confirmed in ${unknown.length} cases`);
+}
+```
+
+`changed` and `unknown` have case IDs. A project without Git or a lockfile has those as `unknown`. A commit is `unknown` too when files differed from it in both runs, because the changes may not be the same. Such a commit ends with `+changes`. A [judge test](/guide/judge-tests) runs no agent, so only its `config` is known.
 
 ### What the summary counts
 

@@ -16,9 +16,24 @@ import {
   type Fingerprints,
 } from './case-fingerprints.js';
 import type { SavedCase, SavedReport, TrialCounts } from './report-reader.js';
+import {
+  compareCondition,
+  runConditions,
+  summarizeConditions,
+  type ConditionSummary,
+  type RunCondition,
+} from './run-conditions.js';
 import { compareWorkloads } from './workload.js';
 
-export { experimentVariables, type ComparedField, type ExperimentVariable, type Fingerprints };
+export {
+  experimentVariables,
+  runConditions,
+  type ComparedField,
+  type ConditionSummary,
+  type ExperimentVariable,
+  type Fingerprints,
+  type RunCondition,
+};
 
 /**
  * `matched`: every condition that has to be equal is. `changed`: one is known to differ. `uncertain`: the
@@ -37,7 +52,9 @@ export type PairingReason =
    * the combination of several fields. `unknown`: a report doesn't say. `redacted`: equal, but only after
    * redaction.
    */
-  | { field: ComparedField; problem: 'changed' | 'reassigned' | 'unknown' | 'redacted' };
+  | { field: ComparedField; problem: 'changed' | 'reassigned' | 'unknown' | 'redacted' }
+  /** Only for a condition that `require` names. */
+  | { field: RunCondition; problem: 'changed' | 'unknown' };
 
 export interface CasePair {
   id: string;
@@ -51,10 +68,11 @@ export interface CasePair {
   /**
    * What the reports can't confirm, without stopping a match: fields that neither has for every agent run,
    * a declared variable that one doesn't have, and a rubric, judge or task that no trial reached or named.
+   * So is a run condition that a report doesn't have, or a commit with changed files.
    */
-  unverified: ComparedField[];
-  /** The settings or the test file differ. They don't stop a match, but can explain a result. */
-  noted: ('config' | 'test')[];
+  unverified: (ComparedField | RunCondition)[];
+  /** Run conditions that are known to differ, and that `require` doesn't name. They can explain a result. */
+  noted: RunCondition[];
   /** Absent for an added case, and for one that couldn't be paired and is in the later report. */
   before?: SavedCase;
   after?: SavedCase;
@@ -84,10 +102,34 @@ export interface PairSummary {
 export interface ReportPairing {
   pairs: CasePair[];
   summary: PairSummary;
+  /** What changed around the cases that both reports have, whether or not they are matched. */
+  conditions: Record<RunCondition, ConditionSummary>;
 }
 export interface PairOptions {
   /** What differs between the reports on purpose. `requestedModel` also allows another `modelVersion`. */
   experiment?: readonly ExperimentVariable[];
+  /**
+   * What else has to be equal, for a stricter comparison. `unchanged` excludes a pair when the field is known
+   * to differ, and `verified` also when the reports can't show that it's the same.
+   */
+  require?: Requirements;
+}
+/** The input and the workload aren't here, because they always have to be verified. */
+export type RequirableField = RunCondition | Exclude<ComparedField, 'input' | 'workload'>;
+export type Requirements = Readonly<Partial<Record<RequirableField, 'unchanged' | 'verified'>>>;
+
+const requirableFields: readonly string[] = [...runConditions, 'rubric', 'judge', 'task', ...experimentVariables];
+
+/** Checks `require`, because a typo would make a release gate weaker without a word. */
+function checkRequirements(required: Requirements, declared: ReadonlySet<string>) {
+  for (const [field, level] of Object.entries(required)) {
+    if (!requirableFields.includes(field))
+      throw Error(`Can't require ${JSON.stringify(field)}. Use ${requirableFields.join(', ')}.`);
+    if (level !== undefined && level !== 'unchanged' && level !== 'verified')
+      throw Error(`Invalid requirement ${JSON.stringify(level)} for ${field}. Use unchanged or verified.`);
+    if (level && declared.has(field))
+      throw Error(`${field} can't be required and part of the experiment, where it may change.`);
+  }
 }
 
 function declaredVariables(experiment: readonly ExperimentVariable[] = []): ReadonlySet<string> {
@@ -193,7 +235,23 @@ function reassignments({ before, after }: Pair, fields: readonly ExperimentVaria
   return { reasons, allowed };
 }
 
-function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): CasePair {
+/** Sorts the run conditions, and the gaps that the comparison found, by what the caller requires. */
+function applyRequirements({ before, after }: Pair, unverified: readonly ComparedField[], required: Requirements) {
+  const reasons: PairingReason[] = unverified
+    .filter((field) => required[field as RequirableField] === 'verified')
+    .map((field) => ({ field, problem: 'unknown' }));
+  const noted: RunCondition[] = [];
+  const gaps: RunCondition[] = [];
+  for (const field of runConditions) {
+    const problem = compareCondition(before, after, field);
+    if (problem === 'same') continue;
+    if (required[field] === 'verified' || (required[field] && problem === 'changed')) reasons.push({ field, problem });
+    else (problem === 'changed' ? noted : gaps).push(field);
+  }
+  return { reasons, noted, gaps };
+}
+
+function comparePair({ before, after }: Pair, declared: ReadonlySet<string>, required: Requirements): CasePair {
   const fingerprints = { before: caseFingerprints(before), after: caseFingerprints(after) };
   const compare = fieldComparer({ before, after }, fingerprints);
   const reasons: PairingReason[] = [before, after].every(hasPassRate) ? [] : [{ field: 'counts', problem: 'invalid' }];
@@ -221,9 +279,17 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
     reasons.push(...moved.reasons);
     allowed.push(...moved.allowed);
   }
-  const noted = (['config', 'test'] as const).filter(
-    (field) => fingerprints.before[field].join() !== fingerprints.after[field].join(),
+  const {
+    noted,
+    gaps,
+    reasons: stricter,
+  } = applyRequirements(
+    { before, after },
+    // A field with a reason has said it already.
+    unverified.filter((field) => !reasons.some((reason) => reason.field === field)),
+    required,
   );
+  reasons.push(...stricter);
   // A field can lack a value in one run and have been reassigned in others. The reason says more.
   const excluding = new Set<string>(reasons.map(({ field }) => field));
   return {
@@ -236,7 +302,7 @@ function comparePair({ before, after }: Pair, declared: ReadonlySet<string>): Ca
         : 'uncertain',
     reasons,
     allowed,
-    unverified: unverified.filter((field) => !excluding.has(field)),
+    unverified: [...unverified, ...gaps].filter((field) => !excluding.has(field)),
     noted,
     before,
     after,
@@ -304,10 +370,13 @@ function summarize(pairs: readonly CasePair[]): PairSummary {
 
 /**
  * Pairs the cases of two reports by stable ID and says which pairs ran under the same conditions, apart
- * from the declared experiment. The order is the earlier report's, then what only the later one has.
+ * from the declared experiment. `require` makes it stricter. The order is the earlier report's, then what
+ * only the later one has.
  */
 export function pairReports(before: SavedReport, after: SavedReport, options: PairOptions = {}): ReportPairing {
   const declared = declaredVariables(options.experiment);
+  const required = options.require ?? {};
+  checkRequirements(required, declared);
   const duplicates = new Set([...duplicateIds(before), ...duplicateIds(after)]);
   const idProblem = ({ id, idSource }: SavedCase) =>
     idSource !== 'stable' ? 'unstable' : duplicates.has(id) ? 'duplicate' : undefined;
@@ -323,9 +392,9 @@ export function pairReports(before: SavedReport, after: SavedReport, options: Pa
   const pairs = [
     ...before.cases.map((saved) => {
       const other = idProblem(saved) ? undefined : later.get(saved.id);
-      return other ? comparePair({ before: saved, after: other }, declared) : alone('before', saved);
+      return other ? comparePair({ before: saved, after: other }, declared, required) : alone('before', saved);
     }),
     ...after.cases.filter((saved) => idProblem(saved) || !earlier.has(saved.id)).map((saved) => alone('after', saved)),
   ];
-  return { pairs, summary: summarize(pairs) };
+  return { pairs, summary: summarize(pairs), conditions: summarizeConditions(pairs) };
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.48.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.48.0) - 2026-12-23
+
+### Added
+
+- `pairReports` takes `require` for a stricter comparison. It names what has to be equal, such as `{ config: 'unchanged', test: 'verified' }`. `unchanged` excludes a pair when the field is known to differ, and `verified` also when the reports can't show that it's the same. Without it, the same cases are matched as before. See [Stricter comparisons](https://brianrhenderson.github.io/circuit-cli/guide/ci#stricter-comparisons). ([#96](https://github.com/BrianRHenderson/circuit-cli/issues/96))
+- `pairReports` returns `conditions`: for the settings, the test file, Circuit's version, the lockfile and the commit, the values of both reports, the IDs of the cases where they changed or can't be confirmed, and how many are the same. ([#96](https://github.com/BrianRHenderson/circuit-cli/issues/96))
+
+### Changed
+
+- `noted` on a pair can also name `framework`, `lockfile` and `commit`. A condition that a report doesn't have is now in `unverified` and not in `noted`. So is a commit with changed files. ([#96](https://github.com/BrianRHenderson/circuit-cli/issues/96))
+
 ## [0.47.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.47.0) - 2026-12-23
 
 ### Added

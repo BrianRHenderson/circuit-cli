@@ -3,6 +3,7 @@ import type { Finding } from './matchers.js';
 import { fingerprint, type Execution } from './records.js';
 import { hasMask } from './redaction.js';
 import type { SavedCase } from './report-reader.js';
+import { conditionValues, type ConditionValues } from './run-conditions.js';
 import { trialRuns, workloadFingerprints } from './workload.js';
 
 /** The conditions that a caller can declare as the thing being tested. */
@@ -27,9 +28,10 @@ export type ComparedField = 'input' | 'workload' | 'rubric' | 'judge' | 'task' |
 /**
  * The distinct values a case had for each field, sorted. Names such as a model are as recorded, and the
  * rest are hashes. Empty when the report doesn't say. `workload` has each sequence of inputs that a trial ran:
- * the share of the trials, such as `2/3`, and a hash.
+ * the share of the trials, such as `2/3`, and a hash. `commit` ends with `+changes` when files differed from
+ * it, and with `+unknown` when the report doesn't say.
  */
-export type Fingerprints = Readonly<Record<ComparedField | 'config' | 'test', readonly string[]>>;
+export type Fingerprints = Readonly<Record<ComparedField, readonly string[]>> & ConditionValues;
 
 const distinct = (values: Iterable<string>) => [...new Set(values)].sort();
 
@@ -135,8 +137,7 @@ export function caseFingerprints(saved: SavedCase): Fingerprints {
     tools: provenance('tools'),
     toolDefinitions: provenance('toolDefinitions'),
     seed: provenance('seed'),
-    config: saved.configHash ? [saved.configHash] : [],
-    test: provenance('testHash'),
+    ...conditionValues(saved),
   };
 }
 

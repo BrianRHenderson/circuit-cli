@@ -262,8 +262,9 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `loadReport(path)` | Read and check a JSON report file. Errors name the file. |
 | `parseReport(value)` | The same for a report that is already parsed |
 | `REPORT_VERSIONS` | The versions that can be read: `[1, 2]` |
-| `pairReports(before, after, { experiment? })` | Find the cases of two loaded reports that can be compared. See [Comparing two reports](/guide/ci#comparing-two-reports). |
+| `pairReports(before, after, { experiment?, require? })` | Find the cases of two loaded reports that can be compared. See [Comparing two reports](/guide/ci#comparing-two-reports). |
 | `experimentVariables` | The names that `experiment` accepts |
+| `runConditions` | `config`, `test`, `framework`, `lockfile` and `commit`. `require` accepts these, `rubric`, `judge`, `task` and the experiment variables. |
 
 `loadReport` and `parseReport` return a `SavedReport`: `version`, `exitCode`, `errors`, `durationMs?` and `cases`.
 
@@ -280,7 +281,7 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 
 An attempt has `trialId`, `verdict`, `critical`, `error?`, `evidenceError?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`.
 
-`pairReports` returns `{ pairs, summary }`.
+`pairReports` returns `{ pairs, summary, conditions }`.
 
 | `CasePair` field | Description |
 | --- | --- |
@@ -289,14 +290,16 @@ An attempt has `trialId`, `verdict`, `critical`, `error?`, `evidenceError?`, `cl
 | `reasons` | `{ field, problem }` for each condition that excludes the pair |
 | `allowed` | Declared variables that differ, or were used with other inputs |
 | `unverified` | Fields that couldn't be confirmed, without excluding the pair |
-| `noted` | `config` or `test` when those differ, without excluding the pair |
+| `noted` | The `runConditions` that differ, without excluding the pair |
 | `before?`, `after?` | The `SavedCase` of each report |
 | `fingerprints` | `{ before?, after? }`, each with the distinct values per field: names as recorded, and hashes for the rest. `workload` has the share of the trials for each sequence of inputs, such as `2/3`, and a hash |
 | `equalTrials?` | Whether both sides planned the same number of trials |
 
 `summary` has `cases` (a count per status), `before` and `after` (`{ passRate, trials }`), `passRateChange` and `unequalTrials`.
 
-Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Disagreement`, `CaseMetrics`, `EvaluatorMetrics`, `SavedTokenCounts`, `SavedAppeals`, `SavedJudgeAppeals`, `SavedEvidenceError`, `Evidence`, `Execution`, `Finding`, `Verdict`, `ReportPairing`, `CasePair`, `PairStatus`, `PairingReason`, `PairOptions`, `PairSummary`, `SideTotals`, `ExperimentVariable`, `ComparedField`, `Fingerprints`.
+`conditions` has `{ before, after, changed, unknown, same }` for each of `runConditions`: the values in each report, the IDs of the cases where they differ or can't be confirmed, and the number of cases where they are the same.
+
+Types: `SavedReport`, `SavedCase`, `SavedTrial`, `SavedAttempt`, `TrialCounts`, `Disagreement`, `CaseMetrics`, `EvaluatorMetrics`, `SavedTokenCounts`, `SavedAppeals`, `SavedJudgeAppeals`, `SavedEvidenceError`, `Evidence`, `Execution`, `Finding`, `Verdict`, `ReportPairing`, `CasePair`, `PairStatus`, `PairingReason`, `PairOptions`, `Requirements`, `RequirableField`, `RunCondition`, `ConditionSummary`, `PairSummary`, `SideTotals`, `ExperimentVariable`, `ComparedField`, `Fingerprints`.
 
 ## `circuit-cli/testing`
 
