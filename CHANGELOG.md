@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.43.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.43.1) - 2026-12-23
+
+### Fixed
+
+- Two `--output` paths that name one file stop the command before the run, also when they differ only in capitals on a file system that ignores them, as on Windows and macOS, or reach the file through a link. Before, the second report replaced the first and the command exited with `0`. The error names both paths. ([#92](https://github.com/BrianRHenderson/circuit-cli/issues/92))
+
 ## [0.43.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.43.0) - 2026-12-23
 
 ### Added

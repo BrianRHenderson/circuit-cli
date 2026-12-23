@@ -1,9 +1,21 @@
 import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { takeFlags } from '../src/cli-flags.js';
 import { reportOutputs } from '../src/commands/report-outputs.js';
+import { isSameFile } from '../src/commands/same-file.js';
 import { testFlags } from '../src/commands/test-flags.js';
 import type { Config } from '../src/config.js';
 import { createCliSandbox } from './support/cli-sandbox.js';
@@ -39,7 +51,12 @@ describe('reportOutputs', () => {
     [['terminal'], ['--output', 'r.json'], 'Invalid --output "r.json". Use json=<path> or junit=<path>.'],
     [['terminal'], ['--output', 'json='], 'Invalid --output "json=".'],
     [['terminal'], ['--output', 'terminal=r.txt'], 'Invalid --output "terminal=r.txt".'],
-    [['terminal'], ['--output', 'json=r', '--output', 'junit=./r'], 'Two reports have the same --output path.'],
+    [
+      ['terminal'],
+      ['--output', 'json=r', '--output', 'junit=./r'],
+      'Two reports have the same --output path: "r" and "./r".',
+    ],
+    [['terminal'], ['--output', 'json=r', '--output', 'junit=r'], 'the same --output path: "r" and "r".'],
     [['terminal'], ['--outputFile', 'r.json'], '--outputFile needs one machine reporter'],
     [['json'], ['--outputFile', 'r.json', '--output', 'junit=r.xml'], 'Use --output for every report file'],
   ])('refuses %j with %j', (reporters, args, message) => {
@@ -47,16 +64,71 @@ describe('reportOutputs', () => {
   });
 });
 
-test('one run writes every report that it can, and prints the terminal report', { timeout: 60000 }, () => {
+/** What this folder's file system says about names that differ only in capitals. */
+function ignoresCapitals(folder: string) {
+  writeFileSync(join(folder, 'capitals'), '');
+  return existsSync(join(folder, 'CAPITALS'));
+}
+
+describe('isSameFile', () => {
+  const inFolder = (check: (folder: string) => void) => () => {
+    const folder = mkdtempSync(join(tmpdir(), 'circuit-same-'));
+    try {
+      check(folder);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
+
+  test(
+    'follows the file system for capitals, whether or not the files exist, and leaves nothing behind',
+    inFolder((folder) => {
+      const same = ignoresCapitals(folder);
+      const [a, b] = [join(folder, 'new', 'r.txt'), join(folder, 'NEW', 'R.txt')];
+      expect(isSameFile(a, b)).toBe(same);
+      expect(isSameFile(a, join(folder, 'NEW', 'other.txt'))).toBe(false);
+      expect(readdirSync(folder)).toEqual(['capitals']);
+      mkdirSync(join(folder, 'new'));
+      writeFileSync(a, 'kept');
+      expect(isSameFile(a, b)).toBe(same);
+      expect(readFileSync(a, 'utf8')).toBe('kept');
+      expect(readdirSync(join(folder, 'new'))).toEqual(['r.txt']);
+    }),
+  );
+
+  test(
+    'knows a folder and a file by another name',
+    inFolder((folder) => {
+      mkdirSync(join(folder, 'real'));
+      // A junction needs no special rights on Windows.
+      symlinkSync(join(folder, 'real'), join(folder, 'link'), 'junction');
+      expect(isSameFile(join(folder, 'real', 'r'), join(folder, 'link', 'r'))).toBe(true);
+      expect(isSameFile(join(folder, 'real', 'r'), join(folder, 'link', 's'))).toBe(false);
+      expect(isSameFile(join(folder, 'real', 'r'), join(folder, 'r'))).toBe(false);
+      writeFileSync(join(folder, 'a'), '');
+      expect(isSameFile(join(folder, 'a'), join(folder, 'b'))).toBe(false);
+      linkSync(join(folder, 'a'), join(folder, 'b'));
+      expect(isSameFile(join(folder, 'a'), join(folder, 'b'))).toBe(true);
+    }),
+  );
+});
+
+/** A folder with one passing test, and a function that runs it. */
+function outputSandbox() {
   const { dir, cli, remove } = createCliSandbox('circuit-outputs-');
+  writeFileSync(join(dir, 'one.test.js'), "import { test } from './dist/index.js';\ntest('works', () => {});\n");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, 'test', 'one.test.js', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, NO_COLOR: '1' },
+    });
+  return { dir, run, remove };
+}
+
+test('one run writes every report that it can, and prints the terminal report', { timeout: 60000 }, () => {
+  const { dir, run, remove } = outputSandbox();
   try {
-    writeFileSync(join(dir, 'one.test.js'), "import { test } from './dist/index.js';\ntest('works', () => {});\n");
-    const run = (...args: string[]) =>
-      spawnSync(process.execPath, [cli, 'test', 'one.test.js', ...args], {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, NO_COLOR: '1' },
-      });
     const result = run('--output', 'json=out/r.json', '--output', 'junit=out/r.xml');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('works');
@@ -69,6 +141,25 @@ test('one run writes every report that it can, and prints the terminal report', 
     expect(partly.stderr).toContain('base');
     expect(JSON.parse(readFileSync(join(dir, 'second.json'), 'utf8')).exitCode).toBe(0);
     expect(readdirSync(join(dir, '.circuit/baselines'))).toHaveLength(1);
+  } finally {
+    remove();
+  }
+});
+
+test('names that differ only in capitals are two files, or an error before the run', { timeout: 60000 }, () => {
+  const { dir, run, remove } = outputSandbox();
+  try {
+    const variants = run('--output', 'json=combined.txt', '--output', 'junit=COMBINED.txt');
+    if (ignoresCapitals(dir)) {
+      expect(variants.status).toBe(2);
+      expect(variants.stderr).toContain('the same --output path: "combined.txt" and "COMBINED.txt".');
+      expect(variants.stdout).not.toContain('works');
+      expect(existsSync(join(dir, 'combined.txt'))).toBe(false);
+    } else {
+      expect(variants.status, variants.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(join(dir, 'combined.txt'), 'utf8')).cases).toHaveLength(1);
+      expect(readFileSync(join(dir, 'COMBINED.txt'), 'utf8')).toContain('<testcase');
+    }
   } finally {
     remove();
   }

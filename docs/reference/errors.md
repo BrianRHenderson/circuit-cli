@@ -121,6 +121,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `--update-baseline requires --save-baseline.` | `--update-baseline` alone | Add `--save-baseline <name>` |
 | `--update-baseline cannot be used with --rerun, which runs only the selected cases.` | Both flags together | Update the baseline from a full run |
 | `--outputFile needs one machine reporter in --reporter.` | `--outputFile` with zero or two machine reporters | Use `--output json=<path>` or `--output junit=<path>` |
+| `Two reports have the same --output path: …` | Both paths name one file. On Windows and macOS, `r.txt` and `R.txt` usually do | Give each report its own file |
 | `terminal and json would mix on stdout.` | Two reporters without a file, from `--reporter` or `reporters` | Write one of them to a file with `--output` |
 | `runBudget.modelCalls … reached.` or `runBudget.cost … reached: … spent.` | The [run budget](/guide/budgets#run-budgets) refused a call | Raise the limit or make fewer calls |
 | `runBudget.cost … can't be checked: a model call reported no cost, …` | A call under a run budget with a `cost` limit has no cost and no `maxModelCallCost` | [Set `maxModelCallCost`](/guide/budgets#what-a-call-costs) on the judge or adapter |

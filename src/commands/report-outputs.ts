@@ -1,5 +1,5 @@
-import { resolve } from 'node:path';
 import type { Config } from '../config.js';
+import { isSameFile } from './same-file.js';
 import type { TestInput } from './test-flags.js';
 
 type Format = Config['reporters'][number];
@@ -37,14 +37,24 @@ function fileOutputs(reporters: readonly Format[], flags: TestInput['flags']): R
   return [{ format: formats[0]!, path }];
 }
 
+/** Refuses two reports for one file, where the second would replace the first. */
+function checkSeparateFiles(files: readonly ReportOutput[]) {
+  for (const [index, { path }] of files.entries()) {
+    const other = files.slice(0, index).find((file) => isSameFile(file.path!, path!));
+    if (other)
+      throw Error(
+        `Two reports have the same --output path: ${JSON.stringify(other.path)} and ${JSON.stringify(path)}.`,
+      );
+  }
+}
+
 /**
  * Where each report goes. A format with a file goes there, and doesn't have to be in `reporters`.
  * The rest of `reporters` goes to stdout, which has room for one report, or nothing could parse it.
  */
 export function reportOutputs(reporters: readonly Format[], flags: TestInput['flags']): ReportOutput[] {
   const files = fileOutputs(reporters, flags);
-  const paths = files.map((file) => resolve(file.path!));
-  if (new Set(paths).size < paths.length) throw Error('Two reports have the same --output path.');
+  checkSeparateFiles(files);
   const printed = [...new Set(reporters)].filter((format) => !files.some((file) => file.format === format));
   if (printed.length > 1) {
     // One of them can stay on stdout: the terminal's, or else the first.
