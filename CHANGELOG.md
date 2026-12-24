@@ -15,7 +15,7 @@ The second release candidate for 1.0. Install it with `npm install --save-dev ci
 
 ### Changed
 
-- `isInfrastructure` can return `undefined`. It used to be reported as a broken rule. A broken rule now keeps the default answer, so a model call's HTTP 503 stays an outage.
+- `isInfrastructure` can return `undefined`. It used to be reported as a broken rule. A broken rule still leaves the default answer, and is now also reported for an error that is an outage by default.
 - A baseline comparison in the terminal names each case by its test and file, where it showed the case ID. `--verbose` adds the ID.
 
 ### Fixed

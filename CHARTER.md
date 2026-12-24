@@ -16,7 +16,7 @@ TypeScript developers who test their own agents, locally and in CI.
 
 ## Circuit doesn't
 
-- host a history of runs
+- store or host runs (`circuit report` on a folder only shows the report files that you keep)
 - label or generate datasets
 - sandbox agents
 - analyze reports beyond what one comparison or one folder page shows

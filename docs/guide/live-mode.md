@@ -142,10 +142,16 @@ class BadReply extends Error {
 
 const summarize = defineModelCall<string>({
   name: 'summarize',
-  call: (prompt, signal) => provider(prompt, signal),
+  call: async (prompt, signal) => {
+    const reply = await provider(prompt, signal);
+    if (!usable(reply)) throw new BadReply('The reply has no summary');
+    return reply;
+  },
   isInfrastructure: (error) => (error instanceof BadReply ? false : undefined),
 });
 ```
+
+An error from `parse` is already the agent's failure, so it needs no rule.
 
 A provider that turns an HTTP error into a plain `Error('HTTP 503')` hides the cause. Throw an `InfrastructureError` instead, or keep the original error as `cause`:
 

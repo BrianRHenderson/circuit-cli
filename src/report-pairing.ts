@@ -37,10 +37,16 @@ export {
 /**
  * `matched`: every condition that has to be equal is. `changed`: one is known to differ. `uncertain`: the
  * reports can't tell. `added` and `removed`: only the later or the earlier report has the case.
+ *
+ * @experimental Can change in a minor release.
  */
 export type PairStatus = 'matched' | 'changed' | 'uncertain' | 'added' | 'removed';
 
-/** Why a case isn't matched. */
+/**
+ * Why a case isn't matched.
+ *
+ * @experimental Can change in a minor release.
+ */
 export type PairingReason =
   /** The ID can change between runs, or two cases of one report have it. Such cases are never paired. */
   | { field: 'id'; problem: 'unstable' | 'duplicate' }
@@ -55,6 +61,7 @@ export type PairingReason =
   /** Only for a condition that `require` names. */
   | { field: RunCondition; problem: 'changed' | 'unknown' };
 
+/** @experimental Can change in a minor release. */
 export interface CasePair {
   id: string;
   /** For people. Names are never used to pair cases. */
@@ -81,14 +88,22 @@ export interface CasePair {
   equalTrials?: boolean;
 }
 
-/** One side of the matched cases. */
+/**
+ * One side of the matched cases.
+ *
+ * @experimental Can change in a minor release.
+ */
 export interface SideTotals {
   /** The mean of the cases' pass rates, each case with the same weight. Null without matched cases. */
   passRate: number | null;
   /** Sums over all trials, for reference. `passRate` isn't made from them. */
   trials: TrialCounts;
 }
-/** Over matched cases only. */
+/**
+ * Over matched cases only.
+ *
+ * @experimental Can change in a minor release.
+ */
 export interface PairSummary {
   cases: Record<PairStatus, number>;
   before: SideTotals;
@@ -98,12 +113,14 @@ export interface PairSummary {
   /** Matched cases whose sides planned different numbers of trials. */
   unequalTrials: number;
 }
+/** @experimental Can change in a minor release. */
 export interface ReportPairing {
   pairs: CasePair[];
   summary: PairSummary;
   /** What changed around the cases that both reports have, whether or not they are matched. */
   conditions: Record<RunCondition, ConditionSummary>;
 }
+/** @experimental Can change in a minor release. */
 export interface PairOptions {
   /** What differs between the reports on purpose. `requestedModel` also allows another `modelVersion`. */
   experiment?: readonly ExperimentVariable[];
@@ -113,8 +130,13 @@ export interface PairOptions {
    */
   require?: Requirements;
 }
-/** The input and the workload aren't here, because they always have to be verified. */
+/**
+ * The input and the workload aren't here, because they always have to be verified.
+ *
+ * @experimental Can change in a minor release.
+ */
 export type RequirableField = RunCondition | Exclude<ComparedField, 'input' | 'workload'>;
+/** @experimental Can change in a minor release. */
 export type Requirements = Readonly<Partial<Record<RequirableField, 'unchanged' | 'verified'>>>;
 
 const requirableFields: readonly string[] = [...runConditions, 'rubric', 'judge', 'task', ...experimentVariables];

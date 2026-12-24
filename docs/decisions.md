@@ -4,9 +4,9 @@ Design decisions for Circuit, newest first. Each entry gives the decision, why, 
 
 ## 2026-12-24: New features start experimental, and `false` is an answer (1.0.0-rc.2)
 
-- **`pairReports`, the pages that compare runs and `lintJudgeCases` are outside the 1.x promise.** They arrived in two days and have had no use from npm, and after 1.0 a feature can't be moved out of the promise. **Rejected:** removing them, because nothing shows that they are wrong.
-- **`isInfrastructure` has three answers.** An app whose model call throws 502 for a reply it can't use had no way to say that it's a failure. `false` meant "not one more outage", so changing it after 1.0 would break rules. **Rejected:** a second hook, which would be two places that answer one question.
-- **A broken rule keeps the default answer.** It decided nothing.
+- **`pairReports`, the pages that compare runs and `lintJudgeCases` are outside the 1.x promise.** They arrived in two days, just before 1.0, so there has been little time to learn from their use. After 1.0 a feature can't be moved out of the promise. **Rejected:** removing them, because nothing shows that they are wrong.
+- **`isInfrastructure` has three answers.** An app whose model call throws 502 for a reply it can't use had no way to say that it's a failure. `false` now overrules every default, also a network failure and an `InfrastructureError`, because only the adapter knows what its agent throws. This replaces the 0.14.0 rules that network failures count anywhere and that a rule can only add outages. `false` meant "not one more outage", so changing it after 1.0 would break rules. **Rejected:** a second hook, which would be two places that answer one question.
+- **A broken rule leaves the default answer, and is always reported.** It decided nothing. This replaces the 0.14.0 wording that the failure stays the agent's, which was only true for errors that aren't outages by default. `undefined` is an answer now, not a broken rule.
 
 ## 2026-12-23: What 1.x keeps (1.0.0-rc.1)
 

@@ -86,7 +86,7 @@ Every release is tested with an upgrade from both versions below, on Windows and
 | You have | What to do |
 | --- | --- |
 | Node 20 | Move to 22.12 or later. |
-| An `isInfrastructure` that returns `false` for errors it doesn't know | Return `undefined` for them. `false` now makes the error the agent's failure, [also a network failure](/guide/live-mode#when-the-provider-is-down). |
+| An `isInfrastructure` that returns `false` for errors it doesn't know | Return `undefined` for them. `false` now makes the error the agent's failure, also a network failure, an `InfrastructureError`, or an HTTP 429 or 5xx from a model call. See [When the provider is down](/guide/live-mode#when-the-provider-is-down). |
 | Baselines | Save them again. |
 | Types of a custom matcher on `Assertion<T>` | Declare them on [`Matchers<R, T>`](/guide/custom-matchers). |
 | A Vitest of your own that is older than 5, and custom matchers with types | Update it to version 5. Without such types it can stay. |

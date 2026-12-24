@@ -3,6 +3,7 @@ import {
   createEnvironment,
   defineAdapter,
   defineModelCall,
+  InfrastructureError,
   isTransportFailure,
   runAgent,
   runTrials,
@@ -178,6 +179,15 @@ describe('isInfrastructure', () => {
     expect((await failure(reply(() => undefined))).origin).toBe('infrastructure');
     const offline = () => Promise.reject(new TypeError('fetch failed'));
     expect((await failure(agent(offline, { isInfrastructure: () => false }))).origin).toBe('agent');
+    const unreachable = () => Promise.reject(new InfrastructureError('no sandbox'));
+    expect((await failure(agent(unreachable, { isInfrastructure: () => false }))).origin).toBe('agent');
+  });
+
+  test('a bound model call uses the rule of the adapter that runs it', async () => {
+    const reply = defineModelCall<null>({ name: 'reply', call: down(502), isInfrastructure: () => false });
+    const app = (isInfrastructure?: () => boolean) => agent((ctx) => reply.bind(ctx)(null), { isInfrastructure });
+    expect((await failure(app())).origin).toBe('infrastructure');
+    expect((await failure(app(() => false))).origin).toBe('agent');
   });
 
   test('a broken rule keeps the default', async () => {
@@ -193,7 +203,7 @@ describe('isInfrastructure', () => {
     expect(error.message).toContain('isInfrastructure also failed: typo');
   });
 
-  test('a rule that throws leaves the failure with the agent and is reported', async () => {
+  test('a rule that throws is reported, and the failure of the agent stays one', async () => {
     const error = await failure(
       direct(() => {
         throw Error('typo');
