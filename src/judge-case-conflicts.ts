@@ -15,13 +15,18 @@ export interface LabeledCase {
   source?: string;
   line?: number;
 }
-/** Cases that give the judge the same evidence, criterion and task, but expect different verdicts. */
+/**
+ * Cases that give the judge the same evidence, criterion and task, but expect different verdicts.
+ *
+ * @experimental Can change in a minor release.
+ */
 export interface JudgeCaseConflict {
   /** `reviewed`: reviewed labels contradict each other. `draft`: a label that isn't reviewed is involved, and the reviewed ones agree. */
   kind: 'reviewed' | 'draft';
   /** Every case with that content, in the order given. */
   cases: LabeledCase[];
 }
+/** @experimental Can change in a minor release. */
 export interface JudgeCaseLint {
   conflicts: JudgeCaseConflict[];
   /** Cases with a `record`. Only its path was compared, so a conflict with another file or with inline content isn't found. */
@@ -95,6 +100,8 @@ export function conflictMessage({ kind, cases }: JudgeCaseConflict) {
  * Finds cases that ask the judge the same question and expect different answers. It changes nothing and
  * doesn't throw for a conflict: two people may label the same content on purpose. Pass the cases of several
  * files together to compare them.
+ *
+ * @experimental Can change in a minor release.
  */
 export function lintJudgeCases(cases: readonly JudgeCase[], options: { judge?: AnyJudge } = {}): JudgeCaseLint {
   const sameContent = new Map<string, JudgeCase[]>();

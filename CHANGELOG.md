@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.0.0-rc.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.2) - 2026-12-24
+
+The second release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.
+
+### Breaking changes
+
+- An adapter's `isInfrastructure` that returns `false` now makes the error the agent's failure, also a network failure, an `InfrastructureError`, or an HTTP 429 or 5xx from a model call. It used to mean the same as returning nothing. Return `undefined` to keep the default. A rule such as `error instanceof OpenAI.APIError && isTransportFailure(error)` returns `false` for every other error, so write `error instanceof OpenAI.APIError ? isTransportFailure(error) : undefined`.
+
+### Added
+
+- `defineModelCall` accepts `isInfrastructure`.
+- `pairReports`, `circuit report` with two reports or a folder, and `lintJudgeCases` are [experimental](https://brianrhenderson.github.io/circuit-cli/guide/compatibility#experimental): a minor release can change them.
+
+### Changed
+
+- `isInfrastructure` can return `undefined`. It used to be reported as a broken rule. A broken rule still leaves the default answer, and is now also reported for an error that is an outage by default.
+- A baseline comparison in the terminal names each case by its test and file, where it showed the case ID. `--verbose` adds the ID.
+
+### Fixed
+
+- An agent that throws a subclass of `InfrastructureError` with its own `name` is retried as an outage. It failed the trial.
+- `circuit list` works in a project with a `runBudget`. It exited with `2` for every file.
+- A `test.each` row, or a `fixture`, that isn't plain data fails its own test, and the message gives the row. It stopped the whole file from loading.
+- The docs gave `@next` as the tag of the release candidate, which doesn't exist on npm.
+- The docs say that Node exits with `9`, before Circuit starts, for an `--env-file` that is missing.
+
+## [1.0.0-rc.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.1) - 2026-12-23
+
+The release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`. The code is the same as in 0.53.1.
+
+### Added
+
+- [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) says what stays the same during 1.x, which files each version reads, and how to upgrade from 0.8.0 and 0.42.0. Baselines aren't covered: save them again when Circuit says so.
+
+### Changed
+
+- `expect(record).toSatisfy(criterion)`, deprecated since 0.4.0, stays until 2.0.
+
 ## [0.53.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/0.53.1) - 2026-12-23
 
 ### Fixed

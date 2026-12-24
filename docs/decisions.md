@@ -2,6 +2,20 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-24: New features start experimental, and `false` is an answer (1.0.0-rc.2)
+
+- **`pairReports`, the pages that compare runs and `lintJudgeCases` are outside the 1.x promise.** They arrived in two days, just before 1.0, so there has been little time to learn from their use. After 1.0 a feature can't be moved out of the promise. **Rejected:** removing them, because nothing shows that they are wrong.
+- **`isInfrastructure` has three answers.** An app whose model call throws 502 for a reply it can't use had no way to say that it's a failure. `false` now overrules every default, also a network failure and an `InfrastructureError`, because only the adapter knows what its agent throws. This replaces the 0.14.0 rules that network failures count anywhere and that a rule can only add outages. `false` meant "not one more outage", so changing it after 1.0 would break rules. **Rejected:** a second hook, which would be two places that answer one question.
+- **A broken rule leaves the default answer, and is always reported.** It decided nothing. This replaces the 0.14.0 wording that the failure stays the agent's, which was only true for errors that aren't outages by default. `undefined` is an answer now, not a broken rule.
+
+## 2026-12-23: What 1.x keeps (1.0.0-rc.1)
+
+- **A release candidate first.** The compatibility page is a promise, so people can try it and object before it holds. The code is the same as in 0.53.1.
+- **Baselines aren't covered.** Circuit reads one baseline format, its own, and any minor release can change it. **Rejected:** reading older formats or converting them, because a comparison with half of the evidence is worse than none.
+- **A fix for a run that passed by mistake can come in a minor release.** Otherwise a missed failure would have to stay until 2.0.
+- **`toSatisfy(criterion)` stays until 2.0.** **Rejected:** removing it before 1.0. It costs a few lines, and suites from 0.8.0 use it.
+- **The package test follows the documentation.** It takes the first project's files from the quickstart page, and upgrades projects of 0.8.0 and 0.42.0 as the compatibility page says. Both versions are fixed, because npm's tags will move on. It packs once, so every check uses the same file, and prints its hash.
+
 ## 2026-12-23: Runs that checked nothing (0.53.0)
 
 - **A matcher that is still checking when the test function returns is an error.** Its result would come after the verdict. Vitest 5 does the same for `resolves` and `rejects`, but not for async custom matchers, which `toMeetCriterion` is too. **Rejected:** waiting for the result, which hides the missing `await`: the test goes on before the check is done, and `soft` and `try` don't see its failure.

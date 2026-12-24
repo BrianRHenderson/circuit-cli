@@ -8,8 +8,11 @@ import { ranToTheEnd } from './workload.js';
 /**
  * `config` and `test` are the hashes of the settings and of the test file, `framework` is Circuit's
  * version, `lockfile` the hash of the project's lockfile and `commit` its Git commit.
+ *
+ * @experimental Can change in a minor release.
  */
 export const runConditions = ['config', 'test', 'framework', 'lockfile', 'commit'] as const;
+/** @experimental Can change in a minor release. */
 export type RunCondition = (typeof runConditions)[number];
 export type ConditionValues = Readonly<Record<RunCondition, readonly string[]>>;
 
@@ -98,7 +101,11 @@ export function compareCondition(before: SavedCase, after: SavedCase, condition:
   return files === 'same' && !values.every(isExact) ? 'unknown' : files;
 }
 
-/** What the pairs of two reports show about one condition. */
+/**
+ * What the pairs of two reports show about one condition.
+ *
+ * @experimental Can change in a minor release.
+ */
 export interface ConditionSummary {
   /** The values of each report, over all its paired cases. A commit with changed files ends with `+changes`. */
   before: string[];

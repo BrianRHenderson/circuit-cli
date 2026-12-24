@@ -106,7 +106,7 @@ For Chat Completions, Circuit reads prompt and completion counts and their cache
 
 A model server that's down or overloaded isn't the agent's fault, so it shouldn't count against the pass rate. Circuit treats these as infrastructure errors and [retries](/guide/trials#retries) them: Node's `fetch failed`, network codes such as `ECONNREFUSED`, and errors from a model call that carry an HTTP 429 or 5xx `status` or `statusCode`, anywhere in the `cause` chain.
 
-The HTTP part applies only to calls that go through Circuit, such as `chat.completions.create` or `messages.create` on a wrapped client, or `context.callModel`. The same status on any other error is the agent's failure, because an app may use 502 for a reply it can't use. If your agent calls the provider directly, tell Circuit which errors are outages:
+The HTTP part applies by default only to calls that go through Circuit, such as `chat.completions.create` or `messages.create` on a wrapped client, or `context.callModel`. The same status on any other error is the agent's failure, because an app may use 502 for a reply it can't use. If your agent calls the provider directly, tell Circuit which errors are outages:
 
 ```ts
 import OpenAI from 'openai';
@@ -115,13 +115,43 @@ import { defineAdapter, isTransportFailure } from 'circuit-cli';
 const agent = defineAdapter({
   name: 'support',
   capabilities: { tools: 'unavailable', models: 'unavailable', live: true },
-  // Only the provider's errors. A 502 that the app throws itself still fails the trial.
-  isInfrastructure: (error) => error instanceof OpenAI.APIError && isTransportFailure(error),
+  // Decides for the provider's errors, and leaves every other error to the default.
+  isInfrastructure: (error) => (error instanceof OpenAI.APIError ? isTransportFailure(error) : undefined),
   execute: (question: string) => supportAgent(question),
 });
 ```
 
 If your app doesn't use these statuses for its own errors, you can set `isInfrastructure: isTransportFailure`. It's the broad option: any HTTP 429 or 5xx counts, wherever it was thrown.
+
+`isInfrastructure` has three answers:
+
+| Returns | The error is |
+| --- | --- |
+| `true` | an outage |
+| `false` | the agent's failure, also a network failure or an `InfrastructureError` |
+| `undefined` | whatever the rules above say |
+
+So return `false` only when you know the agent is at fault. If your app's model call throws 502 for a reply it can't use, say so for that error alone:
+
+```ts
+import { defineModelCall } from 'circuit-cli';
+
+class BadReply extends Error {
+  status = 502;
+}
+
+const summarize = defineModelCall<string>({
+  name: 'summarize',
+  call: async (prompt, signal) => {
+    const reply = await provider(prompt, signal);
+    if (!usable(reply)) throw new BadReply('The reply has no summary');
+    return reply;
+  },
+  isInfrastructure: (error) => (error instanceof BadReply ? false : undefined),
+});
+```
+
+An error from `parse` is already the agent's failure, so it needs no rule.
 
 A provider that turns an HTTP error into a plain `Error('HTTP 503')` hides the cause. Throw an `InfrastructureError` instead, or keep the original error as `cause`:
 

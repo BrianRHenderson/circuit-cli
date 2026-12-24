@@ -6,7 +6,11 @@ import type { SavedCase } from './report-reader.js';
 import { conditionValues, type ConditionValues } from './run-conditions.js';
 import { trialRuns, workloadFingerprints } from './workload.js';
 
-/** The conditions that a caller can declare as the thing being tested. */
+/**
+ * The conditions that a caller can declare as the thing being tested.
+ *
+ * @experimental Can change in a minor release.
+ */
 export const experimentVariables = [
   'fixture',
   'mode',
@@ -20,9 +24,13 @@ export const experimentVariables = [
   'toolDefinitions',
   'seed',
 ] as const;
+/** @experimental Can change in a minor release. */
 export type ExperimentVariable = (typeof experimentVariables)[number];
 /** Everything that is compared. A pair with another `input`, `workload`, `rubric`, `judge` or judge's `task`
- * is never comparable. The workload is how often the inputs were run, and in which order. */
+ * is never comparable. The workload is how often the inputs were run, and in which order.
+ *
+ * @experimental Can change in a minor release.
+ */
 export type ComparedField = 'input' | 'workload' | 'rubric' | 'judge' | 'task' | ExperimentVariable;
 
 /**
@@ -30,6 +38,8 @@ export type ComparedField = 'input' | 'workload' | 'rubric' | 'judge' | 'task' |
  * rest are hashes. Empty when the report doesn't say. `workload` has each sequence of inputs that a trial ran:
  * the share of the trials, such as `2/3`, and a hash. `commit` ends with `+changes` when files differed from
  * it, and with `+unknown` when the report doesn't say.
+ *
+ * @experimental Can change in a minor release.
  */
 export type Fingerprints = Readonly<Record<ComparedField, readonly string[]>> & ConditionValues;
 

@@ -40,11 +40,21 @@ function chain(error: unknown): ErrorFields[] {
   }
   return links;
 }
+export class InfrastructureError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'InfrastructureError';
+  }
+}
+/** By class, so a subclass can have its own name, and by name, for an error of another copy of Circuit. */
+export function isDeclaredOutage(error: { name?: unknown }) {
+  return error instanceof InfrastructureError || error.name === 'InfrastructureError';
+}
 /** An `InfrastructureError`, or a request that got no answer. It means an outage wherever it was thrown. */
 function isNetworkFailure(error: unknown) {
   return chain(error).some(
     (e) =>
-      e.name === 'InfrastructureError' ||
+      isDeclaredOutage(e) ||
       (e.name === 'TypeError' && e.message === 'fetch failed') ||
       (typeof e.code === 'string' && networkCodes.has(e.code)),
   );
@@ -66,16 +76,19 @@ export function isTransportFailure(error: unknown): boolean {
   return isNetworkFailure(error) || hasOutageStatus(error);
 }
 
-/** An adapter's `isInfrastructure`. Its answer is checked, because tests often run without type checks. */
+/**
+ * An adapter's `isInfrastructure`. `true` and `false` decide, and `undefined` leaves the default. The
+ * answer is checked, because tests often run without type checks.
+ */
 type Rule = (error: unknown) => unknown;
 
-/** The rule's answer. A promise is always truthy, so anything but a boolean is a broken rule. */
+/** The rule's answer. A promise is always truthy, so anything else is a broken rule. */
 function askRule(rule: Rule, error: unknown) {
   const answer = rule(error);
-  if (typeof answer === 'boolean') return answer;
+  if (answer === undefined || typeof answer === 'boolean') return answer;
   // An async rule that rejects would otherwise end the whole run.
   Promise.resolve(answer).catch(() => {});
-  throw Error('isInfrastructure must return true or false');
+  throw Error('isInfrastructure must return true, false or undefined');
 }
 
 /** Tells outages from the agent's own failures, for one execution. */
@@ -90,14 +103,18 @@ export class OutageDetector {
     return isNetworkFailure(error) || chain(error).some((e) => this.fromModel.has(e) && hasOutageStatus(e));
   }
   /**
-   * Whether `error` is an outage. Pass the adapter's `rule` only for an error the agent threw. A
-   * broken rule leaves the failure with the agent, and what broke it is returned, not thrown.
+   * Whether `error` is an outage. Pass the adapter's `rule` only for an error the agent threw. Its
+   * answer overrules the default. A broken rule leaves the default, and what broke it is returned,
+   * not thrown.
    */
   judge(error: unknown, rule?: Rule): { outage: boolean; broken?: { error: unknown } } {
+    let broken: { error: unknown } | undefined;
     try {
-      return { outage: this.isOutage(error) || (!!rule && askRule(rule, error)) };
-    } catch (broken) {
-      return { outage: false, broken: { error: broken } };
+      const answer = rule && askRule(rule, error);
+      if (answer !== undefined) return { outage: answer };
+    } catch (thrown) {
+      broken = { error: thrown };
     }
+    return { outage: this.isOutage(error), broken };
   }
 }

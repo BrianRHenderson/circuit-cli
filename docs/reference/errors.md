@@ -28,7 +28,7 @@ try {
 - a network failure: Node's `fetch failed`, or a code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`
 - an error from a model call with an HTTP 429 or 5xx `status` or `statusCode`, which provider SDKs set. The call has to go through Circuit: `chat.completions.create` or `messages.create` on a wrapped client, an AI SDK adapter, `defineModelCall` or `context.callModel`
 
-The same status on any other error is the agent's failure, because apps use these codes for their own errors. An adapter's [`isInfrastructure`](/guide/running-agents#adapter-fields) can add more.
+The same status on any other error is the agent's failure, because apps use these codes for their own errors. An adapter's [`isInfrastructure`](/guide/live-mode#when-the-provider-is-down) can overrule this either way.
 
 It's `'harness'` when the run around the agent failed: invalid run options, cancellation from outside the execution, or a [run budget](/guide/budgets#run-budgets) refusing a call.
 
@@ -152,5 +152,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `3` | At least one inconclusive result |
 
 Precedence is `2` > `1` > `3` > `0`. `circuit test`, `circuit list`, `circuit replay` and `circuit diff` all follow it.
+
+One code comes from Node: `--env-file` with a file that is missing exits with `9`, because Node reads that option before Circuit starts.
 
 With [`baselineChecks`](/guide/ci#regression-checks), a regression beyond tolerance exits `1` and a check that can't be compared exits `3`. A [rerun](/guide/ci#rerunning-failures) whose cases are missing, ambiguous or changed exits `2` before any test runs.

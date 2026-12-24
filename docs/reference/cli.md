@@ -89,6 +89,8 @@ npx circuit report reports --out history.html              # every .json file in
 | `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never one of the reports. For a folder of reports, it can't end in `.json`. Missing folders are created. |
 | `--experiment <names>` | What changed on purpose, such as `requestedModel,promptHash`. Without it, tests where that differs aren't compared. The names are those of [`pairReports`](/guide/ci#declaring-the-experiment). Only for two reports or a folder. |
 
+Two reports, a folder and `--experiment` are [experimental](/guide/compatibility#experimental).
+
 A folder is read without its subfolders, and every `.json` file in it has to be a report. Exits `0` when the page is written, also when tests in a report failed, and `2` when a report can't be read or the page can't be written. It doesn't load your config.
 
 ### `circuit init`
@@ -140,7 +142,7 @@ These apply to `test` and `list`, and `--env-file` and `--circuit-config` also t
 | `--include-inconclusive` | | With `--rerun`, also select inconclusive cases |
 | `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
-| `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. |
+| `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. Node reads this option too: for a file that is missing, it stops with `node: <file>: not found` and exit code `9` before Circuit starts. |
 | `--verbose` | | Terminal reporter: print every count, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line. |
 
 Other Vitest CLI options are passed through to Vitest. Run `circuit test --help --vitest` to list them. It prints the help of the Vitest that Circuit runs, which may not be on your `PATH`.
