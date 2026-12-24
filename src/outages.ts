@@ -40,11 +40,21 @@ function chain(error: unknown): ErrorFields[] {
   }
   return links;
 }
+export class InfrastructureError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'InfrastructureError';
+  }
+}
+/** By class, so a subclass can have its own name, and by name, for an error of another copy of Circuit. */
+export function isDeclaredOutage(error: { name?: unknown }) {
+  return error instanceof InfrastructureError || error.name === 'InfrastructureError';
+}
 /** An `InfrastructureError`, or a request that got no answer. It means an outage wherever it was thrown. */
 function isNetworkFailure(error: unknown) {
   return chain(error).some(
     (e) =>
-      e.name === 'InfrastructureError' ||
+      isDeclaredOutage(e) ||
       (e.name === 'TypeError' && e.message === 'fetch failed') ||
       (typeof e.code === 'string' && networkCodes.has(e.code)),
   );

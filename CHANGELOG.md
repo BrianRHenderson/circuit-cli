@@ -20,6 +20,7 @@ The second release candidate for 1.0. Install it with `npm install --save-dev ci
 
 ### Fixed
 
+- An agent that throws a subclass of `InfrastructureError` with its own `name` is retried as an outage. It failed the trial.
 - `circuit list` works in a project with a `runBudget`. It exited with `2` for every file.
 - A `test.each` row, or a `fixture`, that isn't plain data fails its own test, and the message gives the row. It stopped the whole file from loading.
 - The docs gave `@next` as the tag of the release candidate, which doesn't exist on npm.
