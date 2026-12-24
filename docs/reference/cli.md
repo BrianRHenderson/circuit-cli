@@ -89,6 +89,8 @@ npx circuit report reports --out history.html              # every .json file in
 | `--out <path>` | **Required.** The HTML file. It replaces a file that is there, but never one of the reports. For a folder of reports, it can't end in `.json`. Missing folders are created. |
 | `--experiment <names>` | What changed on purpose, such as `requestedModel,promptHash`. Without it, tests where that differs aren't compared. The names are those of [`pairReports`](/guide/ci#declaring-the-experiment). Only for two reports or a folder. |
 
+Two reports, a folder and `--experiment` are [experimental](/guide/compatibility#experimental).
+
 A folder is read without its subfolders, and every `.json` file in it has to be a report. Exits `0` when the page is written, also when tests in a report failed, and `2` when a report can't be read or the page can't be written. It doesn't load your config.
 
 ### `circuit init`

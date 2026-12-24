@@ -1,11 +1,21 @@
 # Changelog
 
-## [1.0.0-rc.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.2) - 2026-12-23
+## [1.0.0-rc.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.2) - 2026-12-24
 
 The second release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.
 
+### Breaking changes
+
+- An adapter's `isInfrastructure` that returns `false` now makes the error the agent's failure, also a network failure, an `InfrastructureError`, or an HTTP 429 or 5xx from a model call. It used to mean the same as returning nothing. Return `undefined` to keep the default. A rule such as `error instanceof OpenAI.APIError && isTransportFailure(error)` returns `false` for every other error, so write `error instanceof OpenAI.APIError ? isTransportFailure(error) : undefined`.
+
+### Added
+
+- `defineModelCall` accepts `isInfrastructure`.
+- `pairReports`, `circuit report` with two reports or a folder, and `lintJudgeCases` are [experimental](https://brianrhenderson.github.io/circuit-cli/guide/compatibility#experimental): a minor release can change them.
+
 ### Changed
 
+- `isInfrastructure` can return `undefined`. It used to be reported as a broken rule. A broken rule now keeps the default answer, so a model call's HTTP 503 stays an outage.
 - A baseline comparison in the terminal names each case by its test and file, where it showed the case ID. `--verbose` adds the ID.
 
 ### Fixed

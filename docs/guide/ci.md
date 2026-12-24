@@ -237,6 +237,10 @@ In CI, write the page also when the tests failed. For GitHub Actions:
 
 ### Comparing two runs
 
+::: warning Experimental
+The pages for two reports or a folder, and `--experiment`, can change in a minor release. See [Compatibility and upgrades](/guide/compatibility#experimental).
+:::
+
 Name two reports, the earlier one first:
 
 ```sh
@@ -335,6 +339,10 @@ A case has `disagreements` when one of its verdicts contradicts the rest of it, 
 `counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
 
 ## Comparing two reports
+
+::: warning Experimental
+`pairReports` can change in a minor release. See [Compatibility and upgrades](/guide/compatibility#experimental).
+:::
 
 A baseline has to be saved before the run that you compare. For two reports that you already have, `circuit report` [makes a page](#comparing-two-runs). For your own checks, such as a release gate, `pairReports` finds the cases that can be compared. The page uses it too, with its defaults. It reads only the reports, so it needs no credentials and runs no tests:
 

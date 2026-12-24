@@ -2,6 +2,12 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-24: New features start experimental, and `false` is an answer (1.0.0-rc.2)
+
+- **`pairReports`, the pages that compare runs and `lintJudgeCases` are outside the 1.x promise.** They arrived in two days and have had no use from npm, and after 1.0 a feature can't be moved out of the promise. **Rejected:** removing them, because nothing shows that they are wrong.
+- **`isInfrastructure` has three answers.** An app whose model call throws 502 for a reply it can't use had no way to say that it's a failure. `false` meant "not one more outage", so changing it after 1.0 would break rules. **Rejected:** a second hook, which would be two places that answer one question.
+- **A broken rule keeps the default answer.** It decided nothing.
+
 ## 2026-12-23: What 1.x keeps (1.0.0-rc.1)
 
 - **A release candidate first.** The compatibility page is a promise, so people can try it and object before it holds. The code is the same as in 0.53.1.

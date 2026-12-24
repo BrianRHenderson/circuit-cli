@@ -14,8 +14,8 @@ A release candidate, such as `1.0.0-rc.1`, is for trying the next version. This 
 | --- | --- |
 | Node.js | 22.12 or later on 22.x, 24, and 26 or later |
 | Vitest | Circuit brings its own Vitest 5. A new major version of Vitest comes with a major release of Circuit |
-| Names you import | Everything that `circuit-cli` and its entry points (`/config`, `/core`, `/evidence`, `/report`, `/testing`, `/ai`, `/openai` and `/anthropic`) export. Files inside `dist` aren't an entry point |
-| Command line | The [commands](/reference/cli#commands) and [Circuit's options](/reference/cli#options). Options that Circuit passes on follow Vitest |
+| Names you import | Everything that `circuit-cli` and its entry points (`/config`, `/core`, `/evidence`, `/report`, `/testing`, `/ai`, `/openai` and `/anthropic`) export, except what is [experimental](#experimental). Files inside `dist` aren't an entry point |
+| Command line | The [commands](/reference/cli#commands) and [Circuit's options](/reference/cli#options), except what is [experimental](#experimental). Options that Circuit passes on follow Vitest |
 | Exit codes | `0`, `1`, `2` and `3`, and [which one wins](/reference/errors#exit-codes) |
 | Configuration | The keys of [`circuit.config.ts`](/reference/config) and their meaning |
 | JSON report | The format that `--reporter json` writes. New fields can be added, so ignore the ones you don't know |
@@ -26,6 +26,16 @@ Not covered, so don't parse or compare these in a script:
 - **Baselines.** See [below](#files-from-another-version).
 - The wording of messages, the terminal output and the HTML pages of `circuit report`. Use the JSON report.
 - A run that passed by mistake. When Circuit misses a failure, the fix comes in a minor release and can turn such a run red. The changelog says which runs.
+
+## Experimental
+
+These are new, and haven't had enough use to be promised. Any minor release can change or remove them, and the changelog says when one does. If a script depends on one, pin Circuit's minor version, such as `~1.0.0`.
+
+| Experimental | What it includes |
+| --- | --- |
+| [`pairReports`](/guide/ci#comparing-two-reports) | Its options and result, and `experimentVariables` and `runConditions`, from `circuit-cli/report` |
+| [`circuit report` with two reports or a folder](/guide/ci#comparing-two-runs) | The comparison and history pages, and `--experiment`. The page for one run is covered |
+| [`lintJudgeCases`](/guide/judge-tests#finding-labels-that-disagree) | Its result, including the types `JudgeCaseLint` and `JudgeCaseConflict` |
 
 ## Files from another version
 
@@ -76,6 +86,7 @@ Every release is tested with an upgrade from both versions below, on Windows and
 | You have | What to do |
 | --- | --- |
 | Node 20 | Move to 22.12 or later. |
+| An `isInfrastructure` that returns `false` for errors it doesn't know | Return `undefined` for them. `false` now makes the error the agent's failure, [also a network failure](/guide/live-mode#when-the-provider-is-down). |
 | Baselines | Save them again. |
 | Types of a custom matcher on `Assertion<T>` | Declare them on [`Matchers<R, T>`](/guide/custom-matchers). |
 | A Vitest of your own that is older than 5, and custom matchers with types | Update it to version 5. Without such types it can stay. |

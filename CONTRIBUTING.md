@@ -2,6 +2,8 @@
 
 The commands are in the README under [Development](README.md#development). Run `pnpm check` before you open a pull request.
 
+[CHARTER.md](CHARTER.md) says what Circuit is for and which features are experimental.
+
 ## Tests for a fix
 
 Every bug fix and review finding needs a test that fails without the fix. That doesn't always mean a new test. First look for an existing test of the same behavior, and extend it if you can. Add a new test when there is none, or when the extended one would check unrelated things.

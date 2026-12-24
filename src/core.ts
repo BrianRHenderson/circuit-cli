@@ -96,11 +96,12 @@ export interface Adapter<I, O> {
    */
   maxModelCallCost?: number;
   /**
-   * Marks more of what `execute` throws as an outage, which is retried and isn't the agent's fault.
-   * Circuit already recognizes network failures, and HTTP 429 and 5xx from model calls.
-   * It must return `true` or `false`, and isn't asked about timeouts or Circuit's own faults.
+   * Says whether what `execute` threw is an outage, which is retried and isn't the agent's fault.
+   * `true` is an outage and `false` is the agent's failure. `undefined` leaves the default: network
+   * failures, and HTTP 429 and 5xx from model calls, are outages. It isn't asked about timeouts or
+   * Circuit's own faults.
    */
-  isInfrastructure?(error: unknown): boolean;
+  isInfrastructure?(error: unknown): boolean | undefined;
   execute(input: I, context: ExecutionContext): MaybePromise<O>;
 }
 export type Agent<I, O> = ((input: I) => MaybePromise<O>) | Adapter<I, O>;
@@ -201,6 +202,8 @@ type ModelCallOptions<I, O> = {
   /** Turn text and this response's normalized usage into the application result. */
   parse?: (text: string, metadata: { usage: Readonly<Usage> }) => MaybePromise<O>;
   metadata?: Partial<Metadata>;
+  /** As on an adapter. A bound call uses the rule of the adapter that runs it. */
+  isInfrastructure?: Adapter<I, O>['isInfrastructure'];
 };
 /**
  * An adapter for code that makes one model call and no tool calls: a prompt goes in, the model's
@@ -238,6 +241,7 @@ export function defineModelCall<I, O = string>(options: ModelCallOptions<I, O>):
     name: options.name,
     capabilities: { tools: 'unavailable', models: 'complete', live: !!options.call },
     ...(options.metadata ? { metadata: options.metadata } : {}),
+    ...(options.isInfrastructure ? { isInfrastructure: options.isInfrastructure } : {}),
     execute,
     bind: (context) => (input) => execute(input, context),
   };

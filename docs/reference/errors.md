@@ -28,7 +28,7 @@ try {
 - a network failure: Node's `fetch failed`, or a code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`
 - an error from a model call with an HTTP 429 or 5xx `status` or `statusCode`, which provider SDKs set. The call has to go through Circuit: `chat.completions.create` or `messages.create` on a wrapped client, an AI SDK adapter, `defineModelCall` or `context.callModel`
 
-The same status on any other error is the agent's failure, because apps use these codes for their own errors. An adapter's [`isInfrastructure`](/guide/running-agents#adapter-fields) can add more.
+The same status on any other error is the agent's failure, because apps use these codes for their own errors. An adapter's [`isInfrastructure`](/guide/live-mode#when-the-provider-is-down) can overrule this either way.
 
 It's `'harness'` when the run around the agent failed: invalid run options, cancellation from outside the execution, or a [run budget](/guide/budgets#run-budgets) refusing a call.
 

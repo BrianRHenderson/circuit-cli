@@ -95,6 +95,8 @@ export function conflictMessage({ kind, cases }: JudgeCaseConflict) {
  * Finds cases that ask the judge the same question and expect different answers. It changes nothing and
  * doesn't throw for a conflict: two people may label the same content on purpose. Pass the cases of several
  * files together to compare them.
+ *
+ * @experimental Can change in a minor release.
  */
 export function lintJudgeCases(cases: readonly JudgeCase[], options: { judge?: AnyJudge } = {}): JudgeCaseLint {
   const sameContent = new Map<string, JudgeCase[]>();

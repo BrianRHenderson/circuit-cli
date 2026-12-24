@@ -375,6 +375,8 @@ function summarize(pairs: readonly CasePair[]): PairSummary {
  * Pairs the cases of two reports by stable ID and says which pairs ran under the same conditions, apart
  * from the declared experiment. `require` makes it stricter. The order is the earlier report's, then what
  * only the later one has.
+ *
+ * @experimental Can change in a minor release.
  */
 export function pairReports(before: SavedReport, after: SavedReport, options: PairOptions = {}): ReportPairing {
   const declared = declaredVariables(options.experiment);

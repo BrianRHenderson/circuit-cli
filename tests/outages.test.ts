@@ -167,8 +167,30 @@ describe('isInfrastructure', () => {
 
   test('marks errors that did not come from a model call', async () => {
     expect((await failure(direct(undefined))).origin).toBe('agent');
-    expect((await failure(direct(() => false))).origin).toBe('agent');
+    expect((await failure(direct(() => undefined))).origin).toBe('agent');
     expect((await failure(direct(isTransportFailure))).origin).toBe('infrastructure');
+  });
+
+  test('false overrules the default, and undefined keeps it', async () => {
+    const reply = (isInfrastructure?: () => boolean | undefined) =>
+      defineModelCall<null>({ name: 'reply', call: down(502), isInfrastructure });
+    expect((await failure(reply(() => false))).origin).toBe('agent');
+    expect((await failure(reply(() => undefined))).origin).toBe('infrastructure');
+    const offline = () => Promise.reject(new TypeError('fetch failed'));
+    expect((await failure(agent(offline, { isInfrastructure: () => false }))).origin).toBe('agent');
+  });
+
+  test('a broken rule keeps the default', async () => {
+    const reply = defineModelCall<null>({
+      name: 'reply',
+      call: down(503),
+      isInfrastructure: () => {
+        throw Error('typo');
+      },
+    });
+    const error = await failure(reply);
+    expect(error.origin).toBe('infrastructure');
+    expect(error.message).toContain('isInfrastructure also failed: typo');
   });
 
   test('a rule that throws leaves the failure with the agent and is reported', async () => {
@@ -183,12 +205,12 @@ describe('isInfrastructure', () => {
 
   test.each([
     ['an async rule that rejects', async () => Promise.reject(Error('late'))],
-    ['a rule that returns nothing', () => undefined],
+    ['a rule that returns nothing usable', () => null],
   ])('%s is reported and marks nothing', async (_, rule) => {
     const error = await failure(direct(rule as unknown as Adapter<null, unknown>['isInfrastructure']));
     expect(error.origin).toBe('agent');
     expect(error.message).toBe(
-      'Agent failed: HTTP 503; isInfrastructure also failed: isInfrastructure must return true or false',
+      'Agent failed: HTTP 503; isInfrastructure also failed: isInfrastructure must return true, false or undefined',
     );
   });
 });
