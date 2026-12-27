@@ -137,6 +137,10 @@ A reviewed case whose `reviewDecision` is `ambiguous`, or differs from `expected
 
 ## Finding labels that disagree
 
+::: warning Experimental
+`lintJudgeCases` can change in a minor release. See [Compatibility and upgrades](/guide/compatibility#experimental).
+:::
+
 Two cases with the same content and different `expected` verdicts can't both pass. `lintJudgeCases` finds them:
 
 ```js [lint-cases.mjs]

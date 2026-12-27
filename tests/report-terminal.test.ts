@@ -268,20 +268,39 @@ describe('readable numbers', () => {
     const entry = { id: 'a', state: 'matched', configChanged: false, agentChanged: false, evaluatorChanged: false };
     const text = lines({
       comparison: [
-        { ...entry, evaluatorChanged: true, before: row, after: { ...row, passRate: 1, median: 11, cost: 0.1 + 0.2 } },
-        { ...entry, id: 'b', before: row, after: { ...row, median: 12.341 } },
+        {
+          ...entry,
+          evaluatorChanged: true,
+          before: { ...row, name: 'refund policy' },
+          after: { ...row, passRate: 1, median: 11, cost: 0.1 + 0.2 },
+        },
+        { ...entry, id: 'b', before: { ...row, name: 'cancel order' }, after: { ...row, median: 12.341 } },
         { ...entry, id: 'c', state: 'added', after: row },
       ],
     });
     expect(text).toEqual([
       'Baseline comparison',
-      '  a: matched',
+      '  refund policy: matched',
       '    pass rate 90.0% to 100.0%, median ms 12.3 to 11.0, cost ? to 0.3',
       '    WARNING judge, criterion or task changed',
-      '  b: matched',
+      '  cancel order: matched',
       '    no measured change',
       '  c: added',
     ]);
+    // A case of this run is named with its file, and --verbose adds the ID.
+    const current = run([
+      {
+        id: 'a',
+        idSource: 'stable',
+        name: 'refunds once',
+        location: 'refunds.test.ts:8',
+        verdict: 'pass',
+        message: '',
+      },
+    ]);
+    current.comparison = [{ ...entry, before: row }];
+    expect(terminal(current)).toContain('  refunds once (refunds.test.ts:8): matched');
+    expect(terminal(current, { verbose: true })).toContain('  refunds once (refunds.test.ts:8) [a]: matched');
   });
 
   test('the run budget is a short summary', () => {

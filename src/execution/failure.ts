@@ -28,7 +28,7 @@ export interface FailureContext {
   timedOut: boolean;
   aborted: boolean;
   outages: OutageDetector;
-  isInfrastructure?: (error: unknown) => boolean;
+  isInfrastructure?: (error: unknown) => boolean | undefined;
 }
 
 /**

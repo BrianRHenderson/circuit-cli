@@ -53,10 +53,13 @@ describe('agent errors and the pass rate', () => {
       new TypeError('fetch failed', { cause: Object.assign(Error('connect'), { code: 'ECONNREFUSED' }) }),
       Object.assign(Error('read'), { code: 'ECONNRESET' }),
       Error('my wrapper', { cause: new InfrastructureError('provider down') }),
+      new (class extends InfrastructureError {
+        override name = 'SandboxError';
+      })('sandbox down'),
     ];
     for (const thrown of cases) {
       const error = await failure(runAgent(() => Promise.reject(thrown), { input: null }));
-      expect(error.origin).toBe('infrastructure');
+      expect(error.origin, String(thrown)).toBe('infrastructure');
       expect(classify(error)).toBe('error');
     }
     // Apps use HTTP statuses for their own errors, such as 502 for a model reply they can't use.

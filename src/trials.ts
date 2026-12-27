@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ExecutionError } from './core.js';
 import { createEnvironment, type Environment, type MaybePromise } from './controllers.js';
 import { evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
+import { InfrastructureError, isDeclaredOutage } from './outages.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import { unusedScripts, unusedScriptsFailure, type UnusedScripts } from './unused-scripts.js';
@@ -68,13 +69,7 @@ export interface TrialOptions {
   setup?: (env: TrialEnvironment) => MaybePromise<void>;
   finalize?: (result: Attempt) => MaybePromise<void>;
 }
-export { ConfigurationError };
-export class InfrastructureError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'InfrastructureError';
-  }
-}
+export { ConfigurationError, InfrastructureError };
 /**
  * True for an `InfrastructureError` (also as a `cause`), or an execution that failed because of
  * one or of a transport failure. These are the errors that trigger retries.
@@ -84,7 +79,7 @@ export function isInfrastructureError(error: unknown) {
 }
 function isTransportFailureCause(error: unknown) {
   for (let current = error, depth = 0; current instanceof Error && depth < 8; depth++) {
-    if (current instanceof InfrastructureError || current.name === 'InfrastructureError') return true;
+    if (isDeclaredOutage(current)) return true;
     current = current.cause;
   }
   return false;

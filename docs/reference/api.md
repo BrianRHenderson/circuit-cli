@@ -87,7 +87,7 @@ See [Datasets](/guide/datasets).
 | `parseJudgeCases(text, source?)` | Parse case file text. Errors name the source and line. |
 | `parseJudgeCase(value)` | Check one case |
 | `appendJudgeCases(path, cases, { onConflict? }?)` | Append cases, skipping any whose content is already in the file. Returns the cases added. `onConflict` gets each skipped case that has another verdict than the ones there. By default that's a warning. |
-| `lintJudgeCases(cases, { judge? }?)` | Find cases with the same content and different verdicts. Returns `{ conflicts, comparedByPath }`. See [Finding labels that disagree](/guide/judge-tests#finding-labels-that-disagree). |
+| `lintJudgeCases(cases, { judge? }?)` | Find cases with the same content and different verdicts. Returns `{ conflicts, comparedByPath }`. See [Finding labels that disagree](/guide/judge-tests#finding-labels-that-disagree). [Experimental](/guide/compatibility#experimental). |
 | `defaultCaseFile(name, root?)` | `judges/<name>/cases.jsonl` under `root` |
 | `judgeAgreement(verdicts, expected, critical, minAgreement)` | The rule a judge test uses to pass a case |
 
@@ -116,7 +116,7 @@ defineAdapter<I, O>(adapter: {
   capabilities: Capabilities;
   metadata?: Partial<Metadata>;
   maxModelCallCost?: number;
-  isInfrastructure?(error: unknown): boolean;
+  isInfrastructure?(error: unknown): boolean | undefined;
   execute(input: I, context: ExecutionContext): O | Promise<O>;
 }): Adapter<I, O>
 ```
@@ -140,6 +140,7 @@ defineModelCall<I, O = string>(options: {
   call?: (prompt: unknown, signal: AbortSignal) => MaybePromise<string | { text: string; usage?: Usage }>;
   parse?: (text: string, metadata: { usage: Readonly<Usage> }) => MaybePromise<O>; // default: the text; always called with both arguments
   metadata?: Partial<Metadata>;
+  isInfrastructure?(error: unknown): boolean | undefined; // as on an adapter
 }): ModelCallAdapter<I, O>
 
 interface ModelCallAdapter<I, O> extends Adapter<I, O> {
@@ -149,7 +150,7 @@ interface ModelCallAdapter<I, O> extends Adapter<I, O> {
 
 `parse` is always called with `{ usage }` as its second argument. A function whose own optional second parameter means something else (a flag or a radix, say) gets that object instead of its default, so wrap it: `parse: (text) => myParse(text)`. `JSON.parse` is safe, since it ignores a reviver that isn't a function.
 
-`bind(ctx)` creates a provider function for the current execution. It runs the same prompt builder and parser as a standalone call. The outer adapter supplies metadata, capabilities and cost bounds. Circuit records usage in the trace. Both standalone and bound parsers receive the normalized usage for that specific reply. Missing fields are absent. The function returns only the parsed output, so include any usage fields your application needs there. See [Inject a provider method](/guide/wrapping-agents#inject-a-provider-method).
+`bind(ctx)` creates a provider function for the current execution. It runs the same prompt builder and parser as a standalone call. The outer adapter supplies metadata, capabilities, cost bounds and `isInfrastructure`. Circuit records usage in the trace. Both standalone and bound parsers receive the normalized usage for that specific reply. Missing fields are absent. The function returns only the parsed output, so include any usage fields your application needs there. See [Inject a provider method](/guide/wrapping-agents#inject-a-provider-method).
 
 An adapter for code that makes one model call and no tool calls. See [Single-call units](/guide/live-mode#single-call-units).
 
@@ -262,7 +263,7 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `loadReport(path)` | Read and check a JSON report file. Errors name the file. |
 | `parseReport(value)` | The same for a report that is already parsed |
 | `REPORT_VERSIONS` | The versions that can be read: `[1, 2]` |
-| `pairReports(before, after, { experiment?, require? })` | Find the cases of two loaded reports that can be compared. See [Comparing two reports](/guide/ci#comparing-two-reports). |
+| `pairReports(before, after, { experiment?, require? })` | Find the cases of two loaded reports that can be compared. See [Comparing two reports](/guide/ci#comparing-two-reports). [Experimental](/guide/compatibility#experimental), as are the next two. |
 | `experimentVariables` | The names that `experiment` accepts |
 | `runConditions` | `config`, `test`, `framework`, `lockfile` and `commit`. `require` accepts these, `rubric`, `judge`, `task` and the experiment variables. |
 

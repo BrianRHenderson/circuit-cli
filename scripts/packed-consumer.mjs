@@ -1,71 +1,17 @@
+// Installs the tarball that is given as its argument in a new project, and uses the command and the types.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { env, install, npm, npx, packageName, parseStdout, run, spawnNode, withFolder } from './packed.mjs';
 
-// Run through npm so its bundled npm and npx entry points are available on both platforms.
-const npm = process.env.npm_execpath;
-if (!npm || !npm.endsWith('npm-cli.js')) throw new Error('Run this check with npm run test:package.');
-const npx = join(dirname(npm), 'npx-cli.js');
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-// Keep Vitest's working directory consistent with Node's resolved module paths
-// when Windows TEMP uses different casing or a short (8.3) path.
-const temp = await realpath(tmpdir());
-// npm interprets '#' in a local package path as a URL fragment on Windows.
-const dir = await mkdtemp(join(temp.includes('#') ? root : temp, '.circuit consumer-'));
-function spawnNode(entry, args, cwd, expected = 0) {
-  const result = spawnSync(process.execPath, [entry, ...args], {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, CI: 'true', NO_COLOR: '1' },
-  });
-  if (result.error || result.status !== expected)
-    throw new Error(
-      `${entry} ${args.join(' ')}: expected exit ${expected}, got ${result.status}\n${result.stdout}\n${result.stderr}`,
-      { cause: result.error },
-    );
-  return result;
-}
-function run(entry, args, cwd, expected) {
-  const { stdout, stderr } = spawnNode(entry, args, cwd, expected);
-  return `${stdout}\n${stderr}`;
-}
-// Machine reports go to stdout. Messages such as "Saved baseline" go to stderr.
-const parseStdout = (result) => JSON.parse(result.stdout);
-try {
-  const [packed] = parseStdout(spawnNode(npm, ['pack', '--json', '--pack-destination', dir], root));
-  const tarball = packed.filename;
-  // Derive the expected output from source so stale dist files cannot bless themselves.
-  const expected = ['LICENSE', 'README.md', 'package.json'];
-  for (const file of await readdir(join(root, 'src'), { recursive: true })) {
-    if (!file.endsWith('.ts') || file.endsWith('.d.ts')) continue;
-    const base = 'dist/' + file.slice(0, -3).replaceAll('\\', '/');
-    expected.push(base + '.js', base + '.d.ts');
-  }
-  assert.deepEqual(packed.files.map((file) => file.path).sort(), expected.sort(), 'Unexpected npm package contents');
-  console.log(`Verified all ${expected.length} files in ${tarball}`);
+await withFolder('consumer', async (dir) => {
   await writeFile(
     join(dir, 'package.json'),
     JSON.stringify({ name: 'circuit-consumer', private: true, type: 'module' }),
   );
-  const installOutput = run(
-    npm,
-    [
-      'install',
-      '--no-audit',
-      '--no-fund',
-      '--package-lock',
-      '--fetch-retries=0',
-      '--fetch-timeout=10000',
-      `./${tarball}`,
-      'typescript@^5.7.2',
-    ],
-    dir,
-  );
+  const installOutput = install(dir, process.argv[2], 'typescript@^5.7.2');
   assert.doesNotMatch(installOutput, /warn install-scripts.*esbuild@/i);
   const { packages } = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'));
   for (const [path, entry] of Object.entries(packages)) {
@@ -142,6 +88,7 @@ test.skip('skipped case',()=>{});
 test('token=dummy "quoted"',()=>{});
 test('trial override', async ({run}) => {
  const record=await run((x:number)=>x,{input:1});expect(record.output).toBe(1);
+ expect((globalThis as any).process.env.OPENAI_API_KEY).toBeUndefined();
 });
 `,
   );
@@ -223,7 +170,7 @@ console.log('matched cases:', pairReports(report, same).summary.cases.matched);`
   await new Promise((resolveWatch, rejectWatch) => {
     const worker = spawn(process.execPath, [cli, 'test', '--watch', '-t', 'trial override'], {
       cwd: dir,
-      env: { ...process.env, NO_COLOR: '1' },
+      env: { ...env, NO_COLOR: '1' },
       stdio: 'pipe',
     });
     let log = '',
@@ -292,11 +239,4 @@ console.log('matched cases:', pairReports(report, same).summary.cases.matched);`
   assert.deepEqual(circuit.cases.map((c) => c.name).sort(), agents.sort());
   console.log('Mixed Vitest and Circuit discovery passed.');
   console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');
-} finally {
-  await rm(dir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 150,
-  });
-}
+});

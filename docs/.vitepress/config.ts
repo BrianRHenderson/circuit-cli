@@ -105,6 +105,7 @@ export default defineConfig({
           { text: 'API', link: '/reference/api' },
           { text: 'Execution schema', link: '/reference/execution-schema' },
           { text: 'Errors and exit codes', link: '/reference/errors' },
+          { text: 'Compatibility and upgrades', link: '/guide/compatibility' },
         ],
       },
     ],

@@ -148,7 +148,7 @@ Exclude them in the script, not in `vitest.config.ts`. Circuit reads the same Vi
 
 Install `circuit-cli` at the workspace root as well, or `circuit` can't run from there. With pnpm, that's `pnpm add -D -w circuit-cli`.
 
-Run from a workspace root, Circuit finds `*.circuit.test.*` files in every package. For each package's own `vitest.config` (aliases, setup files, environment) to apply to its Circuit tests, list the packages in the root config's [`projects`](https://vitest.dev/guide/projects):
+Create the [config file](#_5-add-a-config-file-optional) at the workspace root. Circuit then finds `*.circuit.test.*` files in every package. For each package's own `vitest.config` (aliases, setup files, environment) to apply to its Circuit tests, list the packages in the root config's [`projects`](https://vitest.dev/guide/projects):
 
 ```ts [vitest.config.ts]
 import { defineConfig } from 'vitest/config';

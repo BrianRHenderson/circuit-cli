@@ -1,6 +1,6 @@
 {
   "name": "circuit-cli",
-  "version": "0.53.1",
+  "version": "1.0.0-rc.2",
   "description": "A local-first test framework for agentic applications",
   "homepage": "https://brianrhenderson.github.io/circuit-cli/",
   "repository": {
@@ -69,8 +69,7 @@
     "format:check": "prettier --check .",
     "lint": "oxlint --deny-warnings",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "test:package": "npm run test:package:consumer",
-    "test:package:consumer": "node scripts/packed-consumer.mjs"
+    "test:package": "node scripts/test-package.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",
