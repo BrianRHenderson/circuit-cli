@@ -125,6 +125,7 @@ Some runs that passed in 0.8.0 don't pass now, without a change to your files:
 - `critical: true` on a criterion fails the test after one failed verdict, whatever `minPassRate` is.
 - Evidence that can't be saved as JSON is an error, even if the agent catches it.
 - A judge test in which no case is reviewed fails.
+- A `test.each` row that is `undefined` is an error, like any other row that isn't plain JSON data.
 - A mistyped option, such as `--trails`, and an option that is given twice stop the command.
 
 The other way round, a test now passes once enough trials pass for its `minPassRate`, even if others are inconclusive. In 0.8.0 it was inconclusive, with exit code `3`.

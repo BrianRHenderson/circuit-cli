@@ -5,6 +5,7 @@ import { stableId } from './identity.js';
 import { configHash } from './config-hash.js';
 import { registrationMeta, taskPath } from './runner/vitest-task.js';
 import { readableError } from './readable-error.js';
+import { snapshot } from './plain-json.js';
 import {
   BudgetLedger,
   ExecutionError,
@@ -142,6 +143,15 @@ export interface CircuitTest {
 }
 type PinnedSettings = Pick<Config, 'trials' | 'minPassRate'>;
 
+function isPlainJson(value: unknown): boolean {
+  try {
+    snapshot(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function collectCliOverrides(
   suite: CircuitConfig,
   local: CircuitConfig,
@@ -160,7 +170,8 @@ function collectCliOverrides(
 
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
   /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
-  function prepare(options: CircuitTestOptions, pinned?: PinnedSettings, fixtureName = 'The fixture') {
+  /** `row` is the number of a `test.each` row, which is its test's fixture even when it is `undefined`. */
+  function prepare(options: CircuitTestOptions, pinned?: PinnedSettings, row?: number) {
     const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
@@ -173,10 +184,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     // Reported by the test itself. Thrown here, it would take every test in the file with it.
     let unusable: Error | undefined;
     try {
-      if (fixture !== undefined) fixtureHash = fingerprint(fixture);
+      if (row !== undefined || fixture !== undefined) fixtureHash = fingerprint(fixture);
     } catch (error) {
       fixtureHash = null;
-      unusable = Error(fixtureName + " can't be used. " + readableError(error));
+      const name = row === undefined ? 'The fixture' : 'Row ' + row;
+      unusable = Error(name + " can't be used. " + readableError(error));
     }
     const timeout = testLimit(config);
     /** Names the layer behind each limit of `key`, so a budget stop says which setting to change. */
@@ -378,22 +390,24 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       if (typeof fn !== 'function' || rest.length)
         throw Error('Pass the options, such as timeout, with the rows: test.each(rows, options)(name, callback).');
       rows.forEach((row, index) => {
+        // Checked before anything reads the row: a getter that throws would take the whole file with it.
+        const usable = isPlainJson(row);
         const caseId =
-          row && typeof row === 'object' && 'id' in row && typeof row.id === 'string' ? name + ' ' + row.id : undefined;
-        const { timeout, execute, registration } = prepare(
-          { ...options, fixture: row, caseId },
-          undefined,
-          'Row ' + (index + 1),
-        );
+          usable && row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
+            ? name + ' ' + row.id
+            : undefined;
+        const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId }, undefined, index + 1);
         // Vitest formats all other placeholders; preserve the original row index.
         const title = name
           .replace(/%%/g, '__vitest_escaped_%__')
           .replaceAll('%#', String(index))
           .replaceAll('%$', String(index + 1))
           .replaceAll('__vitest_escaped_%__', '%%');
-        register.for([row])(title, { timeout, meta: registrationMeta(registration) }, async (value, ctx) =>
-          execute(ctx, (context) => fn(value, context)),
-        );
+        const testOptions = { timeout, meta: registrationMeta(registration) };
+        // Vitest would read an unusable row to format the title, so it doesn't get the row.
+        if (!usable)
+          return register(title + ' (row ' + (index + 1) + ')', testOptions, async (ctx) => execute(ctx, () => {}));
+        register.for([row])(title, testOptions, async (value, ctx) => execute(ctx, (context) => fn(value, context)));
       });
     };
   }

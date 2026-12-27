@@ -7,6 +7,7 @@ The second release candidate for 1.0. Install it with `npm install --save-dev ci
 ### Breaking changes
 
 - An adapter's `isInfrastructure` that returns `false` now makes the error the agent's failure, also a network failure, an `InfrastructureError`, or an HTTP 429 or 5xx from a model call. It used to mean the same as returning nothing. Return `undefined` to keep the default. A rule such as `error instanceof OpenAI.APIError && isTransportFailure(error)` returns `false` for every other error, so write `error instanceof OpenAI.APIError ? isTransportFailure(error) : undefined`.
+- A `test.each` row that is `undefined` is an error, like any other row that isn't plain JSON data. It passed.
 
 ### Added
 
@@ -22,7 +23,7 @@ The second release candidate for 1.0. Install it with `npm install --save-dev ci
 
 - An agent that throws a subclass of `InfrastructureError` with its own `name` is retried as an outage. It failed the trial.
 - `circuit list` works in a project with a `runBudget`. It exited with `2` for every file.
-- A `test.each` row, or a `fixture`, that isn't plain data fails its own test, and the message gives the row. It stopped the whole file from loading.
+- A `test.each` row, or a `fixture`, that isn't plain data fails its own test, and the message gives the row. It stopped the whole file from loading, also for an `id` getter that throws.
 - The docs gave `@next` as the tag of the release candidate, which doesn't exist on npm.
 - The docs say that Node exits with `9`, before Circuit starts, for an `--env-file` that is missing.
 

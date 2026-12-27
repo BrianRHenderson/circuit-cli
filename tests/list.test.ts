@@ -16,7 +16,8 @@ beforeAll(() => {
     'rows.test.js',
     `import { test } from './dist/index.js';
      test('plain', () => {});
-     test.each([{ id: 'ok', v: 1 }, { id: 'bad', v: /x/ }])('row $id', () => {});`,
+     test.each([{ id: 'ok', v: 1 }, { id: 'bad', v: /x/ }])('row $id', () => {});
+     test.each([{ get id() { throw Error('id read'); } }, undefined])('odd $id %#', () => {});`,
   );
   write('broken.test.js', "throw Error('No access with private-value');");
   write(
@@ -154,7 +155,11 @@ test('a row that cannot be used fails its own test, and the others run', { timeo
   expect(cases.map((c) => [c.name, c.verdict])).toEqual([
     ['plain', 'pass'],
     ['row ok', 'pass'],
-    ['row bad', 'error'],
+    ['row $id (row 2)', 'error'],
+    ['odd $id 0 (row 1)', 'error'],
+    ['odd $id 1 (row 2)', 'error'],
   ]);
   expect(cases[2]!.message).toContain("Row 2 can't be used. Unsupported evidence at $.v");
+  expect(cases[3]!.message).toContain("Row 1 can't be used.");
+  expect(cases[4]!.message).toContain("Row 2 can't be used.");
 });
