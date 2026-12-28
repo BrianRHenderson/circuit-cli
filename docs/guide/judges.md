@@ -206,11 +206,15 @@ const configured = createEvaluator({
 | `openai` | `chatgpt`, `chat-gpt` | `OPENAI_API_KEY` |
 | `ollama` | | No key |
 
+`createEvaluator` and `createStructuredModel` accept `effort` for all three providers. Use `temperature` for OpenAI or Ollama and `maxTokens` for Anthropic. Incompatible options raise an error.
+
+An explicit interruption such as `length`, `content_filter`, `pause_turn` or `model_context_window_exceeded` raises an error even if the reply contains valid JSON. A compatible endpoint that omits the finish reason still goes through verdict and citation checks.
+
 Names ignore case and surrounding spaces. Findings and reports always record the canonical name, such as `anthropic`. An unknown name throws and lists the names above. `apiKey` wins over the environment variable. The environment variable is only used for the provider's own endpoint: with `baseURL`, the server gets the `apiKey` you pass or no key at all, so a gateway or local server never receives your provider key by accident. Without a key or a `baseURL`, `createEvaluator` throws. To keep keys out of your shell, load them with [`--env-file`](/reference/cli).
 
 ## Findings name the judge
 
-A finding from a judge carries `judge: { name, hash }` next to `evaluator`. The hash is a SHA-256 of the judge's instructions, the criterion, the provider and the model. It stays the same while those do, and changes when you edit the instructions or switch models. Renaming a judge doesn't change it.
+A finding from a judge carries `judge: { name, hash }` next to `evaluator`. The hash covers the instructions, criterion, provider, model and any appeals judge. Built-in evaluators include a `settingsHash` for explicit generation settings such as `effort`, `temperature` and `maxTokens`. API keys stay out of both hashes. Renaming a judge doesn't change it.
 
 [Baselines](/guide/ci#changes-between-runs) treat a new hash as a changed evaluator, so pass-rate checks across a judge edit are inconclusive rather than quietly comparing two different judges. A new [task](#the-task-under-test) counts as a changed evaluator too, although it isn't part of this hash.
 

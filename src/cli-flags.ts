@@ -49,7 +49,7 @@ export function takeFlags(args: readonly string[], flags: readonly Flag[]): { ta
     }
     if ((values.has(flag.name) && !flag.repeat) || (equals >= 0 && !flag.value)) throw misused(name);
     const value = !flag.value ? undefined : equals < 0 ? args[++i] : arg.slice(equals + 1);
-    if (flag.value && (!value || value.startsWith('--'))) throw Error('Missing value for ' + name);
+    if (flag.value && (!value?.trim() || value.startsWith('--'))) throw Error('Missing value for ' + name);
     values.set(flag.name, [...(values.get(flag.name) ?? []), ...(value ? [value] : [])]);
   }
   const taken: TakenFlags = {

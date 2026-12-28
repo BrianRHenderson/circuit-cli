@@ -775,3 +775,36 @@ describe('a judge with no reviewed case', () => {
     expect(() => registered({ concurrency: 0 })).toThrow('concurrency must be a positive whole number.');
   });
 });
+
+it('includes saved record contents in registration and rejects a swap before execution', async () => {
+  const file = join(dir, 'swap.jsonl');
+  const path = join(dir, 'swap.json');
+  writeFileSync(
+    file,
+    JSON.stringify({ id: 'swap', record: 'swap.json', criterion: 'window', reviewed: true, expected: 'pass' }),
+  );
+  function register(output: string) {
+    writeFileSync(path, JSON.stringify(syntheticRecord({ input: 'q', output })));
+    const captured: { fixture?: unknown; run?: (env: TrialEnvironment) => Promise<void> } = {};
+    registerJudgeTests(
+      {
+        evaluationEnabled: true,
+        group: (_, fn) => fn(),
+        skip: () => {},
+        test(name, opts, fn) {
+          if (name === 'swap') {
+            captured.fixture = opts.fixture;
+            captured.run = fn;
+          }
+        },
+      },
+      returnsDesk,
+      { cases: file },
+    );
+    return captured;
+  }
+  const before = register('30 days');
+  const after = register('14 days');
+  expect(fingerprint(after.fixture)).not.toBe(fingerprint(before.fixture));
+  await expect(before.run!({ findings: [] } as unknown as TrialEnvironment)).rejects.toThrow(/record changed/i);
+});

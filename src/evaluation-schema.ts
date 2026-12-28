@@ -20,6 +20,10 @@ export const criterionSchema = z.strictObject({
 });
 
 const evaluatorSchema = z.strictObject({
+  settingsHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   provider: text,
   model: text,
   version: text.optional(),

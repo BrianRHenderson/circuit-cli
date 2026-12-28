@@ -74,6 +74,8 @@ const cleaned = redact(anyJson, options);
 await evaluate(record, 'Explains the deadline', evaluator, options);
 ```
 
+Circuit also checks keys inside complete JSON objects and arrays encoded as strings, including tool arguments and tool results. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
+
 `safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
 
 ## Limits

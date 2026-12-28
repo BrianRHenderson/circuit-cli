@@ -20,6 +20,9 @@ export interface CreateEvaluatorOptions {
   apiKey?: string;
   baseURL?: string;
   timeout?: number;
+  effort?: string;
+  temperature?: number;
+  maxTokens?: number;
   /** The highest cost of one call, which is what each call counts as in a `runBudget`. */
   maxModelCallCost?: number;
   fetch?: typeof fetch;
@@ -34,7 +37,7 @@ interface ProviderEntry {
 const registry: Record<ProviderName, ProviderEntry> = {
   anthropic: { keyVariable: 'ANTHROPIC_API_KEY', model: anthropicModel },
   openai: { keyVariable: 'OPENAI_API_KEY', model: openAIModel },
-  ollama: { model: ({ model, baseURL, timeout, fetch }) => ollamaModel({ model, baseURL, timeout, fetch }) },
+  ollama: { model: ({ apiKey: _key, ...settings }) => ollamaModel(settings) },
 };
 
 /** Picks the provider's entry and its API key. The environment key never goes to a custom baseURL. */
@@ -46,6 +49,10 @@ function resolve(options: CreateEvaluatorOptions): {
   const { provider, apiKey, ...settings } = options;
   const name = normalizeProvider(provider);
   const entry = registry[name];
+  if (name === 'anthropic' && settings.temperature !== undefined)
+    throw Error('temperature is unsupported by the Anthropic judge.');
+  if (name !== 'anthropic' && settings.maxTokens !== undefined)
+    throw Error('maxTokens is only supported by the Anthropic judge.');
   const fromEnvironment = entry.keyVariable && !settings.baseURL ? process.env[entry.keyVariable] : undefined;
   const key = apiKey || fromEnvironment || undefined;
   if (entry.keyVariable && !key && !settings.baseURL)
@@ -56,7 +63,12 @@ function resolve(options: CreateEvaluatorOptions): {
 /** Creates a judge for a provider named in config, such as `{ provider: 'claude', model }`. */
 export function createEvaluator(options: CreateEvaluatorOptions): Evaluator {
   const { name, entry, settings } = resolve(options);
-  return modelEvaluator({ provider: name, model: settings.model }, entry.model(settings), settings.maxModelCallCost);
+  return modelEvaluator(
+    { provider: name, model: settings.model },
+    entry.model(settings),
+    settings.maxModelCallCost,
+    settings,
+  );
 }
 
 /**
@@ -64,5 +76,10 @@ export function createEvaluator(options: CreateEvaluatorOptions): Evaluator {
  */
 export function createStructuredModel(options: CreateEvaluatorOptions): StructuredModel {
   const { entry, settings } = resolve(options);
-  return entry.model(settings);
+  const model = entry.model(settings);
+  return async (prompt, call) => {
+    const reply = await model(prompt, call);
+    if (reply.interruption) throw Error(reply.interruption);
+    return reply;
+  };
 }

@@ -121,7 +121,14 @@ export function defineJudge<R extends Rubric>(options: JudgeOptions<R>): Judge<R
       const named = (finding: EvaluationFinding): EvaluationFinding => {
         // A malformed finding is rejected by evaluate(); null keeps the hash from failing first.
         const { provider = null, model = null } = finding.evaluator ?? {};
-        const hash = fingerprint({ instructions: instructions ?? null, criterion, provider, model, ...appealKey });
+        const hash = fingerprint({
+          instructions: instructions ?? null,
+          criterion,
+          provider,
+          model,
+          ...(inner.identity?.settingsHash && { settingsHash: inner.identity.settingsHash }),
+          ...appealKey,
+        });
         return { ...finding, judge: { name, hash } };
       };
       try {

@@ -57,8 +57,12 @@ function tokenUsage(usage: NonNullable<Message['usage']>) {
 
 /** Reads a reply. Claude may think first; only the text blocks hold the verdict. */
 function readReply(message: Message, maxTokens: number): TransportReply {
-  if (message.stop_reason === 'max_tokens')
-    throw Error(`The judge reply used all ${maxTokens} tokens before it finished. Raise maxTokens.`);
+  const interruption =
+    message.stop_reason === 'max_tokens'
+      ? `The judge reply used all ${maxTokens} tokens before it finished. Raise maxTokens.`
+      : message.stop_reason !== undefined && !['end_turn', 'refusal'].includes(message.stop_reason ?? '')
+        ? 'Judge reply interrupted: ' + message.stop_reason
+        : undefined;
   const category = message.stop_details?.category;
   const text = message.content
     .filter((block) => block.type === 'text')
@@ -66,15 +70,19 @@ function readReply(message: Message, maxTokens: number): TransportReply {
     .join('');
   return {
     model: message.model,
-    ...(message.stop_reason === 'refusal'
-      ? { refusal: 'The judge model declined to answer' + (category ? ` (${category}).` : '.') }
-      : { text }),
+    ...(interruption
+      ? { interruption }
+      : message.stop_reason === 'refusal'
+        ? { refusal: 'The judge model declined to answer' + (category ? ` (${category}).` : '.') }
+        : { text }),
     ...(message.usage ? tokenUsage(message.usage) : {}),
   };
 }
 
 /** A client for Anthropic's Messages API that asks for JSON in a given shape. */
-export function anthropicModel(options: Omit<AnthropicEvaluatorOptions, 'maxModelCallCost'>): StructuredModel {
+export function anthropicModel(
+  options: Omit<AnthropicEvaluatorOptions, 'maxModelCallCost' | 'effort'> & { effort?: string },
+): StructuredModel {
   if (!options.model || (!options.apiKey && !options.baseURL)) throw Error('Configure a model and API key explicitly.');
   const maxTokens = z
     .int()
@@ -112,5 +120,6 @@ export function anthropicEvaluator(options: AnthropicEvaluatorOptions): Evaluato
     { provider: 'anthropic', model: options.model },
     anthropicModel(options),
     options.maxModelCallCost,
+    options,
   );
 }

@@ -64,6 +64,11 @@ export class RunReporter implements RunListener {
     const report = this.report(result);
     if (interrupted) report.exitCode = 2;
     baselines?.compare(report);
+    // A baseline can predate the project's current secrets. Keep its IDs intact for matching.
+    for (const entry of report.comparison ?? []) {
+      const { before } = entry;
+      if (before) entry.before = { ...before, name: String(redact(before.name, this.options.redaction)) };
+    }
     const pending = baselines?.prepare(report, interrupted);
     const written = await this.write(report);
     this.exitCode = written ? report.exitCode : 2;
@@ -89,13 +94,9 @@ export class RunReporter implements RunListener {
     if (runBudget) report.runBudget = runBudget.snapshot();
     if (this.selection) Object.assign(report, { rerun: this.selection });
     const pattern = runner.namePattern;
-    if (
-      pattern &&
-      report.cases.every((c) => c.verdict === 'skip') &&
-      !report.cases.some((c) => new RegExp(pattern).test(c.name))
-    ) {
-      report.errors.push('No tests selected.');
-      report.exitCode = 2;
+    if (report.cases.length && report.cases.every((c) => c.verdict === 'skip')) {
+      const unmatched = pattern && !report.cases.some((c) => new RegExp(pattern).test(c.name));
+      report.errors.push(unmatched ? 'No tests selected.' : 'All selected tests were skipped.');
     }
     return report;
   }

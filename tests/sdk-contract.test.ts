@@ -3,7 +3,10 @@
 import { describe, expect, test } from 'vitest';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
-import { createEnvironment, defineAdapter, runAgent, type ExecutionContext } from '../src/core.js';
+import { createEnvironment, defineAdapter, ExecutionError, runAgent, type ExecutionContext } from '../src/core.js';
+import { runTrials } from '../src/trials.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
+import { safeEvidence } from '../src/artifacts.js';
 import { wrapOpenAI } from '../src/openai.js';
 import { wrapAnthropic } from '../src/anthropic.js';
 
@@ -66,18 +69,31 @@ function publicMethods(root: object) {
   walk(root, []);
   return methods;
 }
-/** Calls every method, ignoring failures, and waits for anything a stream helper started. */
-async function callAll(client: object) {
-  const methods = publicMethods(client);
-  for (const { call } of methods)
-    try {
-      const pending = call() as { done?: () => Promise<unknown> } | undefined;
-      await Promise.race([
-        Promise.allSettled([pending, pending?.done?.()]),
-        new Promise((resolve) => setTimeout(resolve, 50)),
-      ]);
-    } catch {}
-  return new Set(methods.map(({ name }) => name));
+// Count only methods observed at the transport or model boundary. The trial
+// arguments don't fit every signature, and several methods can use the same URL.
+async function callAll(client: object, count: () => number = () => 0) {
+  const reached = new Set<string>();
+  for (const { name, call } of publicMethods(client)) {
+    const before = count();
+    const result = await Promise.resolve()
+      .then(call)
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => {
+          if (
+            name === 'messages.stream' &&
+            error instanceof Error &&
+            error.message === 'Streaming is unsupported by wrapAnthropic.'
+          )
+            reached.add(name);
+          return undefined;
+        },
+      );
+    const stream = result?.value as { done?: () => Promise<unknown> } | undefined;
+    if (stream?.done) await stream.done().catch(() => undefined);
+    if (count() > before) reached.add(name);
+  }
+  return reached;
 }
 function adapter(execute: (ctx: ExecutionContext) => Promise<unknown>) {
   return defineAdapter<string, unknown>({
@@ -127,19 +143,7 @@ describe('wrapOpenAI with the openai package', () => {
   });
 });
 
-describe('mock mode keeps every SDK method off the network', { timeout: 60000 }, () => {
-  /** Some stream helpers reject a promise nobody holds, which Vitest would report as an error. */
-  async function ignoringOrphans(run: () => Promise<unknown>) {
-    const listeners = process.listeners('unhandledRejection');
-    process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
-    try {
-      return await run();
-    } finally {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      process.removeAllListeners('unhandledRejection');
-      for (const listener of listeners) process.on('unhandledRejection', listener);
-    }
-  }
+describe('mock mode guards the SDK methods that reach transport', { timeout: 60000 }, () => {
   const clients = {
     openai: (fetch: typeof globalThis.fetch) =>
       new OpenAI({ apiKey: 'test', adminAPIKey: 'test', fetch, maxRetries: 0 }),
@@ -156,23 +160,38 @@ describe('mock mode keeps every SDK method off the network', { timeout: 60000 },
     ['anthropic', ['post', 'request', 'messages.parse', 'messages.countTokens', 'beta.messages.create', 'models.list']],
   ] as const)('%s', async (name, expected) => {
     // The unwrapped client shows that the walk really does send requests.
-    const control = fakeFetch({});
-    const names = await ignoringOrphans(() => callAll(clients[name](control.fetch)));
-    expect([...(names as Set<string>)]).toEqual(expect.arrayContaining([...expected]));
+    const control = fakeFetch({ status: 'processed' });
+    const names = await callAll(clients[name](control.fetch), () => control.requests.length);
+    for (const method of expected)
+      expect(names.has(method), method + ' never reached the control transport').toBe(true);
     expect(control.requests.length).toBeGreaterThan(20);
 
     const { fetch, requests } = fakeFetch({});
     const refused: string[] = [];
+    let guarded = new Set<string>();
     const agent = adapter(async (ctx) => {
       const fault = (error: Error) => {
         refused.push(error.message);
         ctx.fault!(error);
       };
-      await callAll(wrap(clients[name](fetch), { ...ctx, fault }));
+      let scripted = 0;
+      const wrapped = wrap(clients[name](fetch), {
+        ...ctx,
+        fault,
+        callModel(...args) {
+          scripted++;
+          return ctx.callModel(...args);
+        },
+      });
+      guarded = await callAll(wrapped, () => refused.length + scripted);
       return 'done';
     });
-    await ignoringOrphans(() => expect(runAgent(agent, { input: 'x' }, createEnvironment())).rejects.toThrow());
-    expect(requests).toHaveLength(0);
+    await expect(runAgent(agent, { input: 'x', timeout: 30000 }, createEnvironment())).rejects.toThrow(/blocked/);
+    expect(requests, 'Wrapped client reached transport in mock mode').toHaveLength(0);
+    expect(
+      [...names].filter((method) => !guarded.has(method)),
+      'Missing mock guards',
+    ).toEqual([]);
     // A method that crashes before sending would also send nothing, so count the refusals.
     const blocked = new Set(refused.map((message) => message.match(/blocked (\S+ \S+) in mock mode/)?.[1]));
     const sent = control.requests
@@ -413,3 +432,177 @@ describe('wrapAnthropic with the @anthropic-ai/sdk package', () => {
     expect(requests).toHaveLength(0);
   });
 });
+
+const pricing = { perMillionInput: 10, perMillionOutput: 10, reference: 'test' };
+const cappedChat = {
+  model: 'm',
+  choices: [{ finish_reason: 'length', message: { content: 'partial' } }],
+  usage: {
+    prompt_tokens: 10,
+    completion_tokens: 90,
+    total_tokens: 100,
+    completion_tokens_details: { reasoning_tokens: 89 },
+  },
+};
+test.each(['chat', 'responses', 'anthropic'])(
+  'an interrupted %s call is billed but excluded from conclusive trials',
+  async (kind) => {
+    const budget = new RunBudgetCounter({ cost: 0.001 });
+    const usage = { input_tokens: 10, output_tokens: 90, total_tokens: 100 };
+    const { fetch, requests } = fakeFetch(
+      kind === 'chat'
+        ? cappedChat
+        : kind === 'responses'
+          ? { model: 'm', status: 'incomplete', output: [], incomplete_details: { reason: 'max_output_tokens' }, usage }
+          : { model: 'm', content: [], stop_reason: 'max_tokens', usage },
+    );
+    const agent = adapter(async (ctx) => {
+      if (kind === 'anthropic')
+        return wrapAnthropic(new Anthropic({ apiKey: 'a', fetch }), ctx, { pricing }).messages.create({
+          model: 'm',
+          messages: [],
+          max_tokens: 90,
+        });
+      const client = wrapOpenAI(new OpenAI({ apiKey: 'a', fetch }), ctx, { pricing });
+      return kind === 'chat'
+        ? client.chat.completions.create({ model: 'm', messages: [] })
+        : client.responses.create({ model: 'm', input: 'hi' });
+    });
+    const report = await runTrials(
+      async (env) => {
+        env.runBudget = budget;
+        try {
+          await runAgent(agent, { input: 'x', mode: 'live' }, env);
+        } catch (error) {
+          if (error instanceof ExecutionError) env.records.push(error.execution);
+          throw error;
+        }
+      },
+      { trials: 1, retries: 1 },
+    );
+    expect(requests).toHaveLength(1);
+    expect(report).toMatchObject({ failed: 0, errors: 1, metrics: { cost: 0.001, tokens: 100 } });
+    expect(budget.snapshot().cost).toBe(0.001);
+    const record = report.trials[0]!.attempts[0]!.records[0]!;
+    expect(safeEvidence(record).events).toContainEqual(
+      expect.objectContaining({
+        type: 'model.failed',
+        usage: expect.objectContaining({ tokens: 100, ...(kind === 'chat' ? { reasoningTokens: 89 } : {}) }),
+      }),
+    );
+  },
+);
+
+test('a single admitted model request cannot trigger a hidden SDK retry', async () => {
+  let sends = 0;
+  const client = new OpenAI({
+    apiKey: 'x',
+    maxRetries: 1,
+    fetch: async () =>
+      ++sends === 1
+        ? Response.json({ error: { message: 'limited' } }, { status: 429, headers: { 'retry-after-ms': '1' } })
+        : Response.json({ ...cappedChat, choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }),
+  });
+  const agent = adapter(
+    async (ctx) =>
+      (await wrapOpenAI(client, ctx).chat.completions.create({ model: 'm', messages: [] }, { maxRetries: 1 })).model,
+  );
+  await expect(
+    runAgent(agent, { input: 'x', mode: 'live', budget: { modelCalls: 1 } }, createEnvironment()),
+  ).rejects.toThrow(/429/);
+  expect(sends).toBe(1);
+});
+
+test('server tool activity prevents a complete zero-tool trace', async () => {
+  const { fetch } = fakeFetch({
+    model: 'm',
+    stop_reason: 'end_turn',
+    content: [
+      { type: 'server_tool_use', name: 'web_search' },
+      { type: 'web_search_tool_result' },
+      { type: 'text', text: 'ok' },
+    ],
+    usage: { input_tokens: 1, output_tokens: 1 },
+  });
+  const record = await runAgent(
+    adapter(
+      async (ctx) =>
+        (
+          await wrapAnthropic(new Anthropic({ apiKey: 'a', fetch }), ctx).messages.create({
+            model: 'm',
+            messages: [],
+            max_tokens: 30,
+          })
+        ).model,
+    ),
+    { input: 'x', mode: 'live' },
+    createEnvironment(),
+  );
+  expect(record.coverage.tools).toBe('partial');
+  expect(record.metrics.toolCalls).toBeNull();
+});
+
+test('JSON tool arguments and results are masked in evidence but sent unchanged to the agent model', async () => {
+  const { fetch, requests } = fakeFetch({
+    ...cappedChat,
+    choices: [{ finish_reason: 'stop', message: { content: 'ok' } }],
+  });
+  const record = await runAgent(
+    adapter(
+      async (ctx) =>
+        (
+          await wrapOpenAI(new OpenAI({ apiKey: 'a', fetch }), ctx).chat.completions.create({
+            model: 'm',
+            messages: [
+              {
+                role: 'assistant',
+                tool_calls: [
+                  {
+                    type: 'function',
+                    id: 'a',
+                    function: { name: 'get', arguments: '{"password":"sentinel arg","id":7}' },
+                  },
+                ],
+              },
+              { role: 'tool', tool_call_id: 'a', content: '[{"apiKey":"sentinel result","id":8}]' },
+            ],
+          })
+        ).model,
+    ),
+    { input: 'x', mode: 'live' },
+    createEnvironment(),
+  );
+  expect(JSON.stringify(requests)).toContain('sentinel arg');
+  const safe = safeEvidence(record);
+  expect(JSON.stringify(safe)).not.toContain('sentinel');
+  expect(safe.provenance.redacted).toBe(true);
+  expect(JSON.stringify(safe)).toContain('get');
+});
+
+test('the SDK probe does not count a method that threw before transport', async () => {
+  class Broken {
+    post() {
+      throw Error('wrong signature');
+    }
+  }
+  expect((await callAll(new Broken())).has('post')).toBe(false);
+});
+
+test.each(['mock', 'live'] as const)(
+  'Anthropic messages.stream fails synchronously in %s without creating an orphan',
+  async (mode) => {
+    const { fetch, requests } = fakeFetch({});
+    const client = new Anthropic({ apiKey: 'a', fetch });
+    await runAgent(
+      adapter(async (ctx) => {
+        expect(() => wrapAnthropic(client, ctx).messages.stream({ model: 'm', messages: [], max_tokens: 5 })).toThrow(
+          'Streaming is unsupported by wrapAnthropic',
+        );
+        return 'done';
+      }),
+      { input: 'x', mode },
+      createEnvironment(),
+    );
+    expect(requests).toEqual([]);
+  },
+);

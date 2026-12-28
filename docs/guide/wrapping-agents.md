@@ -115,7 +115,9 @@ The block has limits:
 
 OpenAI's web search, code interpreter and other built-in tools run inside a `responses` call. Circuit records the call and its text, but not those tools, so tool coverage drops to `partial`. A reply with nothing but such a call, for example `computer_call`, fails.
 
-Anthropic's `messages.stream` doesn't work on a wrapped client. In both modes it fails with "messages.create(...).withResponse is not a function", records no fault and leaves an unhandled rejection.
+Anthropic server tools and MCP tools also lower tool coverage to `partial`. The wrapped `messages.stream` helper throws synchronously in both modes because streaming is unsupported.
+
+Circuit disables automatic SDK retries on routed OpenAI and Anthropic requests. Use [trial retries](/guide/trials#retries) to count each new request against the budget.
 
 ```ts [src/agent.ts]
 export async function answer(question: string, client: OpenAI, tools: typeof supportTools) {

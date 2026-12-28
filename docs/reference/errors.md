@@ -17,10 +17,12 @@ try {
   if (error instanceof ExecutionError) {
     error.execution.status; // 'failed' | 'cancelled' | 'timed_out'
     error.execution.events; // everything captured before the failure
-    error.origin; // 'agent' | 'infrastructure' | 'harness' | 'evidence' | 'budget'
+    error.origin; // 'agent' | 'infrastructure' | 'interruption' | 'harness' | 'evidence' | 'budget'
   }
 }
 ```
+
+`origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
 
 `origin` is `'agent'` when the agent's own code threw or timed out. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
 
@@ -148,7 +150,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | --- | --- |
 | `0` | Everything passed |
 | `1` | At least one assertion failure |
-| `2` | Infrastructure or execution error, empty test selection, or interrupted run |
+| `2` | Infrastructure or execution error, empty or entirely skipped test selection, or interrupted run |
 | `3` | At least one inconclusive result |
 
 Precedence is `2` > `1` > `3` > `0`. `circuit test`, `circuit list`, `circuit replay` and `circuit diff` all follow it.

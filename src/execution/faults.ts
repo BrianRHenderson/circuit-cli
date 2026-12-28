@@ -7,9 +7,9 @@ import { evidenceErrorOf } from '../records.js';
  * an HTTP 429 or 5xx from a model call, unless the adapter's `isInfrastructure` says otherwise. `harness` means
  * Circuit or the run around the agent failed: invalid run options, cancellation from outside, or a
  * run budget the agent didn't own. `evidence` means strict JSON capture failed. `budget` means the run
- * reached its `budget` or `testBudget`.
+ * reached its `budget` or `testBudget`. `interruption` means generation stopped prematurely.
  */
-export type FailureOrigin = 'agent' | 'infrastructure' | 'harness' | 'evidence' | 'budget';
+export type FailureOrigin = 'interruption' | 'agent' | 'infrastructure' | 'harness' | 'evidence' | 'budget';
 
 /** A fault that ends an execution, even if the agent catches the error. */
 export interface Fault {

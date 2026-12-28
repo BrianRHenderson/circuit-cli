@@ -11,6 +11,31 @@ beforeAll(() => {
 }, 60_000);
 afterAll(() => sandbox?.remove());
 
+unit(
+  'test.for accounts for missing and unreadable array slots without losing later indices',
+  { timeout: 60_000 },
+  () => {
+    writeFileSync(
+      join(sandbox.dir, 'slots.test.js'),
+      `import { test } from './dist/index.js';
+     const rows = [1, , 3, 4];
+     Object.defineProperty(rows, 2, { get() { throw Error('row unavailable'); } });
+     test.for(rows)('input %#', (value) => { if (value !== 1 && value !== 4) throw Error('unexpected row'); });`,
+    );
+    const result = spawnSync(process.execPath, [sandbox.cli, 'test', 'slots.test.js', '--reporter', 'json'], {
+      cwd: sandbox.dir,
+      encoding: 'utf8',
+    });
+    expect(result.status, result.stderr).toBe(2);
+    expect(JSON.parse(result.stdout).cases).toMatchObject([
+      { name: 'input 0', verdict: 'pass' },
+      { name: 'input 1 (row 2)', verdict: 'error', message: expect.stringContaining("Row 2 can't be used.") },
+      { name: 'input 2 (row 3)', verdict: 'error', message: expect.stringContaining("Row 3 can't be used.") },
+      { name: 'input 3', verdict: 'pass' },
+    ]);
+  },
+);
+
 interface Case {
   name: string;
   report: {
@@ -70,4 +95,58 @@ test.each(selectDataset(dataset([{ id: 'chosen', value: 2 }]), {}), { minPassRat
   async ({ value }) => {
     expect(value.value).toBe(2);
   },
+);
+
+test.each([{ id: 'independent', items: [] as number[] }], { trials: 3 })(
+  'each trial has its own mutable row $id',
+  (row) => {
+    expect(row.items).toEqual([]);
+    row.items.push(1);
+  },
+);
+
+unit(
+  'falsy soft failures, unfinished critical checks and actual execution modes reach the report',
+  { timeout: 60000 },
+  () => {
+    writeFileSync(
+      join(sandbox.dir, 'guards.test.js'),
+      `import {test,defineAdapter} from './dist/index.js';
+ test('soft', async ({soft})=>{await soft(()=>{throw false})});
+ test('critical', ({critical})=>{void critical(async()=>{await new Promise(r=>setTimeout(r,50));throw Error('late')}).catch(()=>{})});
+ const agent=defineAdapter({name:'mode',capabilities:{tools:'complete',models:'complete',live:true},execute:async()=> 'ok'});
+ for(const mode of ['mock','live'])test(mode,async({run})=>{await run(agent,{input:'x',mode})});`,
+    );
+    const result = spawnSync(process.execPath, [sandbox.cli, 'test', 'guards.test.js', '--reporter', 'json'], {
+      cwd: sandbox.dir,
+      encoding: 'utf8',
+    });
+    const cases = JSON.parse(result.stdout).cases;
+    expect(cases.map((c: { verdict: string }) => c.verdict)).toEqual(['error', 'error', 'pass', 'pass']);
+    expect(cases[0].message).toContain('false');
+    expect(cases[1].message).toContain('critical was not awaited');
+    expect(cases[2].report.configHash).not.toBe(cases[3].report.configHash);
+  },
+);
+
+test(
+  'disabled evaluation applies during setup and cleanup too',
+  {
+    evaluation: false,
+    setup: async ({ onCleanup }) => {
+      const verify = async () => {
+        const { evaluate, syntheticRecord } = await import('../src/evidence.js');
+        const record = syntheticRecord({ input: 'x', output: 'ok' });
+        const evaluator = {
+          evaluate: async () => {
+            throw Error('unexpected dispatch');
+          },
+        };
+        await expect(evaluate(record, 'Check', evaluator)).rejects.toThrow('Evaluation is disabled');
+      };
+      onCleanup(verify);
+      await verify();
+    },
+  },
+  () => {},
 );

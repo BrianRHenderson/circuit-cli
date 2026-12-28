@@ -84,7 +84,9 @@ Judge tests are Circuit tests. Each verdict is a finding with matcher `judge` in
 
 A missing or empty case file is an error when the test file loads, so a typo in `cases` can't pass silently.
 
-Cases that nobody has [reviewed](#reviewing-cases) are skipped. Each judge also gets a test named `has a reviewed case`. It fails while none is reviewed, so an unchecked judge can't look healthy in CI. Pass `allowUnreviewed: true` while you're still collecting cases.
+Cases that nobody has [reviewed](#reviewing-cases) are skipped. Each judge also gets a test named `has a reviewed case`. It fails while none is reviewed, so an unchecked judge can't look healthy in CI. Pass `allowUnreviewed: true` to omit this check while you're still collecting cases. A run in which every test is skipped exits with code 2.
+
+For a reviewed case with a `record`, the fixture fingerprint includes the contents of the saved execution. A change between registration and evaluation stops that case before judging.
 
 ### Testing with appeals
 

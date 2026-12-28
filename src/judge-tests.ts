@@ -6,11 +6,18 @@ import { resolve } from 'node:path';
 import { checkConcurrency, DEFAULT_JUDGE_CONCURRENCY } from './concurrency.js';
 import { withTask, type EvaluationFinding } from './evaluation.js';
 import { blockedMessage, disagreementMessage, judgeAgreement, judgeCase, unusableMessage } from './judge-case-run.js';
-import { caseRecord, caseRequirement, defaultCaseFile, readJudgeCases, type JudgeCase } from './judge-cases.js';
+import {
+  caseRecordHash,
+  caseRecord,
+  caseRequirement,
+  defaultCaseFile,
+  readJudgeCases,
+  type JudgeCase,
+} from './judge-cases.js';
 import { looksLikeJudge, type AnyJudge } from './judge-shape.js';
 import { assertionScope, InconclusiveError, type Finding } from './matchers.js';
 import { redactRecord, type Redaction } from './redaction.js';
-import { snapshot } from './records.js';
+import { fingerprint, snapshot } from './records.js';
 import type { TrialEnvironment } from './trials.js';
 
 export interface JudgeTestOptions {
@@ -28,7 +35,7 @@ export interface JudgeTestOptions {
   minAgreement?: number;
   /** How many repeats of a case are judged at once. Default 4. */
   concurrency?: number;
-  /** Let the run pass while no case has been reviewed yet. Without it, such a judge fails. Default false. */
+  /** Omit the reviewed-case check. An entirely skipped run still exits with code 2. Default false. */
   allowUnreviewed?: boolean;
 }
 
@@ -73,7 +80,7 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
     );
   const group = `judge ${judge.name}`;
   host.group(group, () => {
-    // Skipped tests alone would leave the run green, with a judge that nobody has checked. The test
+    // Other passing tests could mask a judge that nobody has checked. The test
     // stays once a case is reviewed, so --rerun finds it again.
     const reviewed = cases.filter((item) => item.reviewed).length;
     if (host.evaluationEnabled && !options.allowUnreviewed)
@@ -88,37 +95,44 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         host.skip(item.reviewed ? item.id : `${item.id} (unreviewed)`);
         continue;
       }
-      host.test(item.id, { caseId: `${group} ${item.id}`, fixture: item }, async (env) => {
-        const requirement = caseRequirement(judge, item);
-        const record = await caseRecord(item, caseFile);
-        const scope = assertionScope.getStore();
-        const run = await judgeCase(record, requirement, judge, repeats, {
-          task: item.task,
-          budget: scope?.runBudget,
-          signal: scope?.signal,
-          redaction: scope?.redaction,
-          concurrency,
-        });
-        for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
-        for (const finding of [...run.blocked, ...run.unusable])
-          publish(env, scope?.redaction, item, finding, 'inconclusive');
-        if (run.errors.length) throw run.errors[0];
-        if (run.unusable.length) throw Error(unusableMessage(judge.name, item.id, run));
-        if (run.blocked.length) throw new InconclusiveError(blockedMessage(judge.name, item.id, run));
-        const verdicts = run.findings.map((finding) => finding.verdict);
-        const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
-        if (result.pass) return;
-        throw new JudgeTestFailure(
-          disagreementMessage({
-            judge: judge.name,
-            caseId: item.id,
-            expected: item.expected,
-            findings: run.findings,
-            minAgreement,
-            result,
-          }),
-        );
-      });
+      const recordHash = caseRecordHash(item, caseFile);
+      host.test(
+        item.id,
+        { caseId: `${group} ${item.id}`, fixture: recordHash ? { item, recordHash } : item },
+        async (env) => {
+          const requirement = caseRequirement(judge, item);
+          const record = await caseRecord(item, caseFile);
+          if (recordHash && fingerprint(record) !== recordHash)
+            throw Error('Judge case record changed after registration: ' + item.id);
+          const scope = assertionScope.getStore();
+          const run = await judgeCase(record, requirement, judge, repeats, {
+            task: item.task,
+            budget: scope?.runBudget,
+            signal: scope?.signal,
+            redaction: scope?.redaction,
+            concurrency,
+          });
+          for (const finding of run.findings) publish(env, scope?.redaction, item, finding);
+          for (const finding of [...run.blocked, ...run.unusable])
+            publish(env, scope?.redaction, item, finding, 'inconclusive');
+          if (run.errors.length) throw run.errors[0];
+          if (run.unusable.length) throw Error(unusableMessage(judge.name, item.id, run));
+          if (run.blocked.length) throw new InconclusiveError(blockedMessage(judge.name, item.id, run));
+          const verdicts = run.findings.map((finding) => finding.verdict);
+          const result = judgeAgreement(verdicts, item.expected, !!requirement.critical, minAgreement);
+          if (result.pass) return;
+          throw new JudgeTestFailure(
+            disagreementMessage({
+              judge: judge.name,
+              caseId: item.id,
+              expected: item.expected,
+              findings: run.findings,
+              minAgreement,
+              result,
+            }),
+          );
+        },
+      );
     }
   });
 }

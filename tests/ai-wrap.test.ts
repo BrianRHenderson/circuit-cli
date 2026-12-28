@@ -124,3 +124,60 @@ describe('wrapAiAgent tool errors', () => {
     expect((await runAgent(hashed, { input: 'x' }, createEnvironment())).provenance.agentHash).toBe('abc');
   });
 });
+
+function liveReply(interrupted = false) {
+  let step = 0;
+  return new MockLanguageModelV3({
+    doGenerate: async () => ({
+      content:
+        step++ === 0
+          ? ['a', 'b'].map((toolCallId) => ({
+              type: 'tool-call' as const,
+              toolName: 'lookup',
+              toolCallId,
+              input: '{}',
+            }))
+          : [{ type: 'text', text: 'done' }],
+      finishReason: { unified: interrupted ? 'length' : step === 1 ? 'tool-calls' : 'stop', raw: undefined },
+      warnings: [],
+      usage: {
+        inputTokens: { total: 2, noCache: 2, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 4, text: 1, reasoning: 3 },
+      },
+    }),
+  });
+}
+test('interception preserves concurrent AI SDK execution options', async () => {
+  const calls: string[] = [];
+  const defs = {
+    lookup: tool({
+      inputSchema: z.object({}),
+      execute: async (_, opts) => {
+        await Promise.resolve();
+        calls.push(opts.toolCallId + ':' + opts.messages.length);
+        return 'ok';
+      },
+    }),
+  };
+  const env = createEnvironment();
+  interceptOwnTools(env.tools, defs);
+  const agent = wrapAiAgent({
+    name: 'options',
+    live: liveReply(),
+    run: async (_, { model, tools }) =>
+      (await new ToolLoopAgent({ model, tools: tools(defs) }).generate({ prompt: 'question' })).text,
+  });
+  await runAgent(agent, { input: 'x', mode: 'live' }, env);
+  expect(calls.sort()).toEqual(['a:1', 'b:1']);
+});
+test('interrupted AI SDK generations retain usage and cannot count against the model', async () => {
+  const agent = wrapAiAgent({
+    name: 'capped',
+    live: liveReply(true),
+    run: async (_, { model }) => model.doGenerate({ prompt: [] }),
+  });
+  await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toMatchObject({
+    origin: 'interruption',
+    execution: { metrics: { tokens: 6, reasoningTokens: 3 } },
+  });
+});

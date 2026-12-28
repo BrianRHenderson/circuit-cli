@@ -1,7 +1,7 @@
 // The OpenAI Responses API: how Circuit reads a response, and makes one from a scripted reply.
 import { randomUUID } from 'node:crypto';
 import type { ModelResponse, Usage } from '../core.js';
-import { replyText, toolCallReply, toolCalls } from '../internal.js';
+import { ModelInterruptedError, replyText, toolCallReply, toolCalls } from '../internal.js';
 import { openAIUsage } from './openai-usage.js';
 import { requireText, type Pricing, type ProviderCall } from './route.js';
 
@@ -40,24 +40,6 @@ const isFunctionCall = (item: OutputItem): item is Extract<OutputItem, { type: '
   item.type === 'function_call';
 
 function normalize(reply: OpenAIResponse, unrecordedTool: () => void, pricing?: Pricing) {
-  // Web search, code interpreter and the like. Circuit's tools don't run them, so the record misses them.
-  const others = reply.output.filter((item) => item.type.endsWith('_call') && !isFunctionCall(item));
-  if (others.length) unrecordedTool();
-  if (reply.status && reply.status !== 'completed')
-    throw Error('Model interrupted: ' + (reply.incomplete_details?.reason ?? reply.error?.message ?? reply.status));
-  const calls = reply.output.filter(isFunctionCall).map((call) => ({
-    name: call.name,
-    input: JSON.parse(call.arguments || '{}') as Record<string, unknown>,
-  }));
-  const parts = reply.output.filter(isMessage).flatMap((message) => message.content);
-  const text = parts.map((part) => (part.type === 'output_text' ? part.text : '')).join('');
-  if (!calls.length && !text.trim() && others.length)
-    throw Error(
-      'wrapOpenAI can record only text and function calls, and the model replied with ' + others[0]!.type + '.',
-    );
-  const result: ModelResponse = calls.length
-    ? toolCallReply(calls, text)
-    : { type: 'text', text: requireText(text, parts.find((part) => part.refusal)?.refusal) };
   const usage = openAIUsage(
     {
       input: reply.usage?.input_tokens,
@@ -69,7 +51,31 @@ function normalize(reply: OpenAIResponse, unrecordedTool: () => void, pricing?: 
     reply.model,
     pricing,
   );
-  return { result, usage };
+  return {
+    usage,
+    get result(): ModelResponse {
+      // Web search, code interpreter and the like. Circuit's tools don't run them, so the record misses them.
+      const others = reply.output.filter((item) => item.type.endsWith('_call') && !isFunctionCall(item));
+      if (others.length) unrecordedTool();
+      if (reply.status && reply.status !== 'completed')
+        throw new ModelInterruptedError(
+          'Model interrupted: ' + (reply.incomplete_details?.reason ?? reply.error?.message ?? reply.status),
+        );
+      const calls = reply.output.filter(isFunctionCall).map((call) => ({
+        name: call.name,
+        input: JSON.parse(call.arguments || '{}') as Record<string, unknown>,
+      }));
+      const parts = reply.output.filter(isMessage).flatMap((message) => message.content);
+      const text = parts.map((part) => (part.type === 'output_text' ? part.text : '')).join('');
+      if (!calls.length && !text.trim() && others.length)
+        throw Error(
+          'wrapOpenAI can record only text and function calls, and the model replied with ' + others[0]!.type + '.',
+        );
+      return calls.length
+        ? toolCallReply(calls, text)
+        : { type: 'text', text: requireText(text, parts.find((part) => part.refusal)?.refusal) };
+    },
+  };
 }
 
 function synthesize(response: ModelResponse, model: string, usage: Readonly<Usage>): OpenAIResponse {

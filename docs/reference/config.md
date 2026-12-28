@@ -98,7 +98,7 @@ Discovery and reporting settings (`include`, `exclude`, `fileConcurrency`, `repo
 
 ## Settings that a comparison watches
 
-A comparison with a [baseline](/guide/ci#baselines) warns that the configuration changed when one of these differs for a test: `mode`, `trials`, `minPassRate`, `timeout`, `trialTimeout`, `retries`, `concurrency`, `strictScripts`, `evaluation`, `budget`, `testBudget`, `runBudget` and `redaction.keys`. Other settings only pick tests, schedule files, print or save.
+A comparison with a [baseline](/guide/ci#baselines) warns that the configuration changed when one of these differs for a test: `mode`, `trials`, `minPassRate`, `timeout`, `trialTimeout`, `retries`, `concurrency`, `strictScripts`, `evaluation`, `budget`, `testBudget`, `runBudget` and `redaction.keys`. The comparison also accounts for changes to the effective `mode`, `timeout` and `budget` passed to individual `run` calls.
 
 ## Per-suite and per-test options
 

@@ -252,8 +252,7 @@ function observedChange({ before, after }: Comparison): string[] {
   return [moved.length ? moved.join(', ') : 'no measured change'];
 }
 /** A case's test name and file. A stable ID is a hash, which names nothing to a reader. */
-function comparedName(c: Comparison, run: RunReport, options: TerminalOptions) {
-  const current = run.cases?.find((test) => test.id === c.id);
+function comparedName(c: Comparison, current: CaseReport | undefined, options: TerminalOptions) {
   const name = current?.name ?? c.before?.name;
   if (name === undefined) return c.id;
   const file = current ? ' (' + displayLocation(current.location, options.cwd) + ')' : '';
@@ -262,8 +261,9 @@ function comparedName(c: Comparison, run: RunReport, options: TerminalOptions) {
 function baselineLines(run: RunReport, options: TerminalOptions): string[] {
   if (!run.comparison) return [];
   const lines = ['Baseline comparison'];
+  const byId = new Map(run.cases.map((test) => [test.id, test]));
   for (const c of run.comparison) {
-    lines.push('  ' + comparedName(c, run, options) + ': ' + c.state);
+    lines.push('  ' + comparedName(c, byId.get(c.id), options) + ': ' + c.state);
     // With checks, the rule lines below have the numbers.
     if (!c.rules) lines.push(...observedChange(c).map((line) => '    ' + line));
     if (c.configChanged || c.agentChanged) lines.push('    WARNING agent or configuration changed');

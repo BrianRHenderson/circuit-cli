@@ -144,8 +144,30 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
   const active = new WeakSet<object>();
+  // SDKs encode tool inputs and outputs as JSON strings. Only rewrite when masking
+  // is necessary, so unchanged payloads keep their original whitespace and ordering.
+  let encodedDepth = 0;
+  function maskText(value: string): string {
+    const masked = mask(value, secrets, true);
+    const start = value.trimStart()[0];
+    if (start !== '[' && start !== '{') return masked;
+    if (encodedDepth >= 8) return '[REDACTED]';
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return masked;
+    }
+    encodedDepth++;
+    try {
+      const safe = JSON.stringify(visit(parsed, 'dynamic'));
+      return safe === JSON.stringify(parsed) ? masked : mask(safe, secrets, true);
+    } finally {
+      encodedDepth--;
+    }
+  }
   function visit(v: unknown, policy: Policy): unknown {
-    if (typeof v === 'string') return policy === 'constant' ? v : mask(v, secrets, true);
+    if (typeof v === 'string') return policy === 'constant' ? v : maskText(v);
     if (!v || typeof v !== 'object') return v;
     if (active.has(v)) throw Error('Cannot redact circular evidence.');
     active.add(v);

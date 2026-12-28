@@ -1,5 +1,6 @@
 // Builds an Evaluator from a provider transport. The transport only moves the prompt and the reply;
 // prompting, budgets and reading the verdict are the same for every provider and live here.
+import { fingerprint } from '../records.js';
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
 import { partOf, unbudgetedModelCall, type TokenCounts } from '../internal.js';
 import { judgePrompt, type VerdictReply } from '../judge-protocol.js';
@@ -8,6 +9,7 @@ import { NoVerdictError, UnusableReplyError } from '../unusable-reply.js';
 
 /** A provider's answer to one judge prompt. */
 export interface TransportReply extends TokenCounts {
+  interruption?: string;
   /** The model version the provider reports. */
   model: string;
   /** The reply: JSON in the shape of the prompt's `schema`. */
@@ -71,6 +73,7 @@ function readVerdict(
   reply: TransportReply,
   parse: (text: string | undefined) => VerdictReply,
 ): VerdictReply | UnusableReplyError {
+  if (reply.interruption) throw Error(reply.interruption);
   if (reply.refusal !== undefined) return { verdict: 'inconclusive', explanation: reply.refusal, ids: [] };
   try {
     return parse(reply.text);
@@ -85,10 +88,23 @@ function readVerdict(
  * citations. A reply that can't be used gets one more try, which names the problem.
  */
 export function modelEvaluator(
-  identity: { provider: string; model: string },
+  configured: { provider: string; model: string },
   model: StructuredModel,
   maxModelCallCost?: number,
+  settings?: { effort?: string; temperature?: number; maxTokens?: number },
 ): Evaluator {
+  const { effort, temperature, maxTokens } = settings ?? {};
+  const identity =
+    effort === undefined && temperature === undefined && maxTokens === undefined
+      ? configured
+      : {
+          ...configured,
+          settingsHash: fingerprint({
+            effort: effort?.trim() ?? null,
+            temperature: temperature ?? null,
+            maxTokens: maxTokens ?? null,
+          }),
+        };
   return {
     budgetAware: true,
     identity: Object.freeze({ ...identity }),

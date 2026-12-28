@@ -163,6 +163,26 @@ describe("the same status on the agent's own errors is a failure", () => {
 });
 
 describe('isInfrastructure', () => {
+  test('unreadable error fields cannot replace the failure or discard the execution', async () => {
+    const thrown = Object.defineProperty(Error('original failure'), 'cause', {
+      get() {
+        throw Error('cannot read cause');
+      },
+    });
+    const error = await failure(agent(() => Promise.reject(thrown)));
+    expect(error).toMatchObject({
+      origin: 'agent',
+      execution: { status: 'failed', error: { message: 'original failure' } },
+    });
+    const report = await runTrials(
+      async () => {
+        throw thrown;
+      },
+      { trials: 1, retries: 1 },
+    );
+    expect(report.trials[0]).toMatchObject({ verdict: 'error', error: 'original failure' });
+  });
+
   const direct = (isInfrastructure: Adapter<null, unknown>['isInfrastructure']) =>
     agent(() => Promise.reject(http(503)), { isInfrastructure });
 

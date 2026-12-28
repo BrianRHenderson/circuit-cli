@@ -77,7 +77,7 @@ Every test worker asks the CLI before each model call. Here the whole run makes 
 - A call costs what the provider reports, or what an adapter estimates.
 - A call that reports no cost counts as its `maxModelCallCost`, the highest cost that you declare for one call. The built-in judges never report a cost, so set it for them. Set `0` for a local model that costs nothing.
 - When such a call has no `maxModelCallCost`, or it isn't zero or a positive number, spending is unknown. A run with a `cost` limit then refuses every later call.
-- A call that fails costs what the provider reported, or nothing.
+- A transport failure with no reply adds no cost. A returned reply counts even when the provider interrupted generation or the adapter cannot parse the answer. The same cost and `maxModelCallCost` rules apply.
 - A [scripted](/guide/scripting-models) model reply costs what its `usage` says, or nothing. It still counts as a model call.
 
 ```ts

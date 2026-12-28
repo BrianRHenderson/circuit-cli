@@ -3,12 +3,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { assertionScope } from '../src/matchers.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 import { baselineData, type RunReport } from '../src/run-report.js';
 import {
   anthropicEvaluator,
   createEvaluator,
   defineJudge,
   evaluate,
+  evaluateRequirements,
   InfrastructureError,
   isInfrastructureError,
   normalizeProvider,
@@ -666,4 +669,82 @@ describe('toSatisfy after the rename', () => {
       warn.mockRestore();
     }
   });
+});
+
+it.each(['length', 'content_filter', 'pause_turn', 'model_context_window_exceeded', 'max_tokens'])(
+  'rejects a complete-looking %s verdict and charges the reply once',
+  async (reason) => {
+    const openai = ['length', 'content_filter'].includes(reason);
+    const { fetch, requests } = fakeFetch(
+      openai
+        ? { ...openAIReply, choices: [{ ...openAIReply.choices[0], finish_reason: reason }] }
+        : claudeReply({ stop_reason: reason }),
+    );
+    const judge = createEvaluator({
+      provider: openai ? 'openai' : 'anthropic',
+      model: 'm',
+      apiKey: 'key',
+      fetch,
+      maxModelCallCost: 0.02,
+    });
+    const budget = new RunBudgetCounter({ cost: 0.02 });
+    await expect(evaluate(record, 'Answers', judge, undefined, { budget })).rejects.toThrow(
+      /interrupted|before it finished/,
+    );
+    const blocked = await evaluate(record, 'Answers', judge, undefined, { budget });
+    expect(blocked.verdict).toBe('inconclusive');
+    expect(requests).toHaveLength(1);
+    expect(budget.snapshot()).toMatchObject({ modelCalls: 1, cost: 0.02, blocked: 1 });
+  },
+);
+
+it('sends Ollama generation settings through the generic factory without forwarding credentials', async () => {
+  const { fetch, requests } = fakeFetch(openAIReply);
+  await evaluate(
+    record,
+    'Answers',
+    createEvaluator({ provider: 'ollama', model: 'm', apiKey: 'private', effort: 'none', temperature: 0, fetch }),
+  );
+  expect(requests[0]!.body).toMatchObject({ reasoning_effort: 'none', temperature: 0 });
+  expect(requests[0]!.headers).not.toHaveProperty('Authorization');
+});
+
+it('distinguishes judge settings without fingerprinting API keys', async () => {
+  async function hash(effort: string, temperature: number, apiKey = 'key') {
+    const evaluator = openAIEvaluator({ model: 'm', apiKey, effort, temperature, fetch: fakeFetch(openAIReply).fetch });
+    return (await evaluate(record, 'Answers', defineJudge({ name: 'settings', evaluator }))).judge!.hash;
+  }
+  const low = await hash('low', 0);
+  expect(await hash('low', 0, 'rotated')).toBe(low);
+  expect(await hash('high', 0)).not.toBe(low);
+  expect(await hash('low', 1)).not.toBe(low);
+});
+
+it('direct evaluation cannot bypass disabled evaluation or replace the trial budget and redaction', async () => {
+  const { fetch, requests } = fakeFetch(openAIReply);
+  const evaluator = openAIEvaluator({ apiKey: 'x', model: 'm', fetch });
+  const disabled = { findings: [], evaluationEnabled: false };
+  await assertionScope.run(disabled, async () => {
+    await expect(evaluate(record, 'Answers', evaluator)).rejects.toThrow('disabled');
+    await expect(evaluateRequirements(record, ['Answers'], evaluator)).rejects.toThrow('disabled');
+  });
+  expect(requests).toHaveLength(0);
+  const runBudget = new RunBudgetCounter({ modelCalls: 1 });
+  const signal = new AbortController();
+  await assertionScope.run(
+    { findings: [], redaction: { secrets: ['30 days'] }, task: 'check policy', runBudget, signal: signal.signal },
+    async () => {
+      const first = await evaluate(record, 'Answers', evaluator, { secrets: ['return window'] });
+      expect(first.verdict).toBe('pass');
+      expect(JSON.stringify(requests[0]!.body)).not.toMatch(/30 days|return window/);
+      expect(JSON.stringify(requests[0]!.body)).toContain('check policy');
+      const second = await evaluateRequirements(record, ['Answers'], evaluator, undefined, {
+        budget: new RunBudgetCounter({ modelCalls: 2 }),
+      });
+      expect(second[0]!.verdict).toBe('inconclusive');
+      signal.abort(Error('cancelled'));
+      await expect(evaluate(record, 'Answers', evaluator)).rejects.toThrow('cancelled');
+    },
+  );
+  expect(requests).toHaveLength(1);
 });

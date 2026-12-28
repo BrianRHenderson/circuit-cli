@@ -90,6 +90,26 @@ test('with checks configured, a run needs a baseline to compare with or to save'
   expect(circuit(['--compare', 'base']).status).toBe(0);
 });
 
+test('current redaction rules cover names from an older baseline', { timeout: 60000 }, () => {
+  writeFileSync(join(dir, 'judged.test.js'), "import { test } from './dist/index.js'; test('customer-42', () => {});");
+  expect(circuit(['judged.test.js', '--save-baseline', 'base']).status).toBe(0);
+  writeFileSync(join(dir, 'private.config.mjs'), "export default { redaction: { secrets: ['customer-42'] } };");
+  const result = circuit([
+    'a.test.js',
+    '--compare',
+    'base',
+    '--circuit-config',
+    'private.config.mjs',
+    '--output',
+    'json=report.json',
+  ]);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('[REDACTED]: missing');
+  const json = readFileSync(join(dir, 'report.json'), 'utf8');
+  expect(json).not.toContain('customer-42');
+  expect(JSON.parse(json).comparison[0].before.name).toBe('[REDACTED]');
+});
+
 test('writes the reports even when the baseline is not saved', { timeout: 60000 }, () => {
   const errored = circuit(['--save-baseline', 'base', '--reporter', 'terminal,json', '--outputFile', 'report.json'], {
     BREAK: '1',

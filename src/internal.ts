@@ -21,6 +21,10 @@ export class ConfigurationError extends Error {
   }
 }
 
+export class ModelInterruptedError extends Error {
+  override name = 'ModelInterruptedError';
+}
+
 /** Largest delay setTimeout accepts. */
 export const MAX_TIMER_MS = 2147483647;
 
