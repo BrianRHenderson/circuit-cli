@@ -33,7 +33,15 @@ export function testArtifacts(config: Pick<Config, 'artifacts' | 'directory' | '
     env.records.push(record);
     // In on-failure mode, records are written in finalize once the verdict is known.
     if (config.artifacts === 'on-failure') unsaved.add(record);
-    else if (config.artifacts === 'always') env.artifacts.push(await store(record));
+    else if (config.artifacts === 'always') {
+      try {
+        env.artifacts.push(await store(record));
+      } catch (error) {
+        // A test can catch run's rejection, but required evidence is still missing.
+        env.fault(error);
+        throw error;
+      }
+    }
   }
 
   const finished = new Set<string>();

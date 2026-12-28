@@ -354,6 +354,58 @@ unit('stops scheduling after a configuration error and cleans up concurrent tria
   expect(report.verdict).toBe('error');
 });
 
+unit('a configuration error during another trial’s cleanup stops its pending retry', async () => {
+  let cleaning!: () => void, blocked!: () => void;
+  const cleanupStarted = new Promise<void>((resolve) => {
+    cleaning = resolve;
+  });
+  const configurationFailed = new Promise<void>((resolve) => {
+    blocked = resolve;
+  });
+  const started: number[] = [];
+  const report = await runTrials(
+    async (env, trial) => {
+      started.push(trial);
+      if (trial === 1) {
+        env.onCleanup(() => {
+          cleaning();
+          return configurationFailed;
+        });
+        throw new InfrastructureError('outage');
+      }
+      await cleanupStarted;
+      throw new ConfigurationError('invalid adapter');
+    },
+    {
+      trials: 3,
+      concurrency: 2,
+      retries: 1,
+      finalize(attempt) {
+        if (attempt.configurationError) blocked();
+      },
+    },
+  );
+  expect(started).toEqual([1, 2]);
+  expect(report).toMatchObject({ planned: 3, errors: 3, missing: 0 });
+  expect(report.trials[0]!.attempts).toMatchObject([{ error: 'outage' }]);
+});
+
+unit('cancelling during finalization leaves no extra attempt for a retry', async () => {
+  const controller = new AbortController();
+  const report = await runTrials(
+    () => {
+      throw new InfrastructureError('outage');
+    },
+    {
+      trials: 1,
+      retries: 1,
+      signal: controller.signal,
+      finalize: () => controller.abort(),
+    },
+  );
+  expect(report.trials[0]!.attempts).toMatchObject([{ error: 'outage' }]);
+});
+
 unit('leaves unstarted trials missing if cancellation follows a configuration error', async () => {
   const controller = new AbortController();
   const report = await runTrials(

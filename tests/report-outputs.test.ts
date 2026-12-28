@@ -186,6 +186,84 @@ test('one run writes every report that it can, and prints the terminal report', 
   }
 });
 
+test('a write diagnostic masks the path during a run and during rerun preflight', { timeout: 60000 }, () => {
+  const { dir, run, remove } = outputSandbox();
+  try {
+    writeFileSync(join(dir, 'circuit.config.mjs'), "export default { redaction: { secrets: ['private-path'] } };");
+    writeFileSync(join(dir, 'private-path'), 'blocks the directory');
+    for (const args of [[], ['--rerun', 'missing.json']]) {
+      const result = run(...args, '--output', 'json=private-path/report.json');
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('The json report was not written');
+      expect(result.stderr).toContain('[REDACTED]');
+      expect(result.stderr).not.toContain('private-path');
+    }
+  } finally {
+    remove();
+  }
+});
+
+test('two reports cannot use the same new file through a directory link', { timeout: 60000 }, () => {
+  const { dir, run, remove } = outputSandbox();
+  try {
+    mkdirSync(join(dir, 'real'));
+    symlinkSync(join(dir, 'real'), join(dir, 'alias'), 'junction');
+    const result = run('--output', 'json=real/report', '--output', 'junit=alias/report');
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('same --output path');
+    expect(result.stdout).not.toContain('works');
+    expect(existsSync(join(dir, 'real/report'))).toBe(false);
+  } finally {
+    remove();
+  }
+});
+
+test('redacting words used as verdicts keeps reports readable and failures selectable', { timeout: 60000 }, () => {
+  const { dir, run, remove } = outputSandbox();
+  try {
+    writeFileSync(
+      join(dir, 'circuit.config.mjs'),
+      "export default { redaction: { secrets: ['pass', 'fail', 'stable'] } };",
+    );
+    writeFileSync(
+      join(dir, 'one.test.js'),
+      `
+      import { test, expect } from './dist/index.js';
+      test('pass case', () => {});
+      test('fail case', { fixture: 1, artifacts: 'never' }, async ({ run }) => {
+        const record = await run(() => ({ verdict: 'fail' }), { input: 'pass' });
+        expect(record.output).toEqual({ verdict: 'pass' });
+      });
+    `,
+    );
+    const result = run('--output', 'json=run.json', '--output', 'junit=run.xml');
+    expect(result.status, result.stderr).toBe(1);
+    const { cases } = JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8'));
+    expect(cases).toMatchObject([
+      { verdict: 'pass' },
+      { verdict: 'fail', name: '[REDACTED] case', idSource: 'stable' },
+    ]);
+    const attempt = cases[1].report.trials[0].attempts[0];
+    expect(attempt).toMatchObject({
+      verdict: 'fail',
+      records: [{ input: '[REDACTED]', output: { verdict: '[REDACTED]' } }],
+    });
+    const xml = readFileSync(join(dir, 'run.xml'), 'utf8');
+    expect(xml).toContain('failures="1"');
+    expect(xml).toContain('<failure type="fail">');
+    const html = spawnSync(process.execPath, [join(dir, 'dist/cli.js'), 'report', 'run.json', '--out', 'run.html'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    expect(html.status, html.stderr).toBe(0);
+    const again = run('--rerun', 'run.json', '--reporter', 'json');
+    expect(again.status, again.stderr).toBe(1);
+    expect(JSON.parse(again.stdout).rerun.selectedIds).toEqual([cases[1].id]);
+  } finally {
+    remove();
+  }
+});
+
 test('names that differ only in capitals are two files, or an error before the run', { timeout: 60000 }, () => {
   const { dir, run, remove } = outputSandbox();
   try {

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { openBaselines } from '../baseline-files.js';
+import { baselinePath, openBaselines } from '../baseline-files.js';
 import type { Config } from '../config.js';
 import { readableError } from '../readable-error.js';
 import { redact, redactRecord, type Redaction } from '../redaction.js';
@@ -9,6 +9,7 @@ import { serveRunBudget } from '../run-budget-ipc.js';
 import { hasRunBudgetLimits } from '../run-budget.js';
 import { reportOutputs, type ReportOutput } from './report-outputs.js';
 import { RunReporter, writeOutput } from './run-reporter.js';
+import { isSameFile } from './same-file.js';
 import { passedOptions, testFlags, vitestHelp, type TestInput } from './test-flags.js';
 import { prepareRun, type PreparedRun } from './test-run.js';
 import { defineCommand } from './types.js';
@@ -91,7 +92,7 @@ async function rerunCases(
       rerun: { selectedIds: [], warnings },
     };
     for (const output of outputs.filter(({ format }) => format === 'json'))
-      await writeOutput(output, JSON.stringify(redactRecord(report, redaction)));
+      await writeOutput(output, JSON.stringify(redactRecord(report, redaction)), redaction);
   } finally {
     await prepared.runner.close();
   }
@@ -132,11 +133,20 @@ export const testCommand = defineCommand({
     const outputs = reportOutputs(config.reporters, flags);
     const rerun = flags.value('--rerun');
     if (rerun && runner.watch) throw Error('--rerun cannot be used with --watch.');
+    const save = flags.value('--save-baseline');
+    const compare = flags.value('--compare');
+    for (const name of [save, compare]) {
+      if (!name) continue;
+      const path = baselinePath(config.directory, name);
+      for (const output of outputs)
+        if (output.path && isSameFile(output.path, path))
+          throw Error(`Report output ${output.path} is the same file as baseline ${name}. Use another path.`);
+    }
     const baselines = await openBaselines({
       directory: config.directory,
-      save: flags.value('--save-baseline'),
+      save,
       update: flags.has('--update-baseline'),
-      compare: flags.value('--compare'),
+      compare,
       checks: config.baselineChecks,
     });
     const runBudget = hasRunBudgetLimits(config.runBudget) ? await serveRunBudget(config.runBudget) : undefined;
@@ -148,7 +158,13 @@ export const testCommand = defineCommand({
       runner,
       baselines,
       runBudget,
-      onRerun: prepared.refreshProvenance,
+      async onRerun() {
+        if (runBudget) {
+          runBudget.reset();
+          updateSettings({ runBudgetEndpoint: runBudget.endpoint });
+        }
+        await prepared.refreshProvenance();
+      },
     });
     const finish = async () => {
       await runBudget?.close();

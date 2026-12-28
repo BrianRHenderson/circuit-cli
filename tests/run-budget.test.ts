@@ -1,4 +1,5 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile, utimes } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -89,7 +90,21 @@ describe('workers', () => {
       await Promise.all(workers.map((worker) => worker.charge(0.1)));
       expect(server.snapshot()).toMatchObject({ modelCalls: 5, cost: 0.2, blocked: 15 });
       server.reset();
-      await workers[0]!.start();
+      await connectRunBudget(server.endpoint).start();
+      expect(server.snapshot()).toMatchObject({ modelCalls: 1, cost: 0, blocked: 0 });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('a late charge cannot consume the next watch run’s budget', async () => {
+    const server = await serveRunBudget({ cost: 1 });
+    try {
+      const previous = connectRunBudget(server.endpoint);
+      await previous.start();
+      server.reset();
+      await expect(previous.charge(1)).rejects.toThrow('Invalid run budget token');
+      await connectRunBudget(server.endpoint).start();
       expect(server.snapshot()).toMatchObject({ modelCalls: 1, cost: 0, blocked: 0 });
     } finally {
       await server.close();
@@ -266,12 +281,71 @@ describe('a judge under a run budget', () => {
 
 describe('circuit test', () => {
   const config = ['test', '--circuit-config', 'tests/run-budget-fixtures/config.ts'];
-  // Only the CLI comes from the sandbox. It runs in the repo, where the fixtures are.
+  // The cross-file and watch tests run this CLI in the repo, where their fixtures are.
   let sandbox: CliSandbox;
   beforeAll(() => {
     sandbox = createCliSandbox('circuit-run-budget-');
   }, 60000);
   afterAll(() => sandbox?.remove());
+
+  it('shares one allowance across the agent, judge and appeal', { timeout: 60000 }, () => {
+    const { dir, cli } = sandbox;
+    writeFileSync(
+      join(dir, 'appeal.test.js'),
+      `
+      import { appendFileSync } from 'node:fs';
+      import { test, expect, defineJudge, defineModelCall } from './dist/index.js';
+      const judge = (model, verdict) => ({
+        budgetAware: true,
+        async evaluate(record, criterion, context) {
+          return context.modelCall(async () => {
+            appendFileSync('calls', model + '\\n');
+            const value = {
+              verdict, criterion: criterion.criterion, explanation: 'checked',
+              evaluator: { provider: 'local', model },
+              evidence: verdict === 'pass' ? [{ eventId: record.events.at(-1).id }] : [],
+            };
+            return { cost: 0, value };
+          });
+        },
+      });
+      const evaluator = defineJudge({
+        name: 'check', evaluator: judge('first', 'inconclusive'), appeal: judge('appeal', 'pass'),
+      });
+      test('answer', { evaluator, artifacts: 'never' }, async ({ run, model }) => {
+        model.respondWithText('ok');
+        const record = await run(defineModelCall({ name: 'agent' }), { input: 'question' });
+        await expect(record).toMeetCriterion('Answers');
+      });
+    `,
+    );
+    for (const cap of [2, 3]) {
+      writeFileSync(join(dir, 'calls'), '');
+      const config = {
+        runBudget: { modelCalls: cap },
+        redaction: { secrets: ['pass', 'inconclusive', 'skipped', 'overturned', 'budget'] },
+      };
+      writeFileSync(join(dir, 'circuit.config.mjs'), 'export default ' + JSON.stringify(config));
+      const result = spawnSync(
+        process.execPath,
+        [cli, 'test', 'appeal.test.js', '--reporter', 'json', '--output', 'junit=run.xml'],
+        { cwd: dir, encoding: 'utf8' },
+      );
+      const report = JSON.parse(result.stdout);
+      const blocked = cap === 2;
+      expect(result.status, result.stderr + result.stdout).toBe(blocked ? 3 : 0);
+      expect(report.exitCode).toBe(result.status);
+      expect(report.runBudget).toMatchObject({ modelCalls: cap, blocked: blocked ? 1 : 0 });
+      expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(blocked ? 'first\n' : 'first\nappeal\n');
+      const finding = report.cases[0].report.trials[0].attempts[0].findings[0].evaluation;
+      expect(finding).toMatchObject(
+        blocked
+          ? { verdict: 'inconclusive', evaluator: { model: 'first' }, appeal: { status: 'skipped', reason: 'budget' } }
+          : { verdict: 'pass', appeal: { status: 'overturned', original: { verdict: 'inconclusive' } } },
+      );
+      expect(readFileSync(join(dir, 'run.xml'), 'utf8')).toContain(blocked ? 'skipped="1"' : 'skipped="0"');
+    }
+  });
 
   it('allows one call across two test files, and reports the refused one', async () => {
     const calls = join(sandbox.dir, 'once.txt');

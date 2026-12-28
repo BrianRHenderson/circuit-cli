@@ -72,6 +72,24 @@ test('checks baseline names before running, and replaces one only when asked', {
   );
 });
 
+test('a report cannot replace a baseline being compared or saved', { timeout: 60000 }, () => {
+  const path = join(dir, '.circuit/baselines/base.json');
+  expect(circuit(['--save-baseline', 'base']).status).toBe(0);
+  const original = readFileSync(path);
+  for (const args of [
+    ['--compare', 'base', '--output', 'json=.circuit/./baselines/base.json'],
+    ['--save-baseline', 'base', '--update-baseline', '--reporter', 'junit', '--outputFile', path],
+    ['--save-baseline', 'new', '--output', 'junit=.circuit/baselines/new.json'],
+  ]) {
+    const result = circuit(args);
+    expect(result, result.stderr).toMatchObject({ status: 2, ran: false });
+    expect(result.stderr).toContain('same file as baseline');
+    expect(readFileSync(path)).toEqual(original);
+    expect(existsSync(join(dir, '.circuit/baselines/new.json'))).toBe(false);
+  }
+  expect(circuit(['--compare', 'base']).status).toBe(0);
+});
+
 test('with checks configured, a run needs a baseline to compare with or to save', { timeout: 60000 }, () => {
   const config = join(dir, 'checked.config.mjs');
   writeFileSync(config, 'export default { baselineChecks: { minSamples: 1, maxPassRateDrop: 0 } };');

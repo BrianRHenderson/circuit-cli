@@ -393,7 +393,7 @@ export async function runTrials(
         result.error = serializeError(error).message;
         const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
         if (evidence) result.evidenceError = evidence;
-        retryable = isInfrastructureError(error) && !result.critical && !forbidden && !blocked;
+        retryable = isInfrastructureError(error) && !result.critical && !forbidden;
       } finally {
         clearTimeout(timer);
         abort.abort();
@@ -410,7 +410,8 @@ export async function runTrials(
         markError(error);
       }
       attempts.push(result);
-      if (!retryable) break;
+      // Another worker can block the case while this attempt cleans up or saves its evidence.
+      if (!retryable || blocked || options.signal?.aborted) break;
     }
     outcomes.push(trialOutcome(trial, attempts));
   }
