@@ -493,6 +493,60 @@ test.each(['chat', 'responses', 'anthropic'])(
   },
 );
 
+test('wrapping an interruption cannot turn it into a conclusive failure at the pass threshold', async () => {
+  const { fetch, requests } = fakeFetch(cappedChat);
+  const agent = adapter(async (ctx) => {
+    try {
+      const client = wrapOpenAI(new OpenAI({ apiKey: 'a', fetch }), ctx);
+      return await client.chat.completions.create({ model: 'm', messages: [] });
+    } catch (cause) {
+      throw Error('Could not answer', { cause: Error('Provider call failed', { cause }) });
+    }
+  });
+  const report = await runTrials(
+    async (env, trial) => {
+      if (trial === 2) await runAgent(agent, { input: 'x', mode: 'live' }, env);
+    },
+    { trials: 2, minPassRate: 0.5, retries: 1 },
+  );
+  expect(requests).toHaveLength(1);
+  expect(report).toMatchObject({
+    verdict: 'error',
+    passed: 1,
+    failed: 0,
+    errors: 1,
+    conclusiveSuccessInterval: { successes: 1, total: 1 },
+  });
+  expect(report.trials[1]!.error).toContain('Could not answer');
+});
+
+test('malformed Anthropic content cannot discard a paid generation or its stop reason', async () => {
+  const { fetch, requests } = fakeFetch({
+    model: 'm',
+    stop_reason: 'max_tokens',
+    content: null,
+    usage: { input_tokens: 10, output_tokens: 90 },
+  });
+  const agent = adapter(async (ctx) =>
+    wrapAnthropic(new Anthropic({ apiKey: 'a', fetch }), ctx, { pricing }).messages.create({
+      model: 'm',
+      messages: [],
+      max_tokens: 90,
+    }),
+  );
+  const env = createEnvironment();
+  const budget = new RunBudgetCounter({ cost: 0.001 });
+  env.runBudget = budget;
+  const run = () => runAgent(agent, { input: 'x', mode: 'live' }, env);
+  await expect(run()).rejects.toMatchObject({
+    origin: 'interruption',
+    execution: { metrics: { tokens: 100, cost: 0.001 } },
+  });
+  await expect(run()).rejects.toMatchObject({ origin: 'harness' });
+  expect(requests).toHaveLength(1);
+  expect(budget.snapshot()).toMatchObject({ cost: 0.001, blocked: 1 });
+});
+
 test('a single admitted model request cannot trigger a hidden SDK retry', async () => {
   let sends = 0;
   const client = new OpenAI({

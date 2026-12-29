@@ -19,7 +19,7 @@ export interface SessionOptions {
 /** Checks tool arguments before a tool runs. */
 type Validate = (value: unknown) => Promise<boolean>;
 
-function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
+function normalized(reply: LanguageModelV3GenerateResult, ctx: ExecutionContext, pricing?: Pricing) {
   const usage: Usage = estimate(reply.usage.inputTokens.total, reply.usage.outputTokens.total, pricing);
   const cacheRead = partOf(reply.usage.inputTokens.cacheRead, reply.usage.inputTokens.total);
   const reasoning = partOf(reply.usage.outputTokens.reasoning, reply.usage.outputTokens.total);
@@ -29,15 +29,22 @@ function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
   return {
     usage,
     get result(): ModelResponse {
+      // Inspect content only after usage is captured, even if the provider broke its contract.
+      const content = Array.isArray(reply.content) ? reply.content : undefined;
+      if (
+        content?.some((part) => part?.type === 'tool-result' || (part?.type === 'tool-call' && part.providerExecuted))
+      )
+        ctx.unrecorded?.('tools');
       if (!['stop', 'tool-calls'].includes(reply.finishReason.unified))
         throw new ModelInterruptedError('Model interrupted: ' + reply.finishReason.unified);
-      const calls = reply.content
+      if (!content) throw Error('Expected AI SDK response content to be an array.');
+      const calls = content
         .filter((c) => c.type === 'tool-call')
         .map((c) => {
           if (c.providerExecuted) throw Error('Provider-executed tools are unsupported.');
           return { name: c.toolName, input: JSON.parse(c.input) };
         });
-      const text = reply.content
+      const text = content
         .filter((c) => c.type === 'text')
         .map((c) => c.text)
         .join('');
@@ -160,14 +167,7 @@ export class AiSession {
           async (signal) => {
             if (!live) throw Error('Explicit provider required.');
             original = await live.doGenerate({ ...request, abortSignal: signal });
-            // A fallback can catch the rejection, but cannot undo a provider's tool execution.
-            if (
-              original.content.some(
-                (part) => part.type === 'tool-result' || (part.type === 'tool-call' && part.providerExecuted),
-              )
-            )
-              ctx.unrecorded?.('tools');
-            return normalized(original, options.pricing);
+            return normalized(original, ctx, options.pricing);
           },
           (value) => {
             usage = value;

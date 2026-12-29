@@ -5,6 +5,7 @@ import { MockLanguageModelV3 } from 'ai/test';
 import { interceptOwnTools, wrapAiAgent } from '../src/ai.js';
 import { createEnvironment, ExecutionError, runAgent } from '../src/core.js';
 import { expect as circuitExpect, InconclusiveError } from '../src/matchers.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 
 /** Production code: an agent factory that takes its model and tools, as the wrapping guide shows. */
 function createSupportAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
@@ -188,6 +189,33 @@ test('catching a provider-executed tool error cannot prove the tool was never ca
   const record = await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
   expect(record.coverage.tools).toBe('partial');
   expect(() => circuitExpect(record).not.toHaveCalledTool('search')).toThrow(InconclusiveError);
+});
+
+test('malformed AI SDK content still consumes the declared maximum before another request', async () => {
+  const live = new MockLanguageModelV3({
+    doGenerate: async () => ({
+      ...(await liveReply(true).doGenerate({ prompt: [] })),
+      // A nonconforming provider can return token counts without the promised array.
+      content: null as unknown as [],
+    }),
+  });
+  const agent = wrapAiAgent({
+    name: 'malformed',
+    live,
+    maxModelCallCost: 1,
+    run: async (_, { model }) => model.doGenerate({ prompt: [] }),
+  });
+  const env = createEnvironment();
+  const budget = new RunBudgetCounter({ cost: 1 });
+  env.runBudget = budget;
+  const run = () => runAgent(agent, { input: 'x', mode: 'live' }, env);
+  await expect(run()).rejects.toMatchObject({
+    origin: 'interruption',
+    execution: { metrics: { tokens: 6, reasoningTokens: 3 } },
+  });
+  await expect(run()).rejects.toMatchObject({ origin: 'harness' });
+  expect(live.doGenerateCalls).toHaveLength(1);
+  expect(budget.snapshot()).toMatchObject({ cost: 1, blocked: 1 });
 });
 
 test('interrupted AI SDK generations retain usage and cannot count against the model', async () => {

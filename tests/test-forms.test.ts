@@ -11,6 +11,47 @@ beforeAll(() => {
 }, 60_000);
 afterAll(() => sandbox?.remove());
 
+unit('setup matchers share the pending checks of their own trial attempt', { timeout: 60_000 }, () => {
+  writeFileSync(
+    join(sandbox.dir, 'setup-matchers.test.js'),
+    `import { test, expect } from './dist/index.js';
+     import { syntheticRecord } from './dist/evidence.js';
+     const record = syntheticRecord({ input: 'x', output: 'ok' });
+     const pending = { evaluate: () => new Promise(() => {}) };
+     const ready = { evaluate: async ({ events }) => ({
+       verdict: 'pass', criterion: 'Good', explanation: 'OK', evidence: [{ eventId: events.at(-1).id }],
+       evaluator: { provider: 'local', model: 'judge' },
+     }) };
+     for (const explicit of [false, true]) {
+       test(explicit ? 'explicit' : 'inherited', {
+         evaluator: explicit ? ready : pending, trials: 2, concurrency: 2,
+         async setup({ trial }) {
+           if (trial === 1) void expect(record).toMeetCriterion('Good', explicit ? pending : undefined);
+           else await expect(record).toMeetCriterion('Good', ready);
+         },
+       }, () => {});
+     }`,
+  );
+  const result = spawnSync(process.execPath, [sandbox.cli, 'test', 'setup-matchers.test.js', '--reporter', 'json'], {
+    cwd: sandbox.dir,
+    encoding: 'utf8',
+  });
+  const { cases } = JSON.parse(result.stdout);
+  expect(cases).toHaveLength(2);
+  for (const item of cases) {
+    expect(item.report, item.name).toMatchObject({
+      verdict: 'error',
+      passed: 1,
+      errors: 1,
+      trials: [
+        { verdict: 'error', error: expect.stringContaining('toMeetCriterion was not awaited') },
+        { verdict: 'pass' },
+      ],
+    });
+  }
+  expect(result.status).toBe(2);
+});
+
 unit('a missing judge record only affects the case that needs it', { timeout: 60_000 }, () => {
   const cases = join(sandbox.dir, 'reviewed.jsonl');
   writeFileSync(

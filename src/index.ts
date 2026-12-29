@@ -224,6 +224,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       const { capture, attach, finalize } = testArtifacts(config);
       const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
       const overrides = new Set<string>();
+      // Each attempt gets a fresh environment. Setup and the body share its pending checks.
+      const pending = new WeakMap<TrialEnvironment, NonNullable<AssertionScope['running']>>();
       const scopeFor = (env: TrialEnvironment): AssertionScope => ({
         findings: env.findings,
         signal: env.signal,
@@ -236,7 +238,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       const report = await runTrials(
         async (env) => {
           const softErrors: unknown[] = [];
-          const running: NonNullable<AssertionScope['running']> = new Set();
+          const running = pending.get(env)!;
           const run: Run = async (agent, opts) => {
             let limits: Config;
             const timeout = cli?.timeout ?? opts.timeout ?? config.timeout;
@@ -328,9 +330,11 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
             env.budgets = [ledger];
             if (runBudgetEndpoint) env.runBudget = connectRunBudget(runBudgetEndpoint);
             const scope = scopeFor(env);
+            const running: NonNullable<AssertionScope['running']> = new Set();
+            pending.set(env, running);
             const register = env.onCleanup;
             env.onCleanup = (fn) => register(() => assertionScope.run(scope, fn));
-            return assertionScope.run(scope, () => setup?.(env));
+            return assertionScope.run({ ...scope, running }, () => setup?.(env));
           },
           finalize,
         },

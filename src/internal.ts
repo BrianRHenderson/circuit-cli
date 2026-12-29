@@ -25,6 +25,24 @@ export class ModelInterruptedError extends Error {
   override name = 'ModelInterruptedError';
 }
 
+/** Find the original fault through wrappers. A cycle or unreadable cause ends the search. */
+export function errorInChain<T extends Error>(
+  error: unknown,
+  type: abstract new (...args: never[]) => T,
+): T | undefined {
+  const seen = new Set<unknown>();
+  for (let current = error; current && typeof current === 'object' && !seen.has(current);) {
+    if (current instanceof type) return current;
+    seen.add(current);
+    try {
+      current = (current as { cause?: unknown }).cause;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 /** Largest delay setTimeout accepts. */
 export const MAX_TIMER_MS = 2147483647;
 

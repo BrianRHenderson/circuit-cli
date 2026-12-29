@@ -42,7 +42,7 @@ export interface WrapAnthropicOptions {
 
 const path = 'messages.create';
 
-function normalize(reply: AnthropicMessage, pricing?: Pricing) {
+function normalize(reply: AnthropicMessage, ctx: ExecutionContext, pricing?: Pricing) {
   // input_tokens leaves out prompt-cache reads and writes, which Anthropic reports separately.
   // They are priced at the input rate here; set pricing to an average rate if that differs.
   const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = reply.usage;
@@ -53,12 +53,23 @@ function normalize(reply: AnthropicMessage, pricing?: Pricing) {
   return {
     usage,
     get result(): ModelResponse {
+      // Usage is on the bill now. A server tool may have run even on an interrupted turn.
+      const content = Array.isArray(reply.content) ? reply.content : undefined;
+      if (
+        content?.some(
+          (b) =>
+            typeof b?.type === 'string' &&
+            (b.type === 'server_tool_use' || b.type === 'mcp_tool_use' || b.type.endsWith('_tool_result')),
+        )
+      )
+        ctx.unrecorded?.('tools');
       if (!['end_turn', 'tool_use', 'stop_sequence', 'refusal'].includes(reply.stop_reason ?? ''))
         throw new ModelInterruptedError('Model interrupted: ' + reply.stop_reason);
-      const calls = reply.content
+      if (!content) throw Error('Expected Anthropic response content to be an array.');
+      const calls = content
         .filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
         .map((b) => ({ name: b.name, input: b.input }));
-      const text = reply.content
+      const text = content
         .filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text')
         .map((b) => b.text)
         .join('');
@@ -120,15 +131,7 @@ export function wrapAnthropic<T extends AnthropicLike>(
       },
       send: (signal) =>
         callOriginal(real, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
-      normalize: (reply) => {
-        if (
-          reply.content.some(
-            (b) => b.type === 'server_tool_use' || b.type === 'mcp_tool_use' || b.type.endsWith('_tool_result'),
-          )
-        )
-          ctx.unrecorded?.('tools');
-        return normalize(reply, options.pricing);
-      },
+      normalize: (reply) => normalize(reply, ctx, options.pricing),
       synthesize: (response, usage) => synthesize(response, params.model, usage),
     });
   };

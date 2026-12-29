@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
+import { errorInChain, tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
 import { EvidenceError, snapshot } from './plain-json.js';
 
 export { EvidenceError, snapshot };
@@ -11,17 +11,7 @@ export { EvidenceError, snapshot };
  * non-objects and throwing getters, so it never fails on malformed errors.
  */
 export function evidenceErrorOf(error: unknown): EvidenceError | undefined {
-  const seen = new Set<unknown>();
-  for (let current = error; current && typeof current === 'object' && !seen.has(current);) {
-    if (current instanceof EvidenceError) return current;
-    seen.add(current);
-    try {
-      current = (current as { cause?: unknown }).cause;
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
+  return errorInChain(error, EvidenceError);
 }
 
 export function fingerprint(value: unknown): string {
