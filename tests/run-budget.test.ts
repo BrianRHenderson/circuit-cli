@@ -268,6 +268,31 @@ describe('a judge under a run budget', () => {
     }
   });
 
+  it.each([
+    ['openai', { choices: [], usage: { total_tokens: 250 } }],
+    ['anthropic', { content: null, usage: { input_tokens: 200, output_tokens: 50 } }],
+  ] as const)('charges a malformed %s generation with usage but leaves an outage retryable', async (provider, body) => {
+    const counter = new RunBudgetCounter({ cost: 1 });
+    let calls = 0;
+    const evaluator = createEvaluator({
+      provider,
+      model: 'm',
+      apiKey: 'k',
+      maxModelCallCost: 1,
+      fetch: async () => {
+        if (++calls === 1) return new Response(null, { status: 503 });
+        return Response.json({ model: 'm', ...body });
+      },
+    });
+    await expect(ask(evaluator, counter)).rejects.toThrow('HTTP 503');
+    expect(counter.snapshot()).toMatchObject({ cost: 0, modelCalls: 1 });
+    await expect(ask(evaluator, counter)).rejects.toMatchObject({ name: 'ZodError' });
+    expect(counter.snapshot()).toMatchObject({ cost: 1, modelCalls: 2 });
+    expect(await ask(evaluator, counter)).toMatchObject({ verdict: 'inconclusive' });
+    expect(calls).toBe(2);
+    expect(counter.snapshot().blocked).toBe(1);
+  });
+
   it('fails when the budget is lost, even if it hides that', async () => {
     const lost: RunBudget = {
       start: () => {},

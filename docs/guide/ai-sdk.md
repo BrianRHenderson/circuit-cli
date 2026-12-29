@@ -95,7 +95,7 @@ Parallel tool calls share their model response as parent and get distinct operat
 ## Limitations
 
 - Non-streaming generation only.
-- Provider-executed tools aren't supported.
+- Provider-executed tools aren't supported. When the provider reports tool activity, tool coverage drops to `partial` even if the agent catches the error. A check that needs to rule out a tool call is then inconclusive.
 - Raw provider bodies, hidden reasoning and binary content are not recorded.
 
 ## Live runs

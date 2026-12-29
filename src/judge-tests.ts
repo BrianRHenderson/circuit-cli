@@ -44,7 +44,7 @@ export interface JudgeTestHost {
   /** Registers one Circuit test that runs a single trial, whatever the config says. */
   test(
     name: string,
-    options: { caseId: string; fixture: unknown },
+    options: { caseId: string; fixture: unknown; fixtureError?: Error },
     callback: (context: TrialEnvironment) => Promise<void>,
   ): void;
   /** Registers a test that shows as skipped. */
@@ -95,7 +95,17 @@ export function registerJudgeTests(host: JudgeTestHost, judge: AnyJudge, options
         host.skip(item.reviewed ? item.id : `${item.id} (unreviewed)`);
         continue;
       }
-      const recordHash = caseRecordHash(item, caseFile);
+      let recordHash: string | undefined;
+      try {
+        recordHash = caseRecordHash(item, caseFile);
+      } catch (error) {
+        // Keep registration intact for skips, filters and unrelated tests in the same file.
+        const fixtureError = error instanceof Error ? error : Error(String(error));
+        host.test(item.id, { caseId: group + ' ' + item.id, fixture: null, fixtureError }, async () => {
+          throw fixtureError;
+        });
+        continue;
+      }
       host.test(
         item.id,
         { caseId: `${group} ${item.id}`, fixture: recordHash ? { item, recordHash } : item },

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
 import { partOf } from '../internal.js';
 import { postJSON, trimTrailingSlashes } from './http.js';
-import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
+import { modelEvaluator, parseGeneration, type StructuredModel, type TransportReply } from './model.js';
 
 export interface OpenAIEvaluatorOptions {
   /** Required for api.openai.com. Optional when `baseURL` points at a server that needs no key. */
@@ -94,7 +94,9 @@ export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | '
         },
       },
     });
-    return readCompletion(completionSchema.parse(reply));
+    return readCompletion(
+      parseGeneration(completionSchema, reply, ['total_tokens', 'prompt_tokens', 'completion_tokens']),
+    );
   };
 }
 

@@ -160,12 +160,13 @@ function collectCliOverrides(
 }
 
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
-  /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
+  /** Judge tests pin one trial, even when the CLI sets a different count. */
   function prepare<T>(
     options: CircuitTestOptions,
-    pinned?: PinnedSettings,
+    judgeCase?: { fixtureError?: Error },
     row?: { name: string; index: number; rows: readonly T[] },
   ) {
+    const pinned = judgeCase && { trials: 1, minPassRate: 1 };
     const { caseId: explicitId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
@@ -180,6 +181,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     // Reported by the test itself. Thrown here, it would take every test in the file with it.
     let unusable: Error | undefined;
     try {
+      if (judgeCase?.fixtureError) throw judgeCase.fixtureError;
       if (row) {
         // Reading the slot itself can throw. Validate before using an ID or letting Vitest format the title.
         const value = snapshot(row.rows[row.index]);
@@ -383,7 +385,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
       throw error;
     }
-    return { timeout, execute, registration: { caseId, fixtureHash }, rowValue };
+    const registration = { caseId, fixtureHash, ...(judgeCase?.fixtureError && { judgeRecordUnavailable: true }) };
+    return { timeout, execute, registration, rowValue };
   }
   const api = (name: string, second: CircuitTestOptions | Callback, third?: Callback | number) => {
     const fn = typeof second === 'function' ? second : (third as Callback);
@@ -430,7 +433,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         skip: (name) => base.skip(name, () => {}),
         // repeats is the judge-test knob, so trials and minPassRate can't multiply or decide it.
         test(name, testOptions, callback) {
-          const { timeout, execute, registration } = prepare(testOptions, { trials: 1, minPassRate: 1 });
+          const { caseId, fixture, fixtureError } = testOptions;
+          const { timeout, execute, registration } = prepare({ caseId, fixture }, { fixtureError });
           register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) =>
             execute(ctx, (context) => callback(context)),
           );

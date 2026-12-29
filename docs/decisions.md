@@ -2,6 +2,17 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## 2026-12-28: What a missing result means (1.0.0-rc.3)
+
+[PR #115](https://github.com/BrianRHenderson/circuit-cli/pull/115) preserves these boundaries during the evaluation and trial fixes.
+
+- **An unfinished `critical` check is an error on normal return.** The [0.13.0 limit](https://github.com/BrianRHenderson/circuit-cli/pull/47#discussion_r5012317446) still applies when another check rejects first. A late verdict cannot change an ended trial. Waiting would hide a missing `await` ([#112](https://github.com/BrianRHenderson/circuit-cli/pull/112)), and replacing the first error could suppress a legitimate outage retry.
+- **A malformed judge reply with token counts still consumes the run budget.** The counts show a generation took place even if validation fails. Apply the declared maximum or unknown-cost rule from [#66](https://github.com/BrianRHenderson/circuit-cli/pull/66). Keep the [#51](https://github.com/BrianRHenderson/circuit-cli/pull/51) protection for outages. Charging every exception could exhaust the budget before a retry. An HTTP success status alone does not establish usage.
+- **Watch runs must have independent budgets.** Rotating the existing token rejects stale charges. This restores one safeguard removed with the coordinator in [#66](https://github.com/BrianRHenderson/circuit-cli/pull/66). The shared counter and soft cost limit remain. Reservations and persistent worker sessions were needed for a stronger spending guarantee that Circuit no longer makes.
+- **Unsupported provider tools lower coverage.** An agent can catch an adapter error after a tool ran. A negative assertion then lacks evidence, just as for OpenAI built-ins in [#58](https://github.com/BrianRHenderson/circuit-cli/pull/58). Inventing a tool record would imply Circuit saw its arguments and result.
+- **A broken case file stops collection. A broken record belongs to its case.** Circuit needs the file to discover cases. It can still run unrelated tests when one record is missing, as intended by the isolation rule in [#72](https://github.com/BrianRHenderson/circuit-cli/pull/72). A rerun selecting that record must stop before dispatch because its identity cannot be verified.
+- **`allowUnreviewed` omits the judge's review check.** It no longer makes a wholly skipped run successful. Exit code 2 extends [#112](https://github.com/BrianRHenderson/circuit-cli/pull/112) to runs where tests were selected but none ran. A mixed suite can still pass while a new judge collects cases.
+
 ## 2026-12-24: New features start experimental, and `false` is an answer (1.0.0-rc.2)
 
 - **`pairReports`, the pages that compare runs and `lintJudgeCases` are outside the 1.x promise.** They arrived in two days, just before 1.0, so there has been little time to learn from their use. After 1.0 a feature can't be moved out of the promise. **Rejected:** removing them, because nothing shows that they are wrong.

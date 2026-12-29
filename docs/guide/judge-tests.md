@@ -72,7 +72,7 @@ test.judge(judge, options?)
 | `repeats` | `1` | Times each case is judged, to catch verdicts that change between runs |
 | `minAgreement` | `1` | Share of repeats that must give `expected`, from `0` to `1` |
 | `concurrency` | `4` | How many repeats of a case are judged at once. After an error, no other repeat starts |
-| `allowUnreviewed` | `false` | Let the run pass while the judge has no reviewed case |
+| `allowUnreviewed` | `false` | Omit the reviewed-case check. An entirely skipped run still exits with code 2. |
 
 Each case runs once, whatever `trials` and `minPassRate` are set to in the config, the suite or on the command line. `repeats` is how you judge a case more than once, and `minAgreement` decides it.
 
@@ -86,7 +86,7 @@ A missing or empty case file is an error when the test file loads, so a typo in 
 
 Cases that nobody has [reviewed](#reviewing-cases) are skipped. Each judge also gets a test named `has a reviewed case`. It fails while none is reviewed, so an unchecked judge can't look healthy in CI. Pass `allowUnreviewed: true` to omit this check while you're still collecting cases. A run in which every test is skipped exits with code 2.
 
-For a reviewed case with a `record`, the fixture fingerprint includes the contents of the saved execution. A change between registration and evaluation stops that case before judging.
+For a reviewed case with a `record`, the fixture fingerprint includes the contents of the saved execution. A change between registration and evaluation stops that case before judging. A missing or unreadable record affects only its case, so you can still run other tests in the file. If `--rerun` selects that case, Circuit stops before running any tests because it cannot verify the saved evidence.
 
 ### Testing with appeals
 

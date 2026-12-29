@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
 import { postJSON, trimTrailingSlashes } from './http.js';
-import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
+import { modelEvaluator, parseGeneration, type StructuredModel, type TransportReply } from './model.js';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
@@ -111,7 +111,15 @@ export function anthropicModel(
         },
       },
     });
-    return readReply(messageSchema.parse(reply), maxTokens);
+    return readReply(
+      parseGeneration(messageSchema, reply, [
+        'input_tokens',
+        'output_tokens',
+        'cache_creation_input_tokens',
+        'cache_read_input_tokens',
+      ]),
+      maxTokens,
+    );
   };
 }
 

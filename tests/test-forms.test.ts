@@ -11,6 +11,52 @@ beforeAll(() => {
 }, 60_000);
 afterAll(() => sandbox?.remove());
 
+unit('a missing judge record only affects the case that needs it', { timeout: 60_000 }, () => {
+  const cases = join(sandbox.dir, 'reviewed.jsonl');
+  writeFileSync(
+    cases,
+    JSON.stringify({
+      id: 'missing',
+      criterion: 'quality',
+      record: 'missing.json',
+      reviewed: true,
+      expected: 'pass',
+    }),
+  );
+  writeFileSync(
+    join(sandbox.dir, 'evidence.test.js'),
+    `import { defineJudge, test } from './dist/index.js';
+     const judge = defineJudge({
+       name: 'review', instructions: 'Check the answer.', rubric: { quality: { criterion: 'Useful' } },
+       evaluator: { evaluate() { throw Error('must not judge'); } },
+     });
+     test.judge(judge, { cases: 'reviewed.jsonl' });
+     test('ordinary', () => {});`,
+  );
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [sandbox.cli, 'test', 'evidence.test.js', '--reporter', 'json', ...args], {
+      cwd: sandbox.dir,
+      encoding: 'utf8',
+    });
+  const selected = run('-t', 'ordinary');
+  expect(selected.status, selected.stderr + selected.stdout).toBe(0);
+  const all = run();
+  expect(all.status, all.stderr).toBe(2);
+  expect(JSON.parse(all.stdout).cases).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: 'ordinary', verdict: 'pass' }),
+      expect.objectContaining({ verdict: 'error', message: expect.stringContaining('missing.json') }),
+    ]),
+  );
+  writeFileSync(join(sandbox.dir, 'missing-report.json'), all.stdout);
+  const rerun = run('--rerun', 'missing-report.json', '--include-errors', '--allow-fallback-ids');
+  expect(rerun.status, rerun.stderr).toBe(2);
+  expect(JSON.parse(rerun.stdout)).toMatchObject({
+    cases: [],
+    errors: [expect.stringContaining('Judge record unavailable')],
+  });
+});
+
 unit(
   'test.for accounts for missing and unreadable array slots without losing later indices',
   { timeout: 60_000 },

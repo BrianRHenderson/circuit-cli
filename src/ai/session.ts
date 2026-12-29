@@ -160,6 +160,13 @@ export class AiSession {
           async (signal) => {
             if (!live) throw Error('Explicit provider required.');
             original = await live.doGenerate({ ...request, abortSignal: signal });
+            // A fallback can catch the rejection, but cannot undo a provider's tool execution.
+            if (
+              original.content.some(
+                (part) => part.type === 'tool-result' || (part.type === 'tool-call' && part.providerExecuted),
+              )
+            )
+              ctx.unrecorded?.('tools');
             return normalized(original, options.pricing);
           },
           (value) => {

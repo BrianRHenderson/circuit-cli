@@ -9,6 +9,8 @@ export function hasInconsistentId(saved: { id: string; idSource?: string; report
 export interface Registration {
   caseId?: string;
   fixtureHash: string | null;
+  /** Missing evidence must stop a selected rerun even when the old report has no hash. */
+  judgeRecordUnavailable?: boolean;
 }
 
 /** Where a test sits, independent of the engine that runs it. */

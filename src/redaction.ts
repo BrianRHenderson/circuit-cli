@@ -151,6 +151,19 @@ export function redactMatcher(matcher: object, options?: Redaction) {
   return traverse(matcher, options, 'dynamic', rewriteSpecial);
 }
 
+// In valid JSON each colon outside a string introduces one member. JSON.parse drops
+// earlier duplicate members, even when one spelling of the name uses Unicode escapes.
+function memberCount(json: string) {
+  let count = 0,
+    quoted = false;
+  for (let i = 0; i < json.length; i++) {
+    if (json[i] === '\\') i++;
+    else if (json[i] === '"') quoted = !quoted;
+    else if (!quoted && json[i] === ':') count++;
+  }
+  return count;
+}
+
 function traverse(value: unknown, options: Redaction = {}, root: Policy, special?: typeof rewriteSpecial) {
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
@@ -171,8 +184,10 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
     }
     encodedDepth++;
     try {
+      const canonical = JSON.stringify(parsed);
+      if (memberCount(value) !== memberCount(canonical)) return '[REDACTED]';
       const safe = JSON.stringify(visit(parsed, 'dynamic'));
-      return safe === JSON.stringify(parsed) ? masked : mask(safe, secrets, true);
+      return safe === canonical ? masked : mask(safe, secrets, true);
     } finally {
       encodedDepth--;
     }

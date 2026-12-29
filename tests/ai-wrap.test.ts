@@ -4,6 +4,7 @@ import { ToolLoopAgent, stepCountIs, tool, type LanguageModel, type ToolSet } fr
 import { MockLanguageModelV3 } from 'ai/test';
 import { interceptOwnTools, wrapAiAgent } from '../src/ai.js';
 import { createEnvironment, ExecutionError, runAgent } from '../src/core.js';
+import { expect as circuitExpect, InconclusiveError } from '../src/matchers.js';
 
 /** Production code: an agent factory that takes its model and tools, as the wrapping guide shows. */
 function createSupportAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
@@ -170,6 +171,25 @@ test('interception preserves concurrent AI SDK execution options', async () => {
   await runAgent(agent, { input: 'x', mode: 'live' }, env);
   expect(calls.sort()).toEqual(['a:1', 'b:1']);
 });
+test('catching a provider-executed tool error cannot prove the tool was never called', async () => {
+  const agent = wrapAiAgent({
+    name: 'fallback',
+    live: new MockLanguageModelV3({
+      doGenerate: async () => ({
+        ...(await liveReply().doGenerate({ prompt: [] })),
+        content: [{ type: 'tool-call', toolCallId: 'a', toolName: 'search', input: '{}', providerExecuted: true }],
+      }),
+    }),
+    run: async (_, { model }) => {
+      await expect(model.doGenerate({ prompt: [] })).rejects.toThrow('Provider-executed tools are unsupported');
+      return 'fallback';
+    },
+  });
+  const record = await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
+  expect(record.coverage.tools).toBe('partial');
+  expect(() => circuitExpect(record).not.toHaveCalledTool('search')).toThrow(InconclusiveError);
+});
+
 test('interrupted AI SDK generations retain usage and cannot count against the model', async () => {
   const agent = wrapAiAgent({
     name: 'capped',
