@@ -4,6 +4,8 @@ import { ToolLoopAgent, stepCountIs, tool, type LanguageModel, type ToolSet } fr
 import { MockLanguageModelV3 } from 'ai/test';
 import { interceptOwnTools, wrapAiAgent } from '../src/ai.js';
 import { createEnvironment, ExecutionError, runAgent } from '../src/core.js';
+import { expect as circuitExpect, InconclusiveError } from '../src/matchers.js';
+import { RunBudgetCounter } from '../src/run-budget.js';
 
 /** Production code: an agent factory that takes its model and tools, as the wrapping guide shows. */
 function createSupportAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
@@ -122,5 +124,108 @@ describe('wrapAiAgent tool errors', () => {
     expect((await runAgent(wrapped([]), { input: 'x' }, env)).provenance.agentHash).toBeNull();
     const hashed = wrapAiAgent<string, string>({ name: 'h', agentHash: 'abc', run: async () => 'ok' });
     expect((await runAgent(hashed, { input: 'x' }, createEnvironment())).provenance.agentHash).toBe('abc');
+  });
+});
+
+function liveReply(interrupted = false) {
+  let step = 0;
+  return new MockLanguageModelV3({
+    doGenerate: async () => ({
+      content:
+        step++ === 0
+          ? ['a', 'b'].map((toolCallId) => ({
+              type: 'tool-call' as const,
+              toolName: 'lookup',
+              toolCallId,
+              input: '{}',
+            }))
+          : [{ type: 'text', text: 'done' }],
+      finishReason: { unified: interrupted ? 'length' : step === 1 ? 'tool-calls' : 'stop', raw: undefined },
+      warnings: [],
+      usage: {
+        inputTokens: { total: 2, noCache: 2, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 4, text: 1, reasoning: 3 },
+      },
+    }),
+  });
+}
+test('interception preserves concurrent AI SDK execution options', async () => {
+  const calls: string[] = [];
+  const defs = {
+    lookup: tool({
+      inputSchema: z.object({}),
+      execute: async (_, opts) => {
+        await Promise.resolve();
+        calls.push(opts.toolCallId + ':' + opts.messages.length);
+        return 'ok';
+      },
+    }),
+  };
+  const env = createEnvironment();
+  interceptOwnTools(env.tools, defs);
+  const agent = wrapAiAgent({
+    name: 'options',
+    live: liveReply(),
+    run: async (_, { model, tools }) =>
+      (await new ToolLoopAgent({ model, tools: tools(defs) }).generate({ prompt: 'question' })).text,
+  });
+  await runAgent(agent, { input: 'x', mode: 'live' }, env);
+  expect(calls.sort()).toEqual(['a:1', 'b:1']);
+});
+test('catching a provider-executed tool error cannot prove the tool was never called', async () => {
+  const agent = wrapAiAgent({
+    name: 'fallback',
+    live: new MockLanguageModelV3({
+      doGenerate: async () => ({
+        ...(await liveReply().doGenerate({ prompt: [] })),
+        content: [{ type: 'tool-call', toolCallId: 'a', toolName: 'search', input: '{}', providerExecuted: true }],
+      }),
+    }),
+    run: async (_, { model }) => {
+      await expect(model.doGenerate({ prompt: [] })).rejects.toThrow('Provider-executed tools are unsupported');
+      return 'fallback';
+    },
+  });
+  const record = await runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment());
+  expect(record.coverage.tools).toBe('partial');
+  expect(() => circuitExpect(record).not.toHaveCalledTool('search')).toThrow(InconclusiveError);
+});
+
+test('malformed AI SDK content still consumes the declared maximum before another request', async () => {
+  const live = new MockLanguageModelV3({
+    doGenerate: async () => ({
+      ...(await liveReply(true).doGenerate({ prompt: [] })),
+      // A nonconforming provider can return token counts without the promised array.
+      content: null as unknown as [],
+    }),
+  });
+  const agent = wrapAiAgent({
+    name: 'malformed',
+    live,
+    maxModelCallCost: 1,
+    run: async (_, { model }) => model.doGenerate({ prompt: [] }),
+  });
+  const env = createEnvironment();
+  const budget = new RunBudgetCounter({ cost: 1 });
+  env.runBudget = budget;
+  const run = () => runAgent(agent, { input: 'x', mode: 'live' }, env);
+  await expect(run()).rejects.toMatchObject({
+    origin: 'interruption',
+    execution: { metrics: { tokens: 6, reasoningTokens: 3 } },
+  });
+  await expect(run()).rejects.toMatchObject({ origin: 'harness' });
+  expect(live.doGenerateCalls).toHaveLength(1);
+  expect(budget.snapshot()).toMatchObject({ cost: 1, blocked: 1 });
+});
+
+test('interrupted AI SDK generations retain usage and cannot count against the model', async () => {
+  const agent = wrapAiAgent({
+    name: 'capped',
+    live: liveReply(true),
+    run: async (_, { model }) => model.doGenerate({ prompt: [] }),
+  });
+  await expect(runAgent(agent, { input: 'x', mode: 'live' }, createEnvironment())).rejects.toMatchObject({
+    origin: 'interruption',
+    execution: { metrics: { tokens: 6, reasoningTokens: 3 } },
   });
 });

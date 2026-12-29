@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { rewriteSpecial } from './asymmetric.js';
 import { executionSchema } from './records.js';
+import { ENGINE_ID_SOURCE } from './runner/types.js';
 
 export interface Redaction {
   keys?: string[];
@@ -106,11 +107,21 @@ export function redactionPolicy(schema: z.ZodType): Policy {
 const executionPolicy = redactionPolicy(executionSchema);
 const recordsPolicy: Policy = () => executionPolicy;
 
-function childPolicy(policy: Policy, value: object, key: string): Policy {
+// These are protocol values consumed by JUnit, rerun and the saved report reader.
+// The same fields inside user data (including matcher values) still get masked.
+const reportConstants = new Map<string, readonly string[]>([
+  ['verdict', ['pass', 'fail', 'error', 'inconclusive', 'skip']],
+  ['idSource', ['stable', ENGINE_ID_SOURCE]],
+  ['status', ['overturned', 'upheld', 'skipped']],
+  ['reason', ['budget']],
+]);
+
+function childPolicy(policy: Policy, value: object, key: string, child?: unknown): Policy {
   if (typeof policy === 'function') return policy(value, key);
   if (policy !== 'report') return policy;
   if (key === 'records') return recordsPolicy;
   if (key === 'expected' || key === 'actual' || key === 'value') return 'dynamic';
+  if (typeof child === 'string' && reportConstants.get(key)?.includes(child)) return 'constant';
   return 'report';
 }
 
@@ -140,12 +151,49 @@ export function redactMatcher(matcher: object, options?: Redaction) {
   return traverse(matcher, options, 'dynamic', rewriteSpecial);
 }
 
+// In valid JSON each colon outside a string introduces one member. JSON.parse drops
+// earlier duplicate members, even when one spelling of the name uses Unicode escapes.
+function memberCount(json: string) {
+  let count = 0,
+    quoted = false;
+  for (let i = 0; i < json.length; i++) {
+    if (json[i] === '\\') i++;
+    else if (json[i] === '"') quoted = !quoted;
+    else if (!quoted && json[i] === ':') count++;
+  }
+  return count;
+}
+
 function traverse(value: unknown, options: Redaction = {}, root: Policy, special?: typeof rewriteSpecial) {
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
   const active = new WeakSet<object>();
+  // SDKs encode tool inputs and outputs as JSON strings. Only rewrite when masking
+  // is necessary, so unchanged payloads keep their original whitespace and ordering.
+  let encodedDepth = 0;
+  function maskText(value: string): string {
+    const masked = mask(value, secrets, true);
+    const start = value.trimStart()[0];
+    if (start !== '[' && start !== '{') return masked;
+    if (encodedDepth >= 8) return '[REDACTED]';
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return masked;
+    }
+    encodedDepth++;
+    try {
+      const canonical = JSON.stringify(parsed);
+      if (memberCount(value) !== memberCount(canonical)) return '[REDACTED]';
+      const safe = JSON.stringify(visit(parsed, 'dynamic'));
+      return safe === canonical ? masked : mask(safe, secrets, true);
+    } finally {
+      encodedDepth--;
+    }
+  }
   function visit(v: unknown, policy: Policy): unknown {
-    if (typeof v === 'string') return policy === 'constant' ? v : mask(v, secrets, true);
+    if (typeof v === 'string') return policy === 'constant' ? v : maskText(v);
     if (!v || typeof v !== 'object') return v;
     if (active.has(v)) throw Error('Cannot redact circular evidence.');
     active.add(v);
@@ -166,7 +214,7 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
         safeKey,
         keys.has(key.toLowerCase()) || sensitive.test(key.replace(/[-_]/g, ''))
           ? '[REDACTED]'
-          : visit(child, childPolicy(policy, v, key)),
+          : visit(child, childPolicy(policy, v, key, child)),
       ]);
     }
     return Object.fromEntries(entries);

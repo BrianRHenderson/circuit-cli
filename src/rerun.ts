@@ -114,6 +114,7 @@ export function selectRerun(
       continue;
     }
     const test = candidates[0]!;
+    if (test.registration?.judgeRecordUnavailable) diagnostics.push('Judge record unavailable: ' + row.id);
     if (selected.some((item) => item.test.id === test.id && item.test.project === test.project))
       diagnostics.push('Multiple report IDs match the same case: ' + row.id);
     selected.push({ row, test, fixtureHash });

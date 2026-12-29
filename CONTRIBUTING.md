@@ -4,6 +4,12 @@ The commands are in the README under [Development](README.md#development). Run `
 
 [CHARTER.md](CHARTER.md) says what Circuit is for and which features are experimental.
 
+## Design decisions and reviews
+
+Search [the decision log](docs/decisions.md) before proposing a behaviour change or reporting a regression. Check the current tests and the change that introduced the rule. A reproduction shows what happens. The history helps establish whether that outcome was intended.
+
+Add an entry when a future maintainer could reasonably undo a deliberate trade-off, restore a removed feature, or mistake an accepted limitation for a bug. Skip routine fixes and implementation details. Put the newest decision first, describe the consequence and the alternative rejected, and link the relevant PR or earlier decision. When a rule changes, say which part it replaces and why. Keep the old entry so the change of intent stays visible.
+
 ## Tests for a fix
 
 Every bug fix and review finding needs a test that fails without the fix. That doesn't always mean a new test. First look for an existing test of the same behavior, and extend it if you can. Add a new test when there is none, or when the extended one would check unrelated things.

@@ -1,7 +1,7 @@
 // OpenAI Chat Completions: how Circuit reads a completion, and makes one from a scripted response.
 import { randomUUID } from 'node:crypto';
 import type { ModelResponse, Usage } from '../core.js';
-import { replyText, toolCallReply, toolCalls } from '../internal.js';
+import { ModelInterruptedError, replyText, toolCallReply, toolCalls } from '../internal.js';
 import { openAIUsage } from './openai-usage.js';
 import { requireText, type Pricing, type ProviderCall } from './route.js';
 
@@ -37,16 +37,6 @@ export interface OpenAIChatParams {
   [key: string]: unknown;
 }
 function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
-  const choice = reply.choices[0];
-  if (!choice) throw Error('OpenAI returned no choices.');
-  if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw Error('Model interrupted: ' + choice.finish_reason);
-  const calls = (choice.message.tool_calls ?? []).map((c) => ({
-    name: c.function.name,
-    input: JSON.parse(c.function.arguments || '{}') as Record<string, unknown>,
-  }));
-  const result: ModelResponse = calls.length
-    ? toolCallReply(calls, choice.message.content ?? '')
-    : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
   const usage = openAIUsage(
     {
       input: reply.usage?.prompt_tokens,
@@ -58,7 +48,22 @@ function normalize(reply: OpenAIChatCompletion, pricing?: Pricing) {
     reply.model,
     pricing,
   );
-  return { result, usage };
+  return {
+    usage,
+    get result(): ModelResponse {
+      const choice = reply.choices[0];
+      if (!choice) throw Error('OpenAI returned no choices.');
+      if (!['stop', 'tool_calls'].includes(choice.finish_reason))
+        throw new ModelInterruptedError('Model interrupted: ' + choice.finish_reason);
+      const calls = (choice.message.tool_calls ?? []).map((c) => ({
+        name: c.function.name,
+        input: JSON.parse(c.function.arguments || '{}') as Record<string, unknown>,
+      }));
+      return calls.length
+        ? toolCallReply(calls, choice.message.content ?? '')
+        : { type: 'text', text: requireText(choice.message.content ?? '', choice.message.refusal) };
+    },
+  };
 }
 function synthesize(response: ModelResponse, model: string, usage: Readonly<Usage>): OpenAIChatCompletion {
   const calls = toolCalls(response);

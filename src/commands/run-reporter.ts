@@ -12,7 +12,11 @@ import type { RunListener, RunnerResult, TestRunner } from '../runner/types.js';
  * Prints a report or writes it to its file. False when the file can't be written: that is said on
  * stderr rather than thrown, so the other reports and the baseline of a finished run are kept.
  */
-export async function writeOutput({ format, path }: ReportOutput, content: string): Promise<boolean> {
+export async function writeOutput(
+  { format, path }: ReportOutput,
+  content: string,
+  redaction: Redaction,
+): Promise<boolean> {
   if (!path) {
     console.log(content);
     return true;
@@ -22,7 +26,7 @@ export async function writeOutput({ format, path }: ReportOutput, content: strin
     await writeFile(path, content);
     return true;
   } catch (error) {
-    console.error('The ' + format + ' report was not written: ' + errorMessage(error));
+    console.error(redact('The ' + format + ' report was not written: ' + errorMessage(error), redaction));
     return false;
   }
 }
@@ -56,7 +60,6 @@ export class RunReporter implements RunListener {
     if (this.runs++) await this.options.onRerun();
     this.startedAt = new Date().toISOString();
     this.timer = performance.now();
-    this.options.runBudget?.reset();
   }
 
   async onRunEnd(result: RunnerResult, interrupted: boolean) {
@@ -64,6 +67,11 @@ export class RunReporter implements RunListener {
     const report = this.report(result);
     if (interrupted) report.exitCode = 2;
     baselines?.compare(report);
+    // A baseline can predate the project's current secrets. Keep its IDs intact for matching.
+    for (const entry of report.comparison ?? []) {
+      const { before } = entry;
+      if (before) entry.before = { ...before, name: String(redact(before.name, this.options.redaction)) };
+    }
     const pending = baselines?.prepare(report, interrupted);
     const written = await this.write(report);
     this.exitCode = written ? report.exitCode : 2;
@@ -89,27 +97,23 @@ export class RunReporter implements RunListener {
     if (runBudget) report.runBudget = runBudget.snapshot();
     if (this.selection) Object.assign(report, { rerun: this.selection });
     const pattern = runner.namePattern;
-    if (
-      pattern &&
-      report.cases.every((c) => c.verdict === 'skip') &&
-      !report.cases.some((c) => new RegExp(pattern).test(c.name))
-    ) {
-      report.errors.push('No tests selected.');
-      report.exitCode = 2;
+    if (report.cases.length && report.cases.every((c) => c.verdict === 'skip')) {
+      const unmatched = pattern && !report.cases.some((c) => new RegExp(pattern).test(c.name));
+      report.errors.push(unmatched ? 'No tests selected.' : 'All selected tests were skipped.');
     }
     return report;
   }
 
   /** True when every report was written. */
   private async write(report: RunReport) {
-    const { outputs, verbose } = this.options;
+    const { outputs, verbose, redaction } = this.options;
     const render = {
       terminal: () => terminal(report, { verbose, durationMs: report.durationMs }),
       json: () => JSON.stringify(report),
       junit: () => junit(report),
     };
     let written = true;
-    for (const output of outputs) written = (await writeOutput(output, render[output.format]())) && written;
+    for (const output of outputs) written = (await writeOutput(output, render[output.format](), redaction)) && written;
     return written;
   }
 }

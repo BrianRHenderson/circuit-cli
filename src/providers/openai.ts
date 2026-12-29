@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Evaluator } from '../evaluation.js';
 import { partOf } from '../internal.js';
 import { postJSON, trimTrailingSlashes } from './http.js';
-import { modelEvaluator, type StructuredModel, type TransportReply } from './model.js';
+import { modelEvaluator, parseGeneration, type StructuredModel, type TransportReply } from './model.js';
 
 export interface OpenAIEvaluatorOptions {
   /** Required for api.openai.com. Optional when `baseURL` points at a server that needs no key. */
@@ -30,7 +30,12 @@ const count = z.int().nonnegative();
 const completionSchema = z.object({
   model: z.string().trim().min(1),
   choices: z
-    .array(z.object({ message: z.object({ content: z.string().nullish(), refusal: z.string().nullish() }) }))
+    .array(
+      z.object({
+        finish_reason: z.string().nullish(),
+        message: z.object({ content: z.string().nullish(), refusal: z.string().nullish() }),
+      }),
+    )
     .min(1),
   usage: z
     .object({
@@ -44,14 +49,16 @@ const completionSchema = z.object({
 });
 
 function readCompletion(body: z.infer<typeof completionSchema>): TransportReply {
-  const { message } = body.choices[0]!;
+  const { message, finish_reason } = body.choices[0]!;
   const cached = partOf(body.usage?.prompt_tokens_details?.cached_tokens, body.usage?.prompt_tokens);
   const reasoning = partOf(body.usage?.completion_tokens_details?.reasoning_tokens, body.usage?.completion_tokens);
   return {
     model: body.model,
-    ...(message.refusal
-      ? { refusal: 'The judge model declined to answer: ' + message.refusal }
-      : { text: message.content ?? undefined }),
+    ...(finish_reason !== undefined && finish_reason !== 'stop'
+      ? { interruption: 'Judge reply interrupted: ' + finish_reason }
+      : message.refusal
+        ? { refusal: 'The judge model declined to answer: ' + message.refusal }
+        : { text: message.content ?? undefined }),
     ...(body.usage?.total_tokens != null && { tokens: body.usage.total_tokens }),
     ...(body.usage?.prompt_tokens != null && { inputTokens: body.usage.prompt_tokens }),
     ...(body.usage?.completion_tokens != null && { outputTokens: body.usage.completion_tokens }),
@@ -87,7 +94,9 @@ export function openAIModel(options: Omit<OpenAIEvaluatorOptions, 'provider' | '
         },
       },
     });
-    return readCompletion(completionSchema.parse(reply));
+    return readCompletion(
+      parseGeneration(completionSchema, reply, ['total_tokens', 'prompt_tokens', 'completion_tokens']),
+    );
   };
 }
 
@@ -96,6 +105,7 @@ export function openAIEvaluator(options: OpenAIEvaluatorOptions): Evaluator {
     { provider: options.provider ?? 'openai', model: options.model },
     openAIModel(options),
     options.maxModelCallCost,
+    options,
   );
 }
 
@@ -116,5 +126,10 @@ export function ollamaModel(options: OllamaOptions): StructuredModel {
  * `maxModelCallCost: 0` to run it under a `runBudget` with a cost limit.
  */
 export function ollamaEvaluator(options: OllamaOptions): Evaluator {
-  return modelEvaluator({ provider: 'ollama', model: options.model }, ollamaModel(options), options.maxModelCallCost);
+  return modelEvaluator(
+    { provider: 'ollama', model: options.model },
+    ollamaModel(options),
+    options.maxModelCallCost,
+    options,
+  );
 }

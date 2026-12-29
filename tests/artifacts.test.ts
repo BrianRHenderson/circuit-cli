@@ -116,6 +116,30 @@ const inputs = (folder: string) =>
     .map((file) => JSON.parse(readFileSync(join(folder, 'runs', file), 'utf8')).input)
     .sort((a, b) => String(a).localeCompare(String(b)));
 
+test('catching a required artifact write failure cannot turn it into a pass', { timeout: 60000 }, () => {
+  writeFileSync(join(dir, 'private-value'), 'blocks the directory');
+  writeFileSync(
+    join(dir, 'blocked.test.js'),
+    `
+    import { test } from './dist/index.js';
+    test('caught', { artifacts: 'always', directory: 'private-value' }, async ({ run }) => {
+      await run(() => 'done', { input: 1 }).catch(() => {});
+    });
+  `,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [cli, 'test', 'blocked.test.js', '--reporter', 'json', '--save-baseline', 'blocked'],
+    { cwd: dir, encoding: 'utf8' },
+  );
+  expect(result.status, result.stderr).toBe(2);
+  const attempt = JSON.parse(result.stdout).cases[0].report.trials[0].attempts[0];
+  expect(attempt).toMatchObject({ verdict: 'error', artifacts: [], error: expect.stringContaining('[REDACTED]') });
+  expect(attempt.records).toHaveLength(1);
+  expect(result.stdout + result.stderr).not.toContain('private-value');
+  expect(existsSync(join(dir, '.circuit/baselines/blocked.json'))).toBe(false);
+});
+
 test('reports the expected verdicts', () => {
   expect(report.cases.map((c) => [c.name, c.verdict])).toEqual([
     ['passes', 'pass'],

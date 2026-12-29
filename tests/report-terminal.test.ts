@@ -247,6 +247,31 @@ describe('readable numbers', () => {
     expect(text[3]).toBe('    PASS maxCostIncrease: baseline ?, observed 1.2e-7, threshold 0.1 cost');
   });
 
+  test('large comparisons look up case names without scanning the run for every baseline row', () => {
+    let reads = 0;
+    const cases = Array.from({ length: 100 }, (_, i): CaseReport => ({
+      get id() {
+        reads++;
+        return String(i);
+      },
+      name: 'case ' + i,
+      location: 'example.test.ts',
+      verdict: 'pass',
+      message: '',
+    }));
+    const comparison = cases
+      .map((_, i) => ({
+        id: String(i),
+        state: 'matched',
+        configChanged: false,
+        agentChanged: false,
+        evaluatorChanged: false,
+      }))
+      .reverse();
+    expect(lines({ cases, comparison })).toContain('  case 99 (example.test.ts): matched');
+    expect(reads).toBeLessThanOrEqual(3 * cases.length);
+  });
+
   test('without checks a comparison says what moved in each case', () => {
     const row = {
       id: 'a',

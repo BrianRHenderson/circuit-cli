@@ -455,3 +455,7 @@ test('marks unknown, missing and incomplete evidence incomparable', async () => 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('an entirely skipped run is not a successful check', () => {
+  expect(exitCode(['skip', 'skip'])).toBe(2);
+});

@@ -1,3 +1,4 @@
+import { assertionScope } from './assertion-scope.js';
 import { hasMask, redactRecord } from './redaction.js';
 import { BudgetBlockedError, countedCost, type RunBudget } from './run-budget.js';
 import type { z } from 'zod';
@@ -36,6 +37,7 @@ export interface EvaluationContext {
 }
 /** Which model gives an evaluator's verdicts, known before it runs. */
 export interface EvaluatorIdentity {
+  settingsHash?: string;
   provider: string;
   model: string;
 }
@@ -83,11 +85,23 @@ export async function evaluate(
   options?: Redaction,
   scope: EvaluationScope = {},
 ): Promise<EvaluationFinding> {
+  const trial = assertionScope.getStore();
+  if (trial?.evaluationEnabled === false) throw Error('Evaluation is disabled.');
+  if (trial?.redaction && options !== trial.redaction)
+    options = {
+      keys: [...(trial.redaction.keys ?? []), ...(options?.keys ?? [])],
+      secrets: [...(trial.redaction.secrets ?? []), ...(options?.secrets ?? [])],
+    };
   const requirement = snapshot(
     criterionSchema.parse(redactRecord(typeof criterion === 'string' ? { criterion } : criterion, options)),
   );
   if (typeof evaluator?.evaluate !== 'function') throw Error('An explicit evaluator is required.');
-  const { budget, task, signal } = scope;
+  const budget = trial?.runBudget ?? scope.budget;
+  const task = scope.task ?? trial?.task;
+  const signal =
+    trial?.signal && scope.signal && trial.signal !== scope.signal
+      ? AbortSignal.any([trial.signal, scope.signal])
+      : (trial?.signal ?? scope.signal);
   const brief = briefFor(task, options);
   const packet = safeEvidence(execution, options);
   const ask = (judge: Evaluator, judgeBrief: Readonly<JudgeBrief>) =>

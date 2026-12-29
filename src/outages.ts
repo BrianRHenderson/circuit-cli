@@ -15,6 +15,8 @@ const networkCodes = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
 ]);
+// The AI SDK's mark on its `RetryError`. A registered symbol, so it matches any copy of the `ai` package.
+const retryError = Symbol.for('vercel.ai.error.AI_RetryError');
 interface ErrorFields {
   name?: unknown;
   message?: unknown;
@@ -23,13 +25,21 @@ interface ErrorFields {
   statusCode?: unknown;
   cause?: unknown;
   lastError?: unknown;
+  [retryError]?: unknown;
 }
-// The AI SDK's mark on its `RetryError`. A registered symbol, so it matches any copy of the `ai` package.
-const retryError = Symbol.for('vercel.ai.error.AI_RetryError');
+// An SDK error can expose fields through getters. A broken one must not replace the original failure.
+function field(error: ErrorFields, key: keyof ErrorFields) {
+  try {
+    return error[key];
+  } catch {
+    return undefined;
+  }
+}
 /** What led to `error`. A `RetryError` has no `cause`: the provider's error is its `lastError`. */
 function causeOf(error: ErrorFields) {
-  if (error.cause !== undefined) return error.cause;
-  return (error as Record<symbol, unknown>)[retryError] === true ? error.lastError : undefined;
+  const cause = field(error, 'cause');
+  if (cause !== undefined) return cause;
+  return field(error, retryError) === true ? field(error, 'lastError') : undefined;
 }
 /** `error` and what caused it, outermost first. Limited, because a chain can loop. */
 function chain(error: unknown): ErrorFields[] {
@@ -47,22 +57,31 @@ export class InfrastructureError extends Error {
   }
 }
 /** By class, so a subclass can have its own name, and by name, for an error of another copy of Circuit. */
-export function isDeclaredOutage(error: { name?: unknown }) {
-  return error instanceof InfrastructureError || error.name === 'InfrastructureError';
+function isDeclaredOutage(error: ErrorFields) {
+  return error instanceof InfrastructureError || field(error, 'name') === 'InfrastructureError';
+}
+/** Outside an execution only a declared outage, directly or as a cause, triggers a retry. */
+export function hasDeclaredOutage(error: unknown) {
+  for (let current = error, depth = 0; current instanceof Error && depth < 8; depth++) {
+    if (isDeclaredOutage(current)) return true;
+    current = field(current, 'cause');
+  }
+  return false;
 }
 /** An `InfrastructureError`, or a request that got no answer. It means an outage wherever it was thrown. */
 function isNetworkFailure(error: unknown) {
-  return chain(error).some(
-    (e) =>
-      isDeclaredOutage(e) ||
-      (e.name === 'TypeError' && e.message === 'fetch failed') ||
-      (typeof e.code === 'string' && networkCodes.has(e.code)),
-  );
+  return chain(error).some((e) => {
+    if (isDeclaredOutage(e)) return true;
+    if (field(e, 'name') === 'TypeError' && field(e, 'message') === 'fetch failed') return true;
+    const code = field(e, 'code');
+    return typeof code === 'string' && networkCodes.has(code);
+  });
 }
 /** An HTTP status that says the server is busy or down. Apps use the same statuses for their own errors. */
 function hasOutageStatus(error: unknown) {
   return chain(error).some((e) => {
-    const status = typeof e.statusCode === 'number' ? e.statusCode : e.status;
+    const statusCode = field(e, 'statusCode');
+    const status = typeof statusCode === 'number' ? statusCode : field(e, 'status');
     return typeof status === 'number' && (status === 429 || (status >= 500 && status < 600));
   });
 }

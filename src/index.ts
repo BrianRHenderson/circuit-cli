@@ -1,11 +1,11 @@
 import { connectRunBudget } from './run-budget-ipc.js';
 import { describe, test as base, type TestContext } from 'vitest';
 import { readFile } from 'node:fs/promises';
+import { mutableCopy, snapshot } from './plain-json.js';
 import { stableId } from './identity.js';
 import { configHash } from './config-hash.js';
 import { registrationMeta, taskPath } from './runner/vitest-task.js';
 import { readableError } from './readable-error.js';
-import { snapshot } from './plain-json.js';
 import {
   BudgetLedger,
   ExecutionError,
@@ -143,15 +143,6 @@ export interface CircuitTest {
 }
 type PinnedSettings = Pick<Config, 'trials' | 'minPassRate'>;
 
-function isPlainJson(value: unknown): boolean {
-  try {
-    snapshot(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function collectCliOverrides(
   suite: CircuitConfig,
   local: CircuitConfig,
@@ -169,10 +160,14 @@ function collectCliOverrides(
 }
 
 function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
-  /** `pinned` settings win over every layer, the CLI's included. Judge tests pin one trial. */
-  /** `row` is the number of a `test.each` row, which is its test's fixture even when it is `undefined`. */
-  function prepare(options: CircuitTestOptions, pinned?: PinnedSettings, row?: number) {
-    const { caseId, fixture, metadata, evaluator, task, setup, ...local } = options;
+  /** Judge tests pin one trial, even when the CLI sets a different count. */
+  function prepare<T>(
+    options: CircuitTestOptions,
+    judgeCase?: { fixtureError?: Error },
+    row?: { name: string; index: number; rows: readonly T[] },
+  ) {
+    const pinned = judgeCase && { trials: 1, minPassRate: 1 };
+    const { caseId: explicitId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
     if (suite.state || local.state) throw Error('state must be configured at project scope.');
@@ -180,15 +175,29 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
     const cliOverrides = collectCliOverrides(suite, local, cli, pinned);
-    let fixtureHash = metadata?.fixtureHash ?? null;
+    let fixtureHash: string | null,
+      caseId = explicitId,
+      rowValue: T | undefined;
     // Reported by the test itself. Thrown here, it would take every test in the file with it.
     let unusable: Error | undefined;
     try {
-      if (row !== undefined || fixture !== undefined) fixtureHash = fingerprint(fixture);
+      if (judgeCase?.fixtureError) throw judgeCase.fixtureError;
+      if (row) {
+        // Reading the slot itself can throw. Validate before using an ID or letting Vitest format the title.
+        const value = snapshot(row.rows[row.index]);
+        fixtureHash = fingerprint(value);
+        caseId =
+          value && typeof value === 'object' && 'id' in value && typeof value.id === 'string'
+            ? row.name + ' ' + value.id
+            : undefined;
+        rowValue = value;
+      } else {
+        fixtureHash = fixture === undefined ? (metadata?.fixtureHash ?? null) : fingerprint(fixture);
+      }
     } catch (error) {
       fixtureHash = null;
-      const name = row === undefined ? 'The fixture' : 'Row ' + row;
-      unusable = Error(name + " can't be used. " + readableError(error));
+      const name = row ? 'Row ' + (row.index + 1) : 'The fixture';
+      unusable = Error(String(redact(name + " can't be used. " + readableError(error), config.redaction)));
     }
     const timeout = testLimit(config);
     /** Names the layer behind each limit of `key`, so a budget stop says which setting to change. */
@@ -214,16 +223,28 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       }
       const { capture, attach, finalize } = testArtifacts(config);
       const testHash = await readFile(ctx.task.file.filepath, 'utf8').then(fingerprint, () => null);
+      const overrides = new Set<string>();
+      // Each attempt gets a fresh environment. Setup and the body share its pending checks.
+      const pending = new WeakMap<TrialEnvironment, NonNullable<AssertionScope['running']>>();
+      const scopeFor = (env: TrialEnvironment): AssertionScope => ({
+        findings: env.findings,
+        signal: env.signal,
+        redaction: config.redaction,
+        evaluator,
+        task,
+        evaluationEnabled: config.evaluation,
+        runBudget: env.runBudget,
+      });
       const report = await runTrials(
         async (env) => {
-          env.budgets = [ledger];
-          if (runBudgetEndpoint) env.runBudget = connectRunBudget(runBudgetEndpoint);
           const softErrors: unknown[] = [];
-          const running: NonNullable<AssertionScope['running']> = new Set();
+          const running = pending.get(env)!;
           const run: Run = async (agent, opts) => {
             let limits: Config;
+            const timeout = cli?.timeout ?? opts.timeout ?? config.timeout;
             try {
               limits = resolveConfig(config, { mode: opts.mode ?? config.mode, budget: opts.budget ?? {} }, cli ?? {});
+              overrides.add(fingerprint({ mode: limits.mode, timeout, budget: limits.budget }));
               if (limits.mode === 'live') markLive(env);
               if (limits.mode === 'live' && (typeof agent === 'function' || !agent.capabilities?.live))
                 throw new ConfigurationError(liveCapabilityMessage(agent));
@@ -241,7 +262,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
                   ...opts,
                   mode: limits.mode,
                   signal,
-                  timeout: cli?.timeout ?? opts.timeout ?? config.timeout,
+                  timeout,
                   // Passed below, as a ledger that knows where each limit was set.
                   budget: undefined,
                   testId,
@@ -290,34 +311,31 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
               }
             },
           });
-          await assertionScope.run(
-            {
-              findings: env.findings,
-              running,
-              signal: env.signal,
-              redaction: config.redaction,
-              evaluator,
-              task,
-              evaluationEnabled: config.evaluation,
-              runBudget: env.runBudget,
-            },
-            async () => fn(context),
-          );
+          await assertionScope.run({ ...scopeFor(env), running }, async () => fn(context));
           // Its result would come after the verdict, so a failed check would count as passed.
           for (const { name } of running)
             softErrors.push(
               Error(`${name} was not awaited, so its result is lost. Await it, and the function that calls it.`),
             );
           for (const verdict of ['error', 'fail', 'inconclusive']) {
-            const error = softErrors.find((e) => classify(e) === verdict);
-            if (error) throw error;
+            const index = softErrors.findIndex((e) => classify(e) === verdict);
+            if (index !== -1) throw softErrors[index];
           }
         },
         {
           ...config,
           timeout: trialLimit(config),
           signal: ctx.signal,
-          setup,
+          setup(env) {
+            env.budgets = [ledger];
+            if (runBudgetEndpoint) env.runBudget = connectRunBudget(runBudgetEndpoint);
+            const scope = scopeFor(env);
+            const running: NonNullable<AssertionScope['running']> = new Set();
+            pending.set(env, running);
+            const register = env.onCleanup;
+            env.onCleanup = (fn) => register(() => assertionScope.run(scope, fn));
+            return assertionScope.run({ ...scope, running }, () => setup?.(env));
+          },
           finalize,
         },
       );
@@ -347,7 +365,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         testId,
         ...(cliOverrides.length ? { cliOverrides } : {}),
         fixtureHash,
-        configHash: configHash(config),
+        configHash: configHash(config, overrides),
       };
       Object.assign(ctx.task.meta, {
         circuit: redactRecord(summary, config.redaction),
@@ -371,7 +389,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
       throw error;
     }
-    return { timeout, execute, registration: { caseId, fixtureHash } };
+    const registration = { caseId, fixtureHash, ...(judgeCase?.fixtureError && { judgeRecordUnavailable: true }) };
+    return { timeout, execute, registration, rowValue };
   }
   const api = (name: string, second: CircuitTestOptions | Callback, third?: Callback | number) => {
     const fn = typeof second === 'function' ? second : (third as Callback);
@@ -389,14 +408,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       // Vitest takes options before the callback, or a timeout after it. Both would be lost here.
       if (typeof fn !== 'function' || rest.length)
         throw Error('Pass the options, such as timeout, with the rows: test.each(rows, options)(name, callback).');
-      rows.forEach((row, index) => {
-        // Checked before anything reads the row: a getter that throws would take the whole file with it.
-        const usable = isPlainJson(row);
-        const caseId =
-          usable && row && typeof row === 'object' && 'id' in row && typeof row.id === 'string'
-            ? name + ' ' + row.id
-            : undefined;
-        const { timeout, execute, registration } = prepare({ ...options, fixture: row, caseId }, undefined, index + 1);
+      // Unlike forEach, account for holes just as we do for explicit undefined rows.
+      for (let index = 0, count = rows.length; index < count; index++) {
+        const { timeout, execute, registration, rowValue } = prepare(options, undefined, { name, index, rows });
         // Vitest formats all other placeholders; preserve the original row index.
         const title = name
           .replace(/%%/g, '__vitest_escaped_%__')
@@ -405,10 +419,13 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           .replaceAll('__vitest_escaped_%__', '%%');
         const testOptions = { timeout, meta: registrationMeta(registration) };
         // Vitest would read an unusable row to format the title, so it doesn't get the row.
-        if (!usable)
-          return register(title + ' (row ' + (index + 1) + ')', testOptions, async (ctx) => execute(ctx, () => {}));
-        register.for([row])(title, testOptions, async (value, ctx) => execute(ctx, (context) => fn(value, context)));
-      });
+        if (rowValue === undefined)
+          register(title + ' (row ' + (index + 1) + ')', testOptions, async (ctx) => execute(ctx, () => {}));
+        else
+          register.for([rowValue])(title, testOptions, async (value, ctx) =>
+            execute(ctx, (context) => fn(mutableCopy(value), context)),
+          );
+      }
     };
   }
   function judge(selected: AnyJudge, options?: JudgeTestOptions) {
@@ -420,7 +437,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         skip: (name) => base.skip(name, () => {}),
         // repeats is the judge-test knob, so trials and minPassRate can't multiply or decide it.
         test(name, testOptions, callback) {
-          const { timeout, execute, registration } = prepare(testOptions, { trials: 1, minPassRate: 1 });
+          const { caseId, fixture, fixtureError } = testOptions;
+          const { timeout, execute, registration } = prepare({ caseId, fixture }, { fixtureError });
           register(name, { timeout, meta: registrationMeta(registration) }, async (ctx) =>
             execute(ctx, (context) => callback(context)),
           );

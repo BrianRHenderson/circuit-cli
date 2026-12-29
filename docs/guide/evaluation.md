@@ -173,7 +173,7 @@ Before you trust a judge, measure it against outputs whose verdict you know. [Ju
 
 ## Turning it off
 
-Set `evaluation: false` in config to forbid evaluator calls everywhere. Like `allowLive: false`, it can't be re-enabled by a narrower layer.
+Set `evaluation: false` in config to disable Circuit evaluations in trials. This includes direct calls to `evaluate` and `evaluateRequirements`, which also inherit trial redaction rules, the task, cancellation and the run budget. Outside a Circuit trial, callers supply their own options. Like `allowLive: false`, it can't be re-enabled by a narrower layer.
 
 ## Guidance
 

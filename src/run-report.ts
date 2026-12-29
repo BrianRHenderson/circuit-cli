@@ -39,7 +39,7 @@ export interface RunReport {
   comparison?: Comparison[];
 }
 export function exitCode(outcomes: Outcome[], infrastructure = false) {
-  return infrastructure || !outcomes.length || outcomes.includes('error')
+  return infrastructure || outcomes.every((outcome) => outcome === 'skip') || outcomes.includes('error')
     ? 2
     : outcomes.includes('fail')
       ? 1

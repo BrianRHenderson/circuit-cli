@@ -1,7 +1,7 @@
 // Anthropic Messages: client.messages.create, through Circuit.
 import { randomUUID } from 'node:crypto';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { replyText, toolCallReply, toolCalls } from '../internal.js';
+import { ModelInterruptedError, replyText, toolCallReply, toolCalls } from '../internal.js';
 import { callOriginal, estimate, requireText, routeModelCall, withSignal, wrapClient, type Pricing } from './route.js';
 
 type Block =
@@ -42,19 +42,7 @@ export interface WrapAnthropicOptions {
 
 const path = 'messages.create';
 
-function normalize(reply: AnthropicMessage, pricing?: Pricing) {
-  if (!['end_turn', 'tool_use', 'stop_sequence', 'refusal'].includes(reply.stop_reason ?? ''))
-    throw Error('Model interrupted: ' + reply.stop_reason);
-  const calls = reply.content
-    .filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
-    .map((b) => ({ name: b.name, input: b.input }));
-  const text = reply.content
-    .filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('');
-  const result: ModelResponse = calls.length
-    ? toolCallReply(calls, text)
-    : { type: 'text', text: requireText(text, reply.stop_reason === 'refusal' ? 'stop_reason refusal' : undefined) };
+function normalize(reply: AnthropicMessage, ctx: ExecutionContext, pricing?: Pricing) {
   // input_tokens leaves out prompt-cache reads and writes, which Anthropic reports separately.
   // They are priced at the input rate here; set pricing to an average rate if that differs.
   const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = reply.usage;
@@ -62,7 +50,37 @@ function normalize(reply: AnthropicMessage, pricing?: Pricing) {
   const usage = estimate(input, output_tokens, pricing);
   if (cache_read_input_tokens != null) usage.cachedTokens = cache_read_input_tokens;
   if (reply.model) usage.model = reply.model;
-  return { result, usage };
+  return {
+    usage,
+    get result(): ModelResponse {
+      // Usage is on the bill now. A server tool may have run even on an interrupted turn.
+      const content = Array.isArray(reply.content) ? reply.content : undefined;
+      if (
+        content?.some(
+          (b) =>
+            typeof b?.type === 'string' &&
+            (b.type === 'server_tool_use' || b.type === 'mcp_tool_use' || b.type.endsWith('_tool_result')),
+        )
+      )
+        ctx.unrecorded?.('tools');
+      if (!['end_turn', 'tool_use', 'stop_sequence', 'refusal'].includes(reply.stop_reason ?? ''))
+        throw new ModelInterruptedError('Model interrupted: ' + reply.stop_reason);
+      if (!content) throw Error('Expected Anthropic response content to be an array.');
+      const calls = content
+        .filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
+        .map((b) => ({ name: b.name, input: b.input }));
+      const text = content
+        .filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text')
+        .map((b) => b.text)
+        .join('');
+      return calls.length
+        ? toolCallReply(calls, text)
+        : {
+            type: 'text',
+            text: requireText(text, reply.stop_reason === 'refusal' ? 'stop_reason refusal' : undefined),
+          };
+    },
+  };
 }
 function synthesize(response: ModelResponse, model: string, usage: Readonly<Usage>): AnthropicMessage {
   const calls = toolCalls(response);
@@ -113,9 +131,15 @@ export function wrapAnthropic<T extends AnthropicLike>(
       },
       send: (signal) =>
         callOriginal(real, path, params, withSignal(requestOptions, signal)) as Promise<AnthropicMessage>,
-      normalize: (reply) => normalize(reply, options.pricing),
+      normalize: (reply) => normalize(reply, ctx, options.pricing),
       synthesize: (response, usage) => synthesize(response, params.model, usage),
     });
   };
-  return wrapClient(client, ctx, 'wrapAnthropic', (real) => ({ [path]: create(real) }));
+  // The SDK stream helper calls .withResponse() on create(). Reject before it
+  // starts a second, detached promise against our non-streaming implementation.
+  return wrapClient(client, ctx, 'wrapAnthropic', (real) => ({ [path]: create(real) }), {
+    'messages.stream': () => {
+      throw Error('Streaming is unsupported by wrapAnthropic.');
+    },
+  });
 }

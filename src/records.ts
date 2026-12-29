@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
+import { errorInChain, tokenFields, usageCoverage, type TokenCounts, type TokenField } from './internal.js';
 import { EvidenceError, snapshot } from './plain-json.js';
 
 export { EvidenceError, snapshot };
@@ -11,17 +11,7 @@ export { EvidenceError, snapshot };
  * non-objects and throwing getters, so it never fails on malformed errors.
  */
 export function evidenceErrorOf(error: unknown): EvidenceError | undefined {
-  const seen = new Set<unknown>();
-  for (let current = error; current && typeof current === 'object' && !seen.has(current);) {
-    if (current instanceof EvidenceError) return current;
-    seen.add(current);
-    try {
-      current = (current as { cause?: unknown }).cause;
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
+  return errorInChain(error, EvidenceError);
 }
 
 export function fingerprint(value: unknown): string {
@@ -170,6 +160,7 @@ export const eventSchema = z.discriminatedUnion('type', [
     type: z.literal('model.failed'),
     error: errorSchema,
     dispatched: z.literal(false).optional(),
+    usage: usageSchema.optional(),
   }),
 ]);
 export type AgentEvent = Readonly<z.infer<typeof eventSchema>>;
@@ -302,17 +293,21 @@ export type CompletedExecution<I = unknown, O = unknown> = Execution<I, O> & {
   readonly input: I;
   readonly output: O;
 };
+export function modelUsage(event: AgentEvent) {
+  if (event.type === 'model.responded' || event.type === 'model.failed') return event.usage;
+}
+
 export function metrics(events: readonly AgentEvent[], caps: Capabilities, durationMs: number) {
   const models = events.filter((e) => e.type === 'model.requested').length;
-  const responses = events.filter((e) => e.type === 'model.responded');
+  const responses = events.map(modelUsage).filter((usage) => usage !== undefined);
   // Older failures lack dispatch evidence, so treat their usage as unknown.
   const blocked = events.filter((e) => e.type === 'model.failed' && e.dispatched === false).length;
   const sum = (field: 'tokens' | 'cost' | TokenField) =>
     caps.models === 'complete' &&
     models > 0 &&
     responses.length === models - blocked &&
-    responses.every((e) => e.usage[field] !== undefined)
-      ? responses.reduce((n, e) => n + e.usage[field]!, 0)
+    responses.every((e) => e[field] !== undefined)
+      ? responses.reduce((n, e) => n + e[field]!, 0)
       : null;
   const breakdown: TokenCounts = {};
   if (responses.length) {
@@ -414,6 +409,7 @@ export function validateExecution(raw: unknown): Execution {
       }
       ops.set(e.operationId, e);
     }
+    if (e.type === 'model.failed' && e.dispatched === false) check(!e.usage, 'undispatched model usage');
     if (e.type === 'model.responded' && e.usage.cost !== undefined) check(!!e.usage.source, 'unknown cost source');
     ids.set(e.id, e);
   }

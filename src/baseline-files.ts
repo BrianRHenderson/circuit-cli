@@ -18,7 +18,7 @@ import {
   type RunReport,
 } from './run-report.js';
 
-function baselinePath(directory: string, name: string) {
+export function baselinePath(directory: string, name: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name))
     throw Error('Invalid baseline name. Use only letters, digits, underscores and hyphens.');
   return join(directory, baselinesFolder, name + '.json');

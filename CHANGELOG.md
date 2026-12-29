@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0-rc.3](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.3) - 2026-12-28
+
+The third release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.
+
+### Changed
+
+- An interrupted model generation gives an `ExecutionError` with origin `'interruption'`. It counts as a trial error, keeps available usage and is neither retried automatically nor included in the Wilson interval.
+- A run that skips every selected test exits with `2`.
+- Baseline comparisons account for the effective mode, timeout and budget of individual `run` calls. Reruns check saved judge evidence for changes.
+
+### Fixed
+
+- Judges reject interrupted replies even when the partial reply contains valid verdict JSON. Direct evaluations respect the trial's evaluation settings, redaction, cancellation and run budget during setup, the test and cleanup.
+- Circuit catches unfinished critical checks, soft checks that throw falsy values and failed writes of required evidence. Each trial gets its own copy of a dataset row.
+- Redaction masks credentials in JSON-encoded tool data and secrets in report write errors while preserving verdicts for JUnit, HTML reports and reruns.
+- Report files cannot overwrite a baseline being compared or saved. Late charges from a previous watch run cannot consume the next run's budget.
+- A configuration error or cancellation during cleanup or finalization stops pending retries.
+
 ## [1.0.0-rc.2](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.2) - 2026-12-24
 
 The second release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.

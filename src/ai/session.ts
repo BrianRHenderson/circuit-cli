@@ -2,10 +2,11 @@
 // ctx.callModel, and tools whose calls go through ctx.callTool. They share one session, so a tool
 // failure stops the model loop and fails the run instead of being handed back to the model.
 import { randomUUID } from 'node:crypto';
-import { asSchema, type ToolSet } from 'ai';
+import { toolOptions } from './intercept.js';
+import { asSchema, type ToolSet, type ToolExecutionOptions } from 'ai';
 import type { LanguageModelV3, LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import type { ExecutionContext, ModelResponse, Usage } from '../core.js';
-import { partOf, replyText, toolCallReply, toolCalls } from '../internal.js';
+import { ModelInterruptedError, partOf, replyText, toolCallReply, toolCalls } from '../internal.js';
 import { estimate, type Pricing } from '../sdk/route.js';
 
 export type { Pricing } from '../sdk/route.js';
@@ -18,27 +19,38 @@ export interface SessionOptions {
 /** Checks tool arguments before a tool runs. */
 type Validate = (value: unknown) => Promise<boolean>;
 
-function normalized(reply: LanguageModelV3GenerateResult, pricing?: Pricing) {
-  if (!['stop', 'tool-calls'].includes(reply.finishReason.unified))
-    throw Error('Model interrupted: ' + reply.finishReason.unified);
-  const calls = reply.content
-    .filter((c) => c.type === 'tool-call')
-    .map((c) => {
-      if (c.providerExecuted) throw Error('Provider-executed tools are unsupported.');
-      return { name: c.toolName, input: JSON.parse(c.input) };
-    });
-  const text = reply.content
-    .filter((c) => c.type === 'text')
-    .map((c) => c.text)
-    .join('');
-  const result: ModelResponse = calls.length ? toolCallReply(calls, text) : { type: 'text', text };
+function normalized(reply: LanguageModelV3GenerateResult, ctx: ExecutionContext, pricing?: Pricing) {
   const usage: Usage = estimate(reply.usage.inputTokens.total, reply.usage.outputTokens.total, pricing);
   const cacheRead = partOf(reply.usage.inputTokens.cacheRead, reply.usage.inputTokens.total);
   const reasoning = partOf(reply.usage.outputTokens.reasoning, reply.usage.outputTokens.total);
   if (cacheRead !== undefined) usage.cachedTokens = cacheRead;
   if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   if (reply.response?.modelId) usage.model = reply.response.modelId;
-  return { result, usage };
+  return {
+    usage,
+    get result(): ModelResponse {
+      // Inspect content only after usage is captured, even if the provider broke its contract.
+      const content = Array.isArray(reply.content) ? reply.content : undefined;
+      if (
+        content?.some((part) => part?.type === 'tool-result' || (part?.type === 'tool-call' && part.providerExecuted))
+      )
+        ctx.unrecorded?.('tools');
+      if (!['stop', 'tool-calls'].includes(reply.finishReason.unified))
+        throw new ModelInterruptedError('Model interrupted: ' + reply.finishReason.unified);
+      if (!content) throw Error('Expected AI SDK response content to be an array.');
+      const calls = content
+        .filter((c) => c.type === 'tool-call')
+        .map((c) => {
+          if (c.providerExecuted) throw Error('Provider-executed tools are unsupported.');
+          return { name: c.toolName, input: JSON.parse(c.input) };
+        });
+      const text = content
+        .filter((c) => c.type === 'text')
+        .map((c) => c.text)
+        .join('');
+      return calls.length ? toolCallReply(calls, text) : { type: 'text', text };
+    },
+  };
 }
 function scripted(response: ModelResponse, usage: Readonly<Usage>): LanguageModelV3GenerateResult {
   const calls = toolCalls(response);
@@ -100,7 +112,14 @@ export class AiSession {
     return Object.fromEntries(
       Object.entries(tools).map(([name, definition]) => {
         this.known.set(name, validator(definition.inputSchema));
-        return [name, { ...definition, execute: (args: unknown) => this.callTool(name, args) }];
+        return [
+          name,
+          {
+            ...definition,
+            execute: (args: unknown, options: ToolExecutionOptions) =>
+              toolOptions.run(options, () => this.callTool(name, args)),
+          },
+        ];
       }),
     ) as unknown as T;
   }
@@ -148,7 +167,7 @@ export class AiSession {
           async (signal) => {
             if (!live) throw Error('Explicit provider required.');
             original = await live.doGenerate({ ...request, abortSignal: signal });
-            return normalized(original, options.pricing);
+            return normalized(original, ctx, options.pricing);
           },
           (value) => {
             usage = value;

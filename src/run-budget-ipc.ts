@@ -41,7 +41,7 @@ function onLine(socket: Socket, use: (line: string) => void) {
 /** Keeps the run's count in this process. Node handles one message at a time, so no count is lost. */
 export async function serveRunBudget(limit: Budget) {
   let counter = new RunBudgetCounter(limit);
-  const token = randomUUID();
+  let token = randomUUID();
   const sockets = new Set<Socket>();
   const handle = (line: string): Reply => {
     try {
@@ -71,10 +71,13 @@ export async function serveRunBudget(limit: Budget) {
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('Unable to start the run budget');
   return {
-    endpoint: { port: address.port, token } satisfies BudgetEndpoint,
+    get endpoint(): BudgetEndpoint {
+      return { port: address.port, token };
+    },
     snapshot: () => counter.snapshot(),
-    /** Starts from zero, for the next run in watch mode. */
+    /** Retire old worker credentials so even late replies cannot charge the next run. */
     reset() {
+      token = randomUUID();
       counter = new RunBudgetCounter(limit);
     },
     async close() {

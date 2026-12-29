@@ -99,6 +99,15 @@ unit('requires a policy for arbitrary data anywhere in the execution schema', ()
   }
 });
 
+unit('duplicate JSON members cannot hide earlier values from evidence redaction', async () => {
+  const input = '[{"password":"hidden-value","pass\\u0077ord":"[REDACTED]"}]';
+  const clean = ' [ { "label" : "a:b", "x": 1 }, {"x": 2} ] ';
+  const safe = safeEvidence(await runAgent(() => clean, { input }));
+  expect(JSON.stringify(safe)).not.toContain('hidden-value');
+  expect(safe.provenance.redacted).toBe(true);
+  expect(safe.output).toBe(clean);
+});
+
 unit('preserves schema constants while masking identical payload text', async () => {
   const record = await runAgent(() => 'completed', { input: 'mock' });
   const safe = safeEvidence(record, { secrets: ['completed', 'mock', 'agent.started'] });

@@ -210,3 +210,9 @@ test('says which flags went to Vitest', { timeout: 30000 }, () => {
   expect(result.stderr).toContain('Passed to Vitest: --dir');
   expect(JSON.parse(result.stdout)).toEqual([]);
 });
+
+test('blank pass rates cannot turn a failing suite green', () => {
+  for (const args of [['--min-pass-rate', '  '], ['--min-pass-rate= ']])
+    expect(() => takeFlags(args, testFlags)).toThrow('Missing value');
+  expect(takeFlags(['--min-pass-rate=0'], testFlags).taken.value('--min-pass-rate')).toBe('0');
+});

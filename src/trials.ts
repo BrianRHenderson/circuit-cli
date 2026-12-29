@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ExecutionError } from './core.js';
 import { createEnvironment, type Environment, type MaybePromise } from './controllers.js';
-import { evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
-import { InfrastructureError, isDeclaredOutage } from './outages.js';
+import { modelUsage, evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
+import { InfrastructureError, hasDeclaredOutage } from './outages.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import { unusedScripts, unusedScriptsFailure, type UnusedScripts } from './unused-scripts.js';
@@ -75,14 +75,7 @@ export { ConfigurationError, InfrastructureError };
  * one or of a transport failure. These are the errors that trigger retries.
  */
 export function isInfrastructureError(error: unknown) {
-  return error instanceof ExecutionError ? error.origin === 'infrastructure' : isTransportFailureCause(error);
-}
-function isTransportFailureCause(error: unknown) {
-  for (let current = error, depth = 0; current instanceof Error && depth < 8; depth++) {
-    if (isDeclaredOutage(current)) return true;
-    current = current.cause;
-  }
-  return false;
+  return error instanceof ExecutionError ? error.origin === 'infrastructure' : hasDeclaredOutage(error);
 }
 /**
  * Maps a thrown value to a trial verdict. An `ExecutionError` from the agent's own code (it threw
@@ -134,8 +127,7 @@ export function summarizeMetrics(attempts: Attempt[]) {
     let known: number | undefined;
     for (const record of records) {
       for (const event of record.events) {
-        if (event.type !== 'model.responded') continue;
-        const value = event.usage[field];
+        const value = modelUsage(event)?.[field];
         if (value !== undefined) known = (known ?? 0) + value;
       }
     }
@@ -182,8 +174,9 @@ export function summarizeMetrics(attempts: Attempt[]) {
     averageCost: cost === null ? null : cost / n,
     pricing: records.flatMap((r) =>
       r.events
-        .filter((e) => e.type === 'model.responded')
-        .map((e) => ({ source: e.usage.source ?? null, pricing: e.usage.pricing ?? null })),
+        .map(modelUsage)
+        .filter((u) => u !== undefined)
+        .map((u) => ({ source: u.source ?? null, pricing: u.pricing ?? null })),
     ),
     evaluator: {
       ...breakdown(usages),
@@ -309,7 +302,8 @@ export async function runTrials(
         findings: [],
         artifacts: [],
       };
-      // First fault of this attempt; it outlives a callback that catches it (see `fault`).
+      let pendingCritical = 0;
+      // First fault of this attempt, even when the callback catches it.
       let fault: unknown;
       const env: TrialEnvironment = {
         ...createEnvironment(),
@@ -329,11 +323,14 @@ export async function runTrials(
           if (!signal.aborted) fault ??= error;
         },
         async critical(fn) {
+          pendingCritical++;
           try {
             await fn();
           } catch (error) {
             result.critical = true;
             throw error;
+          } finally {
+            pendingCritical--;
           }
         },
       };
@@ -374,6 +371,7 @@ export async function runTrials(
           signal,
         );
         if (fault !== undefined) throw fault;
+        if (pendingCritical) throw Error('critical was not awaited. Await it and the function that calls it.');
         markCritical();
         const unused = markUnused();
         const forbidden = forbiddenAttempt(env);
@@ -395,7 +393,7 @@ export async function runTrials(
         result.error = serializeError(error).message;
         const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
         if (evidence) result.evidenceError = evidence;
-        retryable = isInfrastructureError(error) && !result.critical && !forbidden && !blocked;
+        retryable = isInfrastructureError(error) && !result.critical && !forbidden;
       } finally {
         clearTimeout(timer);
         abort.abort();
@@ -412,7 +410,8 @@ export async function runTrials(
         markError(error);
       }
       attempts.push(result);
-      if (!retryable) break;
+      // Another worker can block the case while this attempt cleans up or saves its evidence.
+      if (!retryable || blocked || options.signal?.aborted) break;
     }
     outcomes.push(trialOutcome(trial, attempts));
   }

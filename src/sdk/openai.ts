@@ -62,9 +62,15 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, ctx: ExecutionContex
     return {
       ...create,
       'chat.completions.parse': async (params: OpenAIChatParams, requestOptions?: RequestOptions) =>
-        throughHelper(real, ctx, 'chat.completions.parse', () => chat(params, requestOptions), params, requestOptions),
+        throughHelper(real, ctx, 'chat.completions.parse', () => chat(params, requestOptions), params, {
+          ...requestOptions,
+          maxRetries: 0,
+        }),
       'responses.parse': async (params: OpenAIResponsesParams, requestOptions?: RequestOptions) =>
-        throughHelper(real, ctx, 'responses.parse', () => responses(params, requestOptions), params, requestOptions),
+        throughHelper(real, ctx, 'responses.parse', () => responses(params, requestOptions), params, {
+          ...requestOptions,
+          maxRetries: 0,
+        }),
     };
   });
 }

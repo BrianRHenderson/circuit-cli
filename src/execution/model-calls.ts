@@ -10,7 +10,7 @@ type Provider = (signal: AbortSignal) => Promise<ModelReply>;
 
 /** What one call has cost so far, and which budgets know about it. */
 interface Bill {
-  reported?: number;
+  usage?: Usage;
   charged: boolean;
   runCharged: boolean;
 }
@@ -40,18 +40,19 @@ export class ModelCalls {
     const request = recorder.record({ type: 'model.requested', operationId, input: prompt });
     let dispatched = false,
       responded = false;
+    const bill: Bill = { charged: false, runCharged: false };
     const failed = (error: unknown) =>
       recorder.record(
         {
           type: 'model.failed',
           operationId,
           error: serializeError(error),
+          ...(bill.usage && { usage: bill.usage }),
           ...(!dispatched && { dispatched: false as const }),
         },
         request,
       );
     recorder.begin(operationId, failed);
-    const bill: Bill = { charged: false, runCharged: false };
     let release = () => {};
     try {
       release = await admitCall(this.ledgers, signal, this.maximumCost).catch((error) => faults.budgetStop(error));
@@ -88,7 +89,8 @@ export class ModelCalls {
         mode === 'live' && provider ? provider(signal) : env.model.invoke(prompt, signal, mode),
       );
       const usage = usageSchema.parse(snapshot(reply.usage ?? {}));
-      bill.reported = usage.cost;
+      // SDK adapters defer result parsing until the bill is captured.
+      bill.usage = usage;
       signal.throwIfAborted();
       return { usage, result: responseSchema.parse(snapshot(reply.result)) };
     } catch (error) {
@@ -124,20 +126,22 @@ export class ModelCalls {
     }
   }
 
-  /** A failed call costs what it reported, or nothing. Its own error matters more than a limit. */
-  private chargeFailure({ reported, charged }: Bill) {
-    if (charged || reported === undefined) return;
+  /** A reply that failed validation still costs money. Keep the original error. */
+  private chargeFailure({ usage, charged }: Bill) {
+    if (charged || !usage) return;
     try {
-      chargeAll(this.ledgers, reported);
+      chargeAll(this.ledgers, usage.cost);
     } catch (stop) {
       this.overrun ??= stop;
     }
   }
 
-  private async chargeRunFailure(runBudget: RunBudget, { reported, runCharged }: Bill) {
-    if (runCharged || reported === undefined) return;
+  private async chargeRunFailure(runBudget: RunBudget, { usage, runCharged }: Bill) {
+    if (runCharged || !usage) return;
     try {
-      await runBudget.charge(reported);
+      await runBudget.charge(
+        this.scope.mode === 'live' ? countedCost(usage.cost, this.maximumCost) : (usage.cost ?? 0),
+      );
     } catch (error) {
       this.scope.faults.add(error, 'harness');
     }

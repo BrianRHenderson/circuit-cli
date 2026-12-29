@@ -1,13 +1,35 @@
 // Builds an Evaluator from a provider transport. The transport only moves the prompt and the reply;
 // prompting, budgets and reading the verdict are the same for every provider and live here.
+import { fingerprint } from '../records.js';
 import type { EvaluationFinding, Evaluator } from '../evaluation.js';
 import { partOf, unbudgetedModelCall, type TokenCounts } from '../internal.js';
 import { judgePrompt, type VerdictReply } from '../judge-protocol.js';
 import { BudgetBlockedError } from '../run-budget.js';
 import { NoVerdictError, UnusableReplyError } from '../unusable-reply.js';
+import type { z } from 'zod';
+
+// A provider can report spending even when the rest of its response breaks the
+// protocol. Keep the original validation error, without attaching the raw reply.
+const billedErrors = new WeakSet<Error>();
+export function parseGeneration<T>(schema: z.ZodType<T>, body: unknown, counts: readonly string[]): T {
+  const result = schema.safeParse(body);
+  if (result.success) return result.data;
+  const usage = body && typeof body === 'object' && 'usage' in body ? body.usage : undefined;
+  if (
+    usage &&
+    typeof usage === 'object' &&
+    counts.some((key) => {
+      const count = (usage as Record<string, unknown>)[key];
+      return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+    })
+  )
+    billedErrors.add(result.error);
+  throw result.error;
+}
 
 /** A provider's answer to one judge prompt. */
 export interface TransportReply extends TokenCounts {
+  interruption?: string;
   /** The model version the provider reports. */
   model: string;
   /** The reply: JSON in the shape of the prompt's `schema`. */
@@ -71,6 +93,7 @@ function readVerdict(
   reply: TransportReply,
   parse: (text: string | undefined) => VerdictReply,
 ): VerdictReply | UnusableReplyError {
+  if (reply.interruption) throw Error(reply.interruption);
   if (reply.refusal !== undefined) return { verdict: 'inconclusive', explanation: reply.refusal, ids: [] };
   try {
     return parse(reply.text);
@@ -85,20 +108,43 @@ function readVerdict(
  * citations. A reply that can't be used gets one more try, which names the problem.
  */
 export function modelEvaluator(
-  identity: { provider: string; model: string },
+  configured: { provider: string; model: string },
   model: StructuredModel,
   maxModelCallCost?: number,
+  settings?: { effort?: string; temperature?: number; maxTokens?: number },
 ): Evaluator {
+  const { effort, temperature, maxTokens } = settings ?? {};
+  const identity =
+    effort === undefined && temperature === undefined && maxTokens === undefined
+      ? configured
+      : {
+          ...configured,
+          settingsHash: fingerprint({
+            effort: effort?.trim() ?? null,
+            temperature: temperature ?? null,
+            maxTokens: maxTokens ?? null,
+          }),
+        };
   return {
     budgetAware: true,
     identity: Object.freeze({ ...identity }),
     async evaluate(evidence, requirement, context): Promise<EvaluationFinding> {
       const { system, user, schema, parse, repair } = judgePrompt(evidence, requirement, context?.brief);
       const ask = async (message: string) => {
-        const call = async () => ({
-          value: await model({ system, user: message, schema, schemaName: 'finding' }, { signal: context?.signal }),
-        });
-        return context ? context.modelCall(call, maxModelCallCost) : unbudgetedModelCall(call);
+        const call = async (): Promise<{ value: TransportReply | Error }> => {
+          try {
+            return {
+              value: await model({ system, user: message, schema, schemaName: 'finding' }, { signal: context?.signal }),
+            };
+          } catch (error) {
+            // Let modelCall charge this reply before reporting the schema error.
+            if (error instanceof Error && billedErrors.has(error)) return { value: error };
+            throw error;
+          }
+        };
+        const result = context ? await context.modelCall(call, maxModelCallCost) : await unbudgetedModelCall(call);
+        if (result instanceof Error) throw result;
+        return result;
       };
       let reply = await ask(user);
       let usage = tokenUsage(reply);

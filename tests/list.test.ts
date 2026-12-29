@@ -83,6 +83,23 @@ const run = (...args: string[]) => {
 };
 const list = (...args: string[]) => run('list', ...args);
 
+test('fixture diagnostics respect suite and test secrets before they reach the reporter', { timeout: 60000 }, () => {
+  writeFileSync(
+    join(sandbox!.dir, 'redacted.test.js'),
+    `import { suiteTest } from './dist/index.js';
+     const test = suiteTest({ redaction: { secrets: ['suiteSecret'] } });
+     test('fixture', { fixture: { suiteSecret: /x/ } }, () => {});
+     test.each([{ localSecret: undefined }], { redaction: { secrets: ['localSecret'] } })('row', () => {});`,
+  );
+  const { status, stdout } = run('test', 'redacted.test.js', '--reporter', 'json');
+  expect(status).toBe(2);
+  expect(stdout).not.toMatch(/suiteSecret|localSecret/);
+  expect(JSON.parse(stdout).cases).toMatchObject([
+    { message: expect.stringContaining('Unsupported evidence at $.[REDACTED]') },
+    { message: expect.stringContaining('Unsupported evidence at $.[REDACTED]') },
+  ]);
+});
+
 test('list says why it has no tests, or not all of them', { timeout: 60000 }, () => {
   const importError = '<dir>/broken.test.js: No access with [REDACTED]';
   const noTests = 'No tests to run. None matched, or all of them are skipped.';

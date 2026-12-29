@@ -37,7 +37,9 @@ export async function storeExecution(record: Execution, dir = join('.circuit', r
   return path;
 }
 export async function loadExecutions(path: string): Promise<Execution[]> {
-  const content = await readFile(path, 'utf8');
+  return parseExecutions(path, await readFile(path, 'utf8'));
+}
+export function parseExecutions(path: string, content: string): Execution[] {
   const records = path.endsWith('.jsonl') ? content.split(/\r?\n/).filter((s) => s.trim()) : [content];
   if (!records.length) throw Error('Empty execution artifact.');
   const ids = new Set<string>();

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { Criterion } from './evaluation.js';
 import { criterionSchema, text, verdictSchema } from './evaluation-schema.js';
-import { loadExecution } from './artifacts.js';
+import { loadExecution, parseExecutions } from './artifacts.js';
 import {
   caseContentHash,
   conflictBetween,
@@ -17,7 +17,7 @@ import {
 } from './judge-case-conflicts.js';
 import type { AnyJudge } from './judge-shape.js';
 import { providerSchema } from './providers/names.js';
-import { errorMessage, type Execution } from './records.js';
+import { fingerprint, errorMessage, type Execution } from './records.js';
 import { syntheticRecord } from './synthetic.js';
 
 const toolCallSchema = z.strictObject({
@@ -217,6 +217,14 @@ export function caseRequirement(judge: AnyJudge, item: JudgeCase): Criterion {
   if (!Object.hasOwn(judge.rubric, item.criterion))
     throw Error(`Case ${item.id}: judge ${judge.name} has no rubric entry ${item.criterion}.`);
   return judge.rubric[item.criterion]!;
+}
+
+export function caseRecordHash(item: JudgeCase, caseFile: string) {
+  if (item.record === undefined) return undefined;
+  const path = resolve(dirname(caseFile), item.record);
+  const records = parseExecutions(path, readFileSync(path, 'utf8'));
+  if (records.length !== 1) throw Error('Expected one execution. Use loadExecutions for multiple records.');
+  return fingerprint(records[0]);
 }
 
 /** The record a case points at: a saved artifact beside the case file, or a synthetic one. */

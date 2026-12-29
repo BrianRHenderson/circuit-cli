@@ -188,13 +188,15 @@ export function wrapClient<T extends object>(
   ctx: ExecutionContext,
   wrapper: string,
   routes: (client: T) => Routes,
+  unsupported: Routes = {},
 ): T {
   const replaced = routes(client);
   const base = ctx.mode === 'mock' ? blockNetwork(client, ctx, wrapper, replaced) : observeNetwork(client, ctx);
-  return new Proxy(replaceMethods(base, replaced), {
+  return new Proxy(replaceMethods(base, { ...replaced, ...unsupported }), {
     get(target, key, receiver) {
       if (key === 'withOptions' && isConfigurable(client))
-        return (options: Record<string, unknown>) => wrapClient(client.withOptions(options) as T, ctx, wrapper, routes);
+        return (options: Record<string, unknown>) =>
+          wrapClient(client.withOptions(options) as T, ctx, wrapper, routes, unsupported);
       const value = Reflect.get(target, key, receiver);
       return privateFieldMethods.has(key) && typeof value === 'function' ? value.bind(base) : value;
     },
@@ -212,7 +214,8 @@ export function callOriginal(root: object, path: string, ...args: unknown[]): Pr
 /** Circuit's signal, plus the caller's own request signal if it passed one. */
 export function withSignal<T extends { signal?: AbortSignal }>(options: T | undefined, signal: AbortSignal) {
   const own = options?.signal;
-  return { ...options, signal: own ? AbortSignal.any([own, signal]) : signal };
+  // Circuit admits each call once. A retry must go through the same ledgers.
+  return { ...options, maxRetries: 0, signal: own ? AbortSignal.any([own, signal]) : signal };
 }
 
 /** A reply with no tool calls must have text. Says why there was none, for a clear failure. */

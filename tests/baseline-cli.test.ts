@@ -72,6 +72,24 @@ test('checks baseline names before running, and replaces one only when asked', {
   );
 });
 
+test('a report cannot replace a baseline being compared or saved', { timeout: 60000 }, () => {
+  const path = join(dir, '.circuit/baselines/base.json');
+  expect(circuit(['--save-baseline', 'base']).status).toBe(0);
+  const original = readFileSync(path);
+  for (const args of [
+    ['--compare', 'base', '--output', 'json=.circuit/./baselines/base.json'],
+    ['--save-baseline', 'base', '--update-baseline', '--reporter', 'junit', '--outputFile', path],
+    ['--save-baseline', 'new', '--output', 'junit=.circuit/baselines/new.json'],
+  ]) {
+    const result = circuit(args);
+    expect(result, result.stderr).toMatchObject({ status: 2, ran: false });
+    expect(result.stderr).toContain('same file as baseline');
+    expect(readFileSync(path)).toEqual(original);
+    expect(existsSync(join(dir, '.circuit/baselines/new.json'))).toBe(false);
+  }
+  expect(circuit(['--compare', 'base']).status).toBe(0);
+});
+
 test('with checks configured, a run needs a baseline to compare with or to save', { timeout: 60000 }, () => {
   const config = join(dir, 'checked.config.mjs');
   writeFileSync(config, 'export default { baselineChecks: { minSamples: 1, maxPassRateDrop: 0 } };');
@@ -88,6 +106,26 @@ test('with checks configured, a run needs a baseline to compare with or to save'
   const again = checked('--save-baseline', 'base', '--update-baseline');
   expect(again.status, again.stderr).toBe(0);
   expect(circuit(['--compare', 'base']).status).toBe(0);
+});
+
+test('current redaction rules cover names from an older baseline', { timeout: 60000 }, () => {
+  writeFileSync(join(dir, 'judged.test.js'), "import { test } from './dist/index.js'; test('customer-42', () => {});");
+  expect(circuit(['judged.test.js', '--save-baseline', 'base']).status).toBe(0);
+  writeFileSync(join(dir, 'private.config.mjs'), "export default { redaction: { secrets: ['customer-42'] } };");
+  const result = circuit([
+    'a.test.js',
+    '--compare',
+    'base',
+    '--circuit-config',
+    'private.config.mjs',
+    '--output',
+    'json=report.json',
+  ]);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('[REDACTED]: missing');
+  const json = readFileSync(join(dir, 'report.json'), 'utf8');
+  expect(json).not.toContain('customer-42');
+  expect(JSON.parse(json).comparison[0].before.name).toBe('[REDACTED]');
 });
 
 test('writes the reports even when the baseline is not saved', { timeout: 60000 }, () => {

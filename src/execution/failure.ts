@@ -1,3 +1,4 @@
+import { errorInChain, ModelInterruptedError } from '../internal.js';
 import type { OutageDetector } from '../outages.js';
 import {
   errorMessage,
@@ -59,6 +60,7 @@ export function explainFailure(thrown: unknown, context: FailureContext): Failur
     if (primary?.origin) return primary.origin;
     if (evidenceError) return 'evidence';
     if (status === 'cancelled') return 'harness';
+    if (errorInChain(cause, ModelInterruptedError)) return 'interruption';
     return outage ? 'infrastructure' : 'agent';
   }
   function prefixOf() {
