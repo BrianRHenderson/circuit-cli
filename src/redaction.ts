@@ -7,14 +7,16 @@ export interface Redaction {
   keys?: string[];
   secrets?: string[];
 }
-const sensitive =
-  /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
 
 const tokens = [/\b(Bearer\s+|Basic\s+)[\w.~+/-]+=*/gi, /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g];
-/** The names of `sensitive`, as text spells them. A value after `authorization:` without quotes starts with its scheme. */
+/** Names whose value is a credential, as text spells them. */
 const credentialNames =
   'password|passwd|(?:client[_-]?)?secret|(?:(?:access|id|refresh)[_-]?)?token|(?:x[_-]?)?api[_-]?key|' +
   'private[_-]?key|session[_-]?id|credentials?|(?:set[_-]?)?cookie';
+/** Without quotes, a value after `authorization:` starts with its scheme, so `assignment` leaves that name out. */
+const sensitiveNames = credentialNames + '|(?:proxy[_-]?)?authorization';
+/** For the name of a property, without its `-` and `_`. */
+const sensitive = new RegExp(`^(?:${sensitiveNames})$`, 'i');
 /** `name=value` and `name: value`. A value in quotes can have spaces, so `quotedAssignments` masks it. */
 const assignment = new RegExp(String.raw`\b((?:${credentialNames})\s*[:=]\s*)(?!\\*["'\x60])[^\s,;]+`, 'gi');
 
@@ -22,6 +24,7 @@ const assignment = new RegExp(String.raw`\b((?:${credentialNames})\s*[:=]\s*)(?!
  * Properties inside text, where the key rules can't see them: an assertion message with
  * `{ apiKey: 'a b' }`, or an error with `{"apiKey":"a b"}`. The quotes stay, so what is left is as readable
  * as it was, and a second redaction finds the same span. Without a closing quote, the rest of the line goes.
+ * A `custom` name is whole: `order` isn't in `pre-order`, but `password` is in `db-password`.
  */
 function quotedAssignments(names: string, custom = false) {
   const quote = String.raw`["'\x60]`;
@@ -33,7 +36,7 @@ function quotedAssignments(names: string, custom = false) {
     new RegExp(String.raw`(${quoted}\s*[:=]\s*)(?!\\*${quote})(?:\[REDACTED\]|[^\s,;}\]]+)`, 'giu'),
   ];
 }
-const textPatterns = [...tokens, assignment, ...quotedAssignments(credentialNames + '|(?:proxy[_-]?)?authorization')];
+const textPatterns = [...tokens, assignment, ...quotedAssignments(sensitiveNames)];
 const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
 /** Each literal backslash at the end of a value adds two slashes, or four inside another JSON string. */
@@ -215,6 +218,7 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
   // SDKs encode tool inputs and outputs as JSON strings. Only rewrite when masking
   // is necessary, so unchanged payloads keep their original whitespace and ordering.
   let encodedDepth = 0;
+  const hasSecret = (text: string) => mask(text, secrets) !== text;
   function maskText(value: string): string {
     const start = value.trimStart()[0];
     if (start !== '[' && start !== '{') return mask(value, secrets, patterns);
@@ -232,17 +236,15 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
       const safe = JSON.stringify(visit(parsed, 'dynamic'));
       const result = safe === canonical ? value : safe;
       // A remaining literal can span JSON syntax or match an escape. Never splice the serialized document.
-      return mask(result, secrets) === result ? result : JSON.stringify('[REDACTED]');
+      return hasSecret(result) ? JSON.stringify('[REDACTED]') : result;
     } finally {
       encodedDepth--;
     }
   }
   function visit(v: unknown, policy: Policy): unknown {
     if (typeof v === 'string') return policy === 'constant' ? v : maskText(v);
-    if (v === null || typeof v !== 'object') {
-      if (encodedDepth && secrets.length && mask(String(v), secrets) !== String(v)) return '[REDACTED]';
-      return v;
-    }
+    if (v === null || typeof v !== 'object')
+      return encodedDepth && secrets.length && hasSecret(String(v)) ? '[REDACTED]' : v;
     if (active.has(v)) throw Error('Cannot redact circular evidence.');
     active.add(v);
     const handled = special?.(v, (inner) => visit(inner, policy));

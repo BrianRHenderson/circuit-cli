@@ -7,32 +7,27 @@ import { join } from 'node:path';
 import { env, install, npm, npx, packageName, parseStdout, root, run, spawnNode, withFolder } from './packed.mjs';
 
 /** Imports the names in tests/fixtures/exports.txt from the package, as types and as values. */
-async function everyEntryPoint(dir, tsc) {
+async function everyEntryPoint(dir, tsc, exported) {
   // Optional peers. Everything above ran without them.
   install(dir, 'ai@6', '@ai-sdk/provider@3', 'zod@4');
   const sections = (await readFile(join(root, 'tests/fixtures/exports.txt'), 'utf8')).trim().split(/\r?\n\r?\n/);
-  const manifest = JSON.parse(await readFile(join(dir, 'node_modules', packageName, 'package.json'), 'utf8'));
   const entries = sections.map((section) => {
     const [entry, ...names] = section.split(/\r?\n\s*/);
     return { entry, values: names.filter((name) => !name.startsWith('type ')), names };
   });
   assert.deepEqual(
     entries.map(({ entry }) => entry).sort(),
-    Object.keys(manifest.exports)
+    Object.keys(exported)
       .map((path) => path.replace(/^\./, packageName))
       .sort(),
   );
+  // A file for each entry point, because some names are in several.
+  for (const [index, { entry, names }] of entries.entries())
+    await writeFile(join(dir, `entry${index}.ts`), `export { ${names.join(', ')} } from '${entry}';\n`);
   await writeFile(
-    join(dir, 'entries.ts'),
-    entries
-      .map(({ entry, names }, index) => {
-        const renamed = names.map((name) => `${name} as entry${index}_${name.replace('type ', '')}`);
-        return `export { ${renamed.join(', ')} } from '${entry}';\n`;
-      })
-      .join(''),
+    join(dir, 'tsconfig.entries.json'),
+    JSON.stringify({ extends: './tsconfig.json', include: ['entry*.ts'] }),
   );
-  const config = JSON.parse(await readFile(join(dir, 'tsconfig.json'), 'utf8'));
-  await writeFile(join(dir, 'tsconfig.entries.json'), JSON.stringify({ ...config, include: ['entries.ts'] }));
   run(tsc, ['-p', 'tsconfig.entries.json'], dir);
   await writeFile(
     join(dir, 'entries.mjs'),
@@ -287,7 +282,7 @@ console.log('matched cases:', pairReports(report, same).summary.cases.matched);`
   const circuit = parseStdout(spawnNode(cli, ['test', '--reporter', 'json'], suiteDir));
   assert.deepEqual(circuit.cases.map((c) => c.name).sort(), agents.sort());
   console.log('Mixed Vitest and Circuit discovery passed.');
-  await everyEntryPoint(dir, tsc);
+  await everyEntryPoint(dir, tsc, pkg.exports);
   console.log('Every public name of every entry point compiled, and every value was there at run time.');
   console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');
 });

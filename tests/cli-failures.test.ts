@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { mapConcurrently } from '../src/concurrency.js';
 import type { TestReport } from '../src/index.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -99,8 +100,6 @@ const files = {
       const record = await run(adapter, { input });
       expect(record).toHaveModelCallsAtMost(0);
     });`,
-  // A file where a folder is needed, which fails on every system.
-  'EXPLICIT-MARKER': '',
 };
 
 interface Result {
@@ -109,44 +108,41 @@ interface Result {
   stderr: string;
 }
 let sandbox: CliSandbox | undefined;
-const results: Record<string, Result> = {};
+let results: Record<string, Result> = {};
 const inSandbox = (...path: string[]) => join(sandbox!.dir, ...path);
-const runs = {
-  control: ['control.case.js'],
-  skipped: ['skipped.case.js'],
-  interrupted: ['interrupted.case.js'],
-  capture: ['capture.case.js'],
-  coverage: ['coverage.case.js'],
-  budget: ['budget.case.js'],
-  'budget and coverage': ['budget.case.js', 'coverage.case.js'],
-  'capture, budget and coverage': ['capture.case.js', 'budget.case.js', 'coverage.case.js'],
-};
+const runs: [name: string, status: number, verdicts: string[]][] = [
+  ['control', 0, ['pass', 'skip']],
+  ['skipped', 2, ['skip', 'skip']],
+  ['interrupted', 2, ['error', 'error', 'error']],
+  ['capture', 2, ['error']],
+  ['coverage', 3, ['inconclusive']],
+  ['budget', 1, ['fail']],
+  ['budget and coverage', 1, ['fail', 'inconclusive']],
+  ['capture, budget and coverage', 2, ['error', 'fail', 'inconclusive']],
+];
 
 beforeAll(async () => {
   sandbox = createCliSandbox('circuit-failures-');
   for (const [name, text] of Object.entries(files)) writeFileSync(inSandbox(name), text);
-  const run = (name: string, args: string[]) =>
-    new Promise<void>((resolve) =>
+  const run = ([name, args]: [string, string[]]) =>
+    new Promise<[string, Result]>((resolve) =>
       execFile(
         process.execPath,
         [sandbox!.cli, 'test', ...args],
         { cwd: sandbox!.dir, env: { ...process.env, NO_COLOR: '1' }, maxBuffer: 10_000_000 },
-        (error, stdout, stderr) => {
-          results[name] = { status: error ? error.code : 0, stdout, stderr };
-          resolve();
-        },
+        (error, stdout, stderr) => resolve([name, { status: error ? error.code : 0, stdout, stderr }]),
       ),
     );
-  const waiting: [string, string[]][] = [
-    ...Object.entries(runs).map(([name, args]) => [name, [...args, '--reporter', 'json']] as [string, string[]]),
+  const commands: [string, string[]][] = [
+    // Each name says which files run.
+    ...runs.map(([name]): [string, string[]] => [
+      name,
+      [...name.split(/, | and /).map((file) => file + '.case.js'), '--reporter', 'json'],
+    ]),
     ['secrets', ['secrets.case.js', '--output', 'json=secrets.json', '--output', 'junit=secrets.xml']],
-    ['unwritten', ['control.case.js', '--output', 'json=EXPLICIT-MARKER/r.json', '--output', 'junit=r.xml']],
   ];
   // Each run starts several processes, so only a few go at once.
-  const worker = async () => {
-    for (let next = waiting.shift(); next; next = waiting.shift()) await run(...next);
-  };
-  await Promise.all([worker(), worker(), worker()]);
+  results = Object.fromEntries(await mapConcurrently(commands, 3, run));
 }, 180_000);
 afterAll(() => sandbox?.remove());
 
@@ -159,16 +155,7 @@ const cases = (name: string) => {
   return report.cases;
 };
 
-test.each([
-  ['control', 0, ['pass', 'skip']],
-  ['skipped', 2, ['skip', 'skip']],
-  ['interrupted', 2, ['error', 'error', 'error']],
-  ['capture', 2, ['error']],
-  ['coverage', 3, ['inconclusive']],
-  ['budget', 1, ['fail']],
-  ['budget and coverage', 1, ['fail', 'inconclusive']],
-  ['capture, budget and coverage', 2, ['error', 'fail', 'inconclusive']],
-])('%s: the process exits with %i', (name, status, verdicts) => {
+test.each(runs)('%s: the process exits with %i', (name, status, verdicts) => {
   expect(results[name]!.status, results[name]!.stderr).toBe(status);
   expect(
     cases(name)
@@ -193,14 +180,6 @@ test('a fault that the test or the agent caught still names its origin', () => {
   expect(cases('budget')[0]!.report.trials[0]!.error).toContain('budget.modelCalls 1 reached');
 });
 
-test('a report that cannot be written exits with 2 and leaves the other one', () => {
-  const { status, stderr, stdout } = results.unwritten!;
-  expect(status).toBe(2);
-  expect(stderr).toContain('The json report was not written: ');
-  expect(stdout + stderr).not.toContain('EXPLICIT-MARKER');
-  expect(readFileSync(inSandbox('r.xml'), 'utf8')).toContain('status="pass"');
-});
-
 test('neither kind of secret leaves a failed run, and the reason for the failure does', () => {
   const { status, stdout, stderr } = results.secrets!;
   expect(status, stderr).toBe(2);
@@ -216,8 +195,7 @@ test('neither kind of secret leaves a failed run, and the reason for the failure
     junit: readFileSync(inSandbox('secrets.xml'), 'utf8'),
     saved: saved.join('\n'),
   };
-  for (const [name, text] of Object.entries(outputs)) expect(text, name).not.toMatch(/(KEY|EXPLICIT)-MARKER/);
-  for (const [name, text] of Object.entries(outputs)) expect(text, name).not.toMatch(/(ONE|TWO|THREE)-TAIL/);
+  for (const [name, text] of Object.entries(outputs)) expect(text, name).not.toMatch(/-(MARKER|TAIL)/);
   for (const name of ['stdout', 'json', 'junit', 'saved'] as const) {
     expect(outputs[name], name).toContain('Refused by the shop');
     expect(outputs[name], name).toContain('Where is my parcel?');

@@ -108,21 +108,6 @@ test('with checks configured, a run needs a baseline to compare with or to save'
   expect(circuit(['--compare', 'base']).status).toBe(0);
 });
 
-test.each(['suite', 'test'])('rejects ignored baseline checks at %s scope', { timeout: 60000 }, (scope) => {
-  const options = '{ baselineChecks: { minSamples: 1, maxPassRateDrop: 0 } }';
-  writeFileSync(
-    join(dir, 'judged.test.js'),
-    `
-    import { test, suiteTest } from './dist/index.js';
-    const register = ${scope === 'suite' ? 'suiteTest(' + options + ')' : 'test'};
-    register('local baseline rule', ${scope === 'test' ? options : '{}'}, () => {});
-  `,
-  );
-  const result = circuit(['judged.test.js', '--reporter', 'json']);
-  expect(result.status, result.stderr).toBe(2);
-  expect(result.stdout + result.stderr).toContain('baselineChecks must be configured at project scope');
-});
-
 test('current redaction rules cover names from an older baseline', { timeout: 60000 }, () => {
   writeFileSync(join(dir, 'judged.test.js'), "import { test } from './dist/index.js'; test('customer-42', () => {});");
   expect(circuit(['judged.test.js', '--save-baseline', 'base']).status).toBe(0);

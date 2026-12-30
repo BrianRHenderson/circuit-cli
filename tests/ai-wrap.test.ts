@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { ToolLoopAgent, generateText, stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
-import { APICallError } from '@ai-sdk/provider';
 import { MockLanguageModelV3 } from 'ai/test';
 import { interceptOwnTools, wrapAiAgent } from '../src/ai.js';
 import { createEnvironment, ExecutionError, runAgent } from '../src/core.js';
 import { expect as circuitExpect, InconclusiveError } from '../src/matchers.js';
 import { RunBudgetCounter } from '../src/run-budget.js';
 import { runTrials } from '../src/trials.js';
+import { providerError } from './support/ai-sdk.js';
 
 /** Production code: an agent factory that takes its model and tools, as the wrapping guide shows. */
 function createSupportAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
@@ -240,14 +240,7 @@ test('an interruption after an outage that the AI SDK retried is not a conclusiv
     live: new MockLanguageModelV3({
       doGenerate: async (options) => {
         if (++calls > 1) return interrupted.doGenerate(options);
-        throw new APICallError({
-          message: 'busy',
-          url: 'http://localhost',
-          requestBodyValues: {},
-          statusCode: 503,
-          // No wait before the SDK's own retry.
-          responseHeaders: { 'retry-after-ms': '0' },
-        });
+        throw providerError({ statusCode: 503 });
       },
     }),
     // The SDK throws a RetryError here. It has the interruption as `lastError`, and no `cause`.

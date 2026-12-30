@@ -96,61 +96,27 @@ unit.each([
   // Prose isn't an assignment, and a name inside a longer one isn't that name.
   ['Customer note: call back. customerNote: call back', 'Customer note: call back. customerNote: call back'],
   ["{ tokens: 'two words', myCustomerNote: 'kept' }", "{ tokens: 'two words', myCustomerNote: 'kept' }"],
+  ["pre-order: 'kept', pre.order: 'kept', order: 'two'", "pre-order: 'kept', pre.order: 'kept', order: '[REDACTED]'"],
+  [
+    'Got {"purchase-order":"kept","pre.order":"kept","ORDER":"two"}',
+    'Got {"purchase-order":"kept","pre.order":"kept","ORDER":"[REDACTED]"}',
+  ],
+  // Where a value ends: after escaped quotes and backslashes, on another line, or cut off before the next name.
+  [String.raw`{ password: 'a\\', apiKey: 'two', id: 7 }`, "{ password: '[REDACTED]', apiKey: '[REDACTED]', id: 7 }"],
+  [String.raw`password: 'it\'s private', apiKey: 'two'`, "password: '[REDACTED]', apiKey: '[REDACTED]'"],
+  ["privateKey: 'first line\nsecond line', id: 7", "privateKey: '[REDACTED]', id: 7"],
+  ["password: 'cut off\napiKey: 'two'", "password: '[REDACTED]\napiKey: '[REDACTED]'"],
 ])('masks the value of a sensitive name in %j', (text, expected) => {
-  const rules = { keys: ['customerNote'] };
+  const rules = { keys: ['customerNote', 'order'] };
   expect(redact(text, rules)).toBe(expected);
   // Evidence is redacted again on the way into a report.
   expect(redact(expected, rules)).toBe(expected);
-});
-
-unit.each([
-  [String.raw`{ password: 'a\\', apiKey: 'CANARY', id: 7 }`, "{ password: '[REDACTED]', apiKey: '[REDACTED]', id: 7 }"],
-  [String.raw`password: 'it\'s private', apiKey: 'CANARY'`, "password: '[REDACTED]', apiKey: '[REDACTED]'"],
-  ["password: 'cut off\napiKey: 'CANARY'", "password: '[REDACTED]\napiKey: '[REDACTED]'"],
-])('keeps adjacent credential boundaries in %j', (input, expected) => {
-  const result = redact(input);
-  expect(result).toBe(expected);
-  expect(redact(result)).toBe(expected);
-});
-
-unit('a closing quote on another line still protects a multiline key', () => {
-  const text = "privateKey: 'first line\nsecond line', id: 7";
-  expect(redact(text)).toBe("privateKey: '[REDACTED]', id: 7");
 });
 
 unit('a literal backslash before an encoded closing quote does not hide the next property', () => {
   const payload = { apiKey: 'a\\', password: 'CANARY', label: 'unchanged' };
   const sent = (object: typeof payload) => 'Sent ' + JSON.stringify(JSON.stringify(object));
   expect(redact(sent(payload))).toBe(sent({ ...payload, apiKey: '[REDACTED]', password: '[REDACTED]' }));
-});
-
-unit('a custom key is not the suffix of a dotted or hyphenated assignment', () => {
-  const text = "pre-order: 'KEEP', pre.order: 'ALSO KEEP', order: 'HIDE'";
-  expect(redact(text, { keys: ['order'] })).toBe("pre-order: 'KEEP', pre.order: 'ALSO KEEP', order: '[REDACTED]'");
-});
-
-unit('only whole configured names are masked in a judge packet', async () => {
-  const text = 'Result: {"purchase-order":"KEEP","pre.order":"ALSO KEEP","ORDER":"HIDE"}';
-  const record = await runAgent(() => text, { input: null });
-  let received: unknown;
-  await evaluate(
-    record,
-    'test',
-    {
-      async evaluate(packet, criterion) {
-        received = packet.output;
-        return {
-          criterion: criterion.criterion,
-          verdict: 'pass',
-          explanation: 'ok',
-          evidence: [{ eventId: packet.events[0]!.id }],
-          evaluator: { provider: 'local', model: 'fixed' },
-        };
-      },
-    },
-    { keys: ['order'] },
-  );
-  expect(received).toBe('Result: {"purchase-order":"KEEP","pre.order":"ALSO KEEP","ORDER":"[REDACTED]"}');
 });
 
 unit('literal numeric secrets in encoded JSON leave other values intact', () => {

@@ -10,7 +10,7 @@ Before running someone else's project or loading API keys, review [execution and
 
 ## 1. Install
 
-To try the fourth release candidate for 1.0, use `circuit-cli@1.0.0-rc.4` in the command below.
+To try the release candidate for 1.0, use `circuit-cli@1.0.0-rc.4` in the command below.
 
 ::: code-group
 

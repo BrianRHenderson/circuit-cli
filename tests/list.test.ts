@@ -116,9 +116,10 @@ test('list says why it has no tests, or not all of them', { timeout: 60000 }, ()
 });
 
 test('an error outside a test names its file in the report', { timeout: 60000 }, () => {
-  const { status, stdout } = run('test', 'hook.test.js', 'floating.test.js', '--reporter', 'json');
+  const { status, stdout } = run('test', 'broken.test.js', 'hook.test.js', 'floating.test.js', '--reporter', 'json');
   expect(status).toBe(2);
   expect(JSON.parse(stdout).errors.sort()).toEqual([
+    '<dir>/broken.test.js: No access with [REDACTED]',
     '<dir>/floating.test.js: Too late',
     '<dir>/hook.test.js: No database',
   ]);

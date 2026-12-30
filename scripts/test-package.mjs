@@ -35,15 +35,16 @@ await withFolder('package', async (dir) => {
     expected.push(base + '.js', base + '.d.ts');
   }
   assert.deepEqual(packed.files.map((file) => file.path).sort(), expected.sort(), 'Unexpected npm package contents');
-  const tarball = join(dir, packed.filename);
   // A postpack hook can change the checkout. Inspect the bytes the consumers will install.
-  execFileSync('tar', ['-xzf', tarball, '-C', dir]);
+  // By name, because the tar of Git Bash reads the drive in `C:\…` as a host.
+  execFileSync('tar', ['-xzf', packed.filename], { cwd: dir });
   for (const path of expected)
     assert.ok(
       !(await readFile(join(dir, 'package', path))).includes('\r'),
       path + ' has CRLF line endings. Check it out again.',
     );
   console.log(`Packed ${packed.filename} with the ${expected.length} expected files\n${packed.integrity}`);
+  const tarball = join(dir, packed.filename);
   // Both finish before the tarball is removed.
   const results = await Promise.allSettled([
     check('packed-consumer.mjs', tarball),
