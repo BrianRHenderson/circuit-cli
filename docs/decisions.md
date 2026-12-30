@@ -14,6 +14,22 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2026-12-30: Evidence as it was, and retries that can't be (1.0.0-rc.5)
+
+A last review before 1.0 found four gaps in the entries below. Their decisions stand. The changes are in rc.5 because it added all of this code: until then, the example can accept a run that it shouldn't, and a report can show a value that no assertion saw.
+
+The [acceptance example](#2026-12-30-one-trial-needs-evidence-of-its-own-100-rc5):
+
+- **An answer that the agent rejected isn't an outage.** An earlier attempt that ended right after a complete reply was accepted when its verdict said `error`. The rule for [the last attempt](#2026-12-30-what-proves-that-a-model-failed-100-rc5) already reads this as the model's answer, and now holds for the ones before it. In Roomie, nothing happens between a reply and reading it that could be an outage, so the events are enough. A real outage ends with a model call that failed, or has no record. **Rejected:** telling them apart by the error's text, and a rule in `loadReport`, because another agent may well lose its connection right after a reply.
+- **An earlier attempt has to ask the declared model, if it says which.** `pairReports` allows another model, as that is the experiment, and only the last attempt was checked. A record that names the other model contradicts the report. An outage without a record, or without a name in it, contradicts nothing and is still accepted.
+- **Copies within one report always count.** Attempts that don't name their model were left out of the search, so that a bad report can't clear the other model's failure. But one attempt could then stand in three trials. Now they are compared within their own report only, and the protection is the same.
+
+A [failed check](#2026-12-30-a-failed-check-says-what-differs-100-rc5):
+
+- **The difference is found while the matcher fails.** It was found at the end of the trial, from the objects themselves. A `finally` that resets a fixture turned "Suite 4" into the value after it, or made both sides equal and the difference disappear. Now the error carries the finished, redacted result, and no raw value waits for the end of the trial. **Rejected:** copying both values and comparing later. A copy loses classes, getters and what equality testers look at, and keeps secrets longer.
+- **The cost:** a failure that the test catches is looked at too, so matchers and equality testers of the project can run more often in a trial. The limit on comparisons holds for each failure. Outside a trial nothing is looked for, and a check that passes costs nothing more.
+- **Frozen and sealed values are compared like others.** Fixtures are often frozen. A copy of one kept its fixed properties, so changing one threw and the difference was dropped. The new property is now part of the copy from the start. The matcher still decides, and neither value is changed.
+
 ## 2026-12-30: A failed check says what differs (1.0.0-rc.5)
 
 An evaluation of the Roomie app gave `expected { status: 'available', …(4) } to match object { status: 'available', …(1) }`. The room that was wrong was in neither half. Vitest's error has both values, and `runTrials` kept its message only.

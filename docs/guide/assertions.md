@@ -127,6 +127,7 @@ Trials 1, 2, 3 fail expected { status: 'available', …(4) } to match object { s
 
 - The property is counted from the value that you gave to `expect`. "First" is in the order in which your test names the properties. After them come those that only the agent has. In a partial match, those are no difference.
 - `toEqual`, `toStrictEqual`, `toMatchObject`, `toHaveProperty` with a value, `toHaveLength` and `toBe` have it, also inside a script or a mock. With `toBe`, two objects don't. After any other matcher, a negated one or your own, you see its message as before.
+- The values are those from the moment when the check failed, also when a `finally` or the agent changes them afterwards.
 - Long values are cut. The JSON report has the same difference as [`mismatch`](/guide/ci#reading-a-report-in-a-script), and the evidence file has the whole run.
 - Circuit's own matchers print what they expected and observed in full. After a count that didn't fit, `toHaveCalledToolTimes` and `toHaveToolCallsAtMost` list the calls that they counted.
 
