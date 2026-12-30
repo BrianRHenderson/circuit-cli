@@ -89,21 +89,23 @@ const interruptions: Record<string, Answer> = {
   'Sketch on a dry-erase board': { finish: 'paused' },
 };
 /** What differs from a good answer. */
-const behaviours: Record<string, (request: Request) => Answer> = {
-  good: () => ({}),
-  'busy-once': ({ model, preference, count }) =>
-    model === qwen && preference === fernRequest && count === 1 ? { status: 503 } : {},
-  'gemma-wrong': forGemma(fernRequest, wrongRoom),
-  'gemma-wrong-once': forGemma(fernRequest, (request) => (request.count === 2 ? wrongRoom(request) : {})),
-  'gemma-invents': forGemma(fernRequest, () => ({ content: choose('Attic') })),
-  'gemma-garbage': forGemma(fernRequest, () => ({ content: 'The Fern room, ' + secret })),
-  'gemma-asks-tool': forGemma(fernRequest, () => ({ finish: 'tool_calls' })),
-  'gemma-length': forGemma(fernRequest, () => ({ finish: 'length' })),
-  'gemma-interrupted': ({ model, preference }) => (model === gemma ? (interruptions[preference] ?? {}) : {}),
-  'gemma-refused': ({ model }) => (model === gemma ? { status: 400 } : {}),
-  'gemma-wrong-qwen-refused': (request) =>
-    request.model === qwen ? { status: 400 } : behaviours['gemma-wrong']!(request),
-};
+const behaviours = new Map<string, (request: Request) => Answer>(
+  Object.entries({
+    good: () => ({}),
+    'busy-once': ({ model, preference, count }: Request) =>
+      model === qwen && preference === fernRequest && count === 1 ? { status: 503 } : {},
+    'gemma-wrong': forGemma(fernRequest, wrongRoom),
+    'gemma-wrong-once': forGemma(fernRequest, (request) => (request.count === 2 ? wrongRoom(request) : {})),
+    'gemma-invents': forGemma(fernRequest, () => ({ content: choose('Attic') })),
+    'gemma-garbage': forGemma(fernRequest, () => ({ content: 'The Fern room, ' + secret })),
+    'gemma-asks-tool': forGemma(fernRequest, () => ({ finish: 'tool_calls' })),
+    'gemma-length': forGemma(fernRequest, () => ({ finish: 'length' })),
+    'gemma-interrupted': ({ model, preference }: Request) => (model === gemma ? (interruptions[preference] ?? {}) : {}),
+    'gemma-refused': ({ model }: Request) => (model === gemma ? { status: 400 } : {}),
+    'gemma-wrong-qwen-refused': (request: Request) =>
+      request.model === qwen ? { status: 400 } : forGemma(fernRequest, wrongRoom)(request),
+  }),
+);
 
 /** The stand-in takes the first room that it is offered, which is right unless the request needs reading. */
 function startServer() {
@@ -113,6 +115,8 @@ function startServer() {
     request.on('data', (chunk) => (text += chunk));
     request.on('end', () => {
       const behaviour = request.url!.split('/')[1]!;
+      const answer = behaviours.get(behaviour);
+      if (!answer) throw Error(`The stand-in has no behaviour ${behaviour}`);
       const { model, messages } = JSON.parse(text);
       const { request: wish, options } = JSON.parse(messages.at(-1).content);
       const { preference } = wish;
@@ -121,7 +125,7 @@ function startServer() {
       asked.set(key, count);
       const names: string[] = options.map((option: { name: string }) => option.name);
       const good = { finish: 'stop', content: choose(/slide deck/.test(preference) ? 'Maple' : names[0]!) };
-      const { status, content, finish } = { ...good, ...behaviours[behaviour]!({ model, preference, names, count }) };
+      const { status, content, finish } = { ...good, ...answer({ model, preference, names, count }) };
       if (status) return void response.writeHead(status).end(secret);
       response.setHeader('content-type', 'application/json');
       response.end(
