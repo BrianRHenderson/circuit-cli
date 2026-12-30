@@ -1,5 +1,6 @@
 // The first difference that made an assertion fail, as reports keep and show it. The saved report reader
 // uses this too, so nothing here may load Vitest. assertion-mismatch.ts finds the difference.
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * One side of a difference: the value as JSON, or its text where JSON has no such value or it's too long.
@@ -18,26 +19,22 @@ export interface Mismatch {
 // On the error, because only that gets from the matcher to the trial. A registered symbol, so two copies of
 // Circuit in one worker agree on it. Not enumerable, so Vitest doesn't print or send it.
 const source = Symbol.for('circuit-cli.mismatch');
-type Find = () => Mismatch | undefined;
-const findOf = (error: unknown) => (error instanceof Error ? (error as { [source]?: Find })[source] : undefined);
 
-/** Says how to find the difference behind `error`. It's looked for only when the error ends a trial. */
-export function noteMismatch(error: unknown, find: Find) {
+/** Whether a trial is running, which is all that reads a difference. */
+export const trialScope = new AsyncLocalStorage<true>();
+
+/** Keeps the difference with the error. It's redacted already, and says how the values were at that time. */
+export function noteMismatch(error: unknown, mismatch: Mismatch) {
   if (error instanceof Error && Object.isExtensible(error))
-    Object.defineProperty(error, source, { value: find, configurable: true });
+    Object.defineProperty(error, source, { value: mismatch, configurable: true });
 }
+/** Undefined when the matcher couldn't say for sure what differs. */
+export const mismatchOf = (error: unknown) =>
+  error instanceof Error ? (error as { [source]?: Mismatch })[source] : undefined;
 /** For an error that takes the place of the one from the matcher, and has its message. */
 export function passMismatch(from: unknown, to: Error) {
-  const find = findOf(from);
-  if (find) noteMismatch(to, find);
-}
-/** Undefined when nothing can be said for sure. It must never replace the failure itself, so it doesn't throw. */
-export function mismatchOf(error: unknown): Mismatch | undefined {
-  try {
-    return findOf(error)?.();
-  } catch {
-    return undefined;
-  }
+  const mismatch = mismatchOf(from);
+  if (mismatch) noteMismatch(to, mismatch);
 }
 
 /** The path as code would have it, such as `skipped[0].name`. */

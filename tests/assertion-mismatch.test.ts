@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { assertionScope } from '../src/assertion-scope.js';
-import { expect as circuitExpect, InfrastructureError, runTrials } from '../src/index.js';
+import { expect as circuitExpect, functionAdapter, InfrastructureError, runAgent, runTrials } from '../src/index.js';
 import { redactRecord, type Redaction } from '../src/redaction.js';
 import { loadReport, pairReports, parseReport } from '../src/report.js';
 import { terminal, type RunReport } from '../src/run-report.js';
@@ -186,25 +186,138 @@ describe('the first difference', () => {
   });
 
   test('leaves the failure as it is when it cannot be read', async () => {
-    let broken = false;
+    let reads = 0;
+    let allowed = Infinity;
     const actual = {
       get name() {
-        if (broken) throw Error('unreadable');
+        if (++reads > allowed) throw Error('unreadable');
         return 'x';
       },
     };
-    const { trials } = await runChecks([
-      () => {
-        try {
-          circuitExpect(actual).toEqual({ name: 'y' });
-        } catch (error) {
-          broken = true;
-          throw error;
-        }
-      },
-    ]);
+    const check = () => circuitExpect(actual).toEqual({ name: 'y' });
+    // As often as the matcher itself needs it, and not once more.
+    expect(check).toThrow('to deeply equal');
+    allowed = 2 * reads;
+    const { trials } = await runChecks([check]);
+    expect(reads).toBeGreaterThan(allowed);
     expect(trials[0]).toMatchObject({ verdict: 'fail', error: expect.stringContaining('to deeply equal') });
     expect(trials[0]).not.toHaveProperty('mismatch');
+  });
+});
+
+/** Runs a check that fails, and then changes what it compared. */
+const thenChange = (check: () => void, change: () => void) => () => {
+  try {
+    check();
+  } finally {
+    change();
+  }
+};
+describe('values that change after the assertion', () => {
+  const available = (name: string): any => ({ status: 'available', room: { name } });
+
+  test.each([
+    ['another value', 'Cedar'],
+    ['the expected one', 'Ash'],
+  ])('are shown as they were when the actual one becomes %s', async (_, later) => {
+    const result = available('Suite 4');
+    const report = await runChecks([
+      thenChange(
+        () => circuitExpect(result).toMatchObject(available('Ash')),
+        () => (result.room.name = later),
+      ),
+    ]);
+    expect(result.room.name).toBe(later);
+    const mismatch = {
+      matcher: 'toMatchObject',
+      path: ['room', 'name'],
+      expected: value('Ash'),
+      actual: value('Suite 4'),
+    };
+    expect(report.trials[0]).toMatchObject({ verdict: 'fail', mismatch });
+    // The same for people, and in a file.
+    expect(terminal(asCase(report))).toMatch(/Property\s+room\.name\n\s+Expected\s+"Ash"\n\s+Actual\s+"Suite 4"/);
+    const read = parseReport(JSON.parse(JSON.stringify(asCase(report))));
+    expect(read.cases[0]!.trials[0]!.attempts[0]!.mismatch).toEqual(mismatch);
+  });
+
+  test('are shown as they were when the expected one changes', async () => {
+    const expected = available('Ash');
+    const mismatch = await mismatchOf(
+      thenChange(
+        () => circuitExpect(available('Suite 4')).toMatchObject(expected),
+        () => (expected.room.name = 'Cedar'),
+      ),
+    );
+    expect(mismatch).toMatchObject({ path: ['room', 'name'], expected: value('Ash'), actual: value('Suite 4') });
+  });
+
+  test.each<[string, (lookups: unknown[]) => void]>([
+    ['is cleared', (lookups) => (lookups.length = 0)],
+    ['is reordered', (lookups) => lookups.reverse()],
+  ])('are shown as they were when a list %s', async (_, change) => {
+    const lookups = [{ room: 'Cedar' }, { room: 'Birch' }];
+    const mismatch = await mismatchOf(
+      thenChange(
+        () => circuitExpect(lookups).toEqual([{ room: 'Birch' }]),
+        () => change(lookups),
+      ),
+    );
+    expect(mismatch).toMatchObject({ path: [0], expected: missing, actual: value({ room: 'Cedar' }) });
+  });
+
+  test('stay masked', async () => {
+    const actual = { user: { token: 'sentinel-one' } };
+    const mismatch = await mismatchOf(
+      thenChange(
+        () => circuitExpect(actual).toEqual({ user: { token: 'sentinel-two' } }),
+        () => (actual.user = 'sentinel-three' as never),
+      ),
+    );
+    expect(mismatch).toEqual({
+      matcher: 'toEqual',
+      path: ['user', 'token'],
+      expected: value('[REDACTED]'),
+      actual: value('[REDACTED]'),
+    });
+  });
+
+  test('are shown as they were when the check is inside the agent', async () => {
+    const seen = available('Suite 4');
+    const agent = functionAdapter(
+      thenChange(
+        () => circuitExpect(seen).toMatchObject(available('Ash')),
+        () => (seen.room.name = 'Cedar'),
+      ),
+    );
+    const { trials } = await runTrials(async (env) => void (await runAgent(agent, { input: null }, env)), {
+      trials: 1,
+    });
+    expect(trials[0]).toMatchObject({ verdict: 'fail', mismatch: { actual: value('Suite 4') } });
+  });
+
+  test('leave nothing behind when the test catches the failure', async () => {
+    const report = await runChecks([
+      () => circuitExpect(() => circuitExpect(available('x')).toEqual(available('y'))).toThrow('to deeply equal'),
+    ]);
+    expect(report).toMatchObject({ verdict: 'pass', planned: 1, passed: 1, failed: 0 });
+    expect(report.trials[0]!.attempts).toHaveLength(1);
+    expect(JSON.stringify(report)).not.toContain('"mismatch":');
+  });
+
+  test('are only looked at in a trial, and only after a failure', async () => {
+    let looks = 0;
+    const counted = { asymmetricMatch: (actual: unknown) => (looks++, actual === 'x') };
+    const check = (actual: string) => () => circuitExpect({ a: actual }).toEqual({ a: counted });
+    check('x')();
+    const forPass = looks;
+    looks = 0;
+    expect((await runChecks([check('x')])).verdict).toBe('pass');
+    expect(looks).toBe(forPass);
+    looks = 0;
+    expect(check('y')).toThrow();
+    // Outside a trial nothing keeps the difference, so nothing asks the matcher again.
+    expect(looks).toBe(forPass);
   });
 });
 

@@ -4,11 +4,14 @@
 //
 // The matcher itself decides here too: whether two parts differ is what it says about them alone. That keeps
 // partial matches, asymmetric matchers and the project's equality testers right.
+//
+// It happens while the matcher fails, because a cleanup can change both values right after. Only a trial keeps
+// the result, so a failure anywhere else costs nothing more.
 import { inspect, isDeepStrictEqual } from 'node:util';
 import { chai } from 'vitest';
 import { assertionScope } from './assertion-scope.js';
 import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
-import { noteMismatch, type Mismatch, type MismatchSide } from './mismatch.js';
+import { noteMismatch, trialScope, type Mismatch, type MismatchSide } from './mismatch.js';
 import { snapshot } from './plain-json.js';
 import { hasMask, redact, redactMatcher, type Redaction } from './redaction.js';
 
@@ -241,20 +244,20 @@ function toMismatch(matcher: string, { path, expected, actual }: Difference, opt
 
 const names = ['toEqual', 'toStrictEqual', 'toMatchObject', 'toHaveProperty', 'toHaveLength', 'toBe'] as const;
 /**
- * On chai's prototype: how each copy of Circuit in this worker finds the redaction of the running trial. A
- * worker can load Circuit again for the next test file, but wraps the matchers once.
+ * On chai's prototype: how each copy of Circuit in this worker finds its running trial, with the redaction of
+ * it. A worker can load Circuit again for the next test file, but wraps the matchers once.
  */
-const settings = Symbol.for('circuit-cli.mismatch.settings');
-type FindRedaction = () => Redaction | undefined;
+const trials = Symbol.for('circuit-cli.mismatch.trials');
+type FindTrial = () => { redaction?: Redaction } | undefined;
 
 /** Makes the matchers note what they compared when they fail. Nothing else about them changes. */
 export function noteMismatches() {
   const prototype = chai.Assertion.prototype as unknown as Record<string | symbol, unknown>;
-  const findRedaction: FindRedaction = () => assertionScope.getStore()?.redaction;
-  const others = prototype[settings] as FindRedaction[] | undefined;
-  if (others) return void others.push(findRedaction);
-  const copies = [findRedaction];
-  Object.defineProperty(prototype, settings, { value: copies });
+  const findTrial: FindTrial = () => trialScope.getStore() && { redaction: assertionScope.getStore()?.redaction };
+  const others = prototype[trials] as FindTrial[] | undefined;
+  if (others) return void others.push(findTrial);
+  const copies = [findTrial];
+  Object.defineProperty(prototype, trials, { value: copies });
   const matchers = Object.fromEntries(names.map((name) => [name, prototype[name]])) as Record<string, Matcher>;
   for (const name of names)
     chai.util.overwriteMethod(prototype, name, (original: Matcher) => {
@@ -262,16 +265,16 @@ export function noteMismatches() {
         try {
           return original.apply(this, args);
         } catch (error) {
+          const trial = copies.map((find) => find()).find((found) => found);
           // A negated matcher fails because nothing differs.
-          if (!chai.util.flag(this, 'negate')) {
-            const actual = chai.util.flag(this, 'object') as unknown;
-            // Only the copy that runs this trial has any.
-            const redaction = copies.map((find) => find()).find((found) => found);
-            noteMismatch(error, () => {
-              const difference = differenceOf(name, matchers, actual, args);
-              return difference && toMismatch(name, difference, redaction);
-            });
-          }
+          if (trial && !chai.util.flag(this, 'negate'))
+            try {
+              const difference = differenceOf(name, matchers, chai.util.flag(this, 'object'), args);
+              const mismatch = difference && toMismatch(name, difference, trial.redaction);
+              if (mismatch) noteMismatch(error, mismatch);
+            } catch {
+              // Whatever stops the search, the failure itself is what the test has to see.
+            }
           throw error;
         }
       };

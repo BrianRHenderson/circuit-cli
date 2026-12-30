@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ExecutionError } from './core.js';
 import { createEnvironment, type Environment, type MaybePromise } from './controllers.js';
 import { modelUsage, evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
-import { mismatchOf, type Mismatch } from './mismatch.js';
+import { mismatchOf, trialScope, type Mismatch } from './mismatch.js';
 import { InfrastructureError, hasDeclaredOutage } from './outages.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
@@ -45,7 +45,7 @@ export interface Attempt {
   critical: boolean;
   error?: string;
   /**
-   * Where a failed Vitest matcher saw the first difference, redacted. `error` has the matcher's message,
+   * Where a failed Vitest matcher saw the first difference at that time, redacted. `error` has the matcher's message,
    * which can shorten both values until they look the same. Absent when no part of a value is to blame.
    */
   mismatch?: Mismatch;
@@ -369,11 +369,11 @@ export async function runTrials(
             options.timeout,
           );
         await raceAbort(
-          (async () => {
+          trialScope.run(true, async () => {
             await options.setup?.(env);
             signal.throwIfAborted();
             await callback(env, trial);
-          })(),
+          }),
           signal,
         );
         if (fault !== undefined) throw fault;
