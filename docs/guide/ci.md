@@ -441,7 +441,7 @@ The [`examples/model-acceptance`](https://github.com/BrianRHenderson/circuit-cli
 
 | File | Content |
 | --- | --- |
-| `workload.ts` | What has to be there: two models and ten scenarios, each with its case ID, title, fixture hash and three trials |
+| `workload.ts` | What has to be there: two models and ten scenarios, each with its case ID, title, fixture hash, three trials and at most one retry for each |
 | `rooms.circuit.test.ts`, `scenarios.ts` | The suite: the ten live tests, and offline tests that need no model |
 | `accept.ts` | Runs the suite once for each model, one after the other, then checks |
 | `check.ts` | The rules |
@@ -467,7 +467,7 @@ node examples/model-acceptance/accept.ts --check <folder> --revision <full commi
 | `3` | No failure is proven, but evidence is missing or doesn't fit, such as another commit, a mocked trial or an old report |
 | `2` | The script couldn't start |
 
-It is stricter than the suite on purpose. One failed trial is enough, whatever `minPassRate` allows. The first process of a model counts, even when a later one passes. A retry stays part of its trial. Offline tests are never counted as trials, but one that didn't pass gives `3`.
+It is stricter than the suite on purpose. One failed trial is enough, whatever `minPassRate` allows. The first process of a model counts, even when a later one passes. A retry stays part of its trial, and is only possible after an outage. Offline tests are never counted as trials, but one that didn't pass gives `3`.
 
 `reasons` in `acceptance.json` names each problem with its model, case and trial, and what was expected and found. `field` names the value in the report's summary or in `runs.json`. It has no inputs, outputs or error messages of the agent. The reports next to it do.
 
@@ -481,6 +481,7 @@ Each reason has a `kind`. A trial is `failed` only with the evidence that a pass
 | The reply was cut off, or the server refused to answer | `incomplete` | `3` |
 | An offline test failed, and all 60 live trials passed | `incomplete` | `3` |
 | A failed trial that was mocked, or ran on another commit or with another model | `incomplete` | `3` |
+| A failed trial in the report of a process that never started, or in the evidence of another trial | `incomplete` | `3` |
 | One model failed, and evidence for something else is missing | both | `1` |
 
 In the last row the failure decides, because more evidence can't undo it. The other reasons are still listed.
@@ -490,6 +491,9 @@ In the last row the failure decides, because more evidence can't undo it. The ot
 - **The answer is complete.** A reply that was cut off can still be valid JSON with the right room. The example's agent uses [`wrapOpenAI`](/guide/wrapping-agents#openai-and-anthropic-sdk-agents), which reads `finish_reason`. Only `stop` counts here, because the agent offers no tools. With `length`, `content_filter`, an unknown reason or none, the trial is an error and the reason is `interrupted`. OpenAI's API requires the field, and Ollama sends it with each finished reply. For a server that leaves it out, change the client in `ollama.ts`, and only if you know how that server reports a reply that was cut off.
 - **The report's summary fits its trials.** `loadReport` counts the trials itself and leaves out the numbers that the file has for them. The example compares both, for each case, and refuses a difference as `inconsistent-counts`.
 - **`runs.json` has one process for each declared model, and no other.** Each has an exit code or a signal, not both, and ended after it was launched. The second one started after the first had ended.
+- **Each process started.** One with neither an exit code nor a signal didn't, so a report under its name is from something else: `report-unlaunched`. It counts for nothing, neither as a pass nor as a failure. A process that a signal ended did start. The report is written after the last trial, so a failed trial in it still counts as one.
+- **Each trial has evidence of its own.** Circuit gives every attempt and every agent run a new ID. When one stands in two places, of one model or of both, the reasons are `reused-attempt` and `reused-execution`. None of these trials counts, because nothing says where the evidence belongs. The same answer in every trial is fine, and so are several agent runs in one trial.
+- **The attempts before a retry are possible.** There can't be more than `retries` allows (`too-many-attempts`), and Circuit only repeats a trial after an outage. An attempt that ended in another way is an `earlier-attempt`: a pass, a failure, an interrupted reply, a critical violation, a refused setup, a failed cleanup, or a completed run. The report doesn't say what caused an error, so one that shows none of these is accepted as an outage. For a suite that runs the agent twice in one test, or catches its errors, look at `noOutage` in `check.ts` first.
 
 A provider that names its model in the reply has to name the one that was asked for. One that says nothing is still accepted, and `reportedAs` is then empty: the report shows which model was requested, not which one answered.
 
@@ -497,7 +501,7 @@ A provider that names its model in the reply has to name the one that was asked 
 
 Keep `workload.ts` apart from the suite, and don't generate one from the other. A scenario that is deleted would then vanish from both.
 
-The case IDs and fixture hashes are `id` and `report.fixtureHash` of each case in a JSON report. An ID depends on the test file's place next to `circuit.config.ts` and on `caseId`, and a hash on the whole fixture. When either changes, the check stops and shows the new hash. Look at what changed before you copy it.
+The case IDs and fixture hashes are `id` and `report.fixtureHash` of each case in a JSON report. An ID depends on the test file's place next to `circuit.config.ts` and on `caseId`, and a hash on the whole fixture. When either changes, the check stops and shows the new hash. Look at what changed before you copy it. Write down `trials` and `retries` as the suite has them.
 
 ### Checking a version before its release
 

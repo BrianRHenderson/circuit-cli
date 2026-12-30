@@ -6,6 +6,7 @@ import {
   pairReports,
   parseReport,
   type Execution,
+  type SavedAttempt,
   type SavedCase,
   type SavedReport,
   type SavedTrial,
@@ -46,6 +47,8 @@ export interface Reason {
   field?: string;
   expected?: string | number | null;
   observed?: string | number | null;
+  /** The ID of the attempt or the execution that the reason is about. */
+  evidence?: string;
 }
 interface Count {
   expected: number;
@@ -88,6 +91,15 @@ export interface Acceptance {
 type Detail = Partial<Omit<Reason, 'code' | 'message'>>;
 type Reject = (code: string, message: string, detail?: Detail) => void;
 
+/** The first process of one model, and its report. */
+interface Opened {
+  model: string;
+  process?: Process;
+  /** Absent when the file can't be used, or can't be from this process. */
+  loaded?: Loaded;
+  result: ModelResult;
+  reject: Reject;
+}
 /** What the check found for one model. */
 interface Side {
   result: ModelResult;
@@ -297,23 +309,95 @@ const refusedAnswer = ({ status, events }: Execution) =>
 const reportedModels = ({ events }: Execution) =>
   events.flatMap((event) => (event.type === 'model.responded' && event.usage.model ? [event.usage.model] : []));
 
+/** The attempts and executions that stand for more than one trial, by the trials that have them. */
+type Reused = Map<SavedTrial, { code: string; message: string; evidence?: string }[]>;
+
+/**
+ * Circuit gives each attempt and each execution an ID of its own, whatever the model answers. When two
+ * trials have the same one, nothing says which of them it belongs to, so it's evidence for neither.
+ */
+function findReused(sides: readonly Opened[], { scenarios }: Workload): Reused {
+  const uses = new Map<
+    string,
+    { code: string; message: string; id: string; attempts: number; trials: Set<SavedTrial> }
+  >();
+  // One attempt can have several executions, or one that the test added again. Each counts once here.
+  const add = (code: string, message: string, trial: SavedTrial, ids: string[]) => {
+    for (const id of new Set(ids)) {
+      const use = uses.get(code + id) ?? { code, message, id, attempts: 0, trials: new Set() };
+      use.attempts++;
+      use.trials.add(trial);
+      uses.set(code + id, use);
+    }
+  };
+  const declared = new Set(scenarios.map(({ id }) => id));
+  for (const { model, process, loaded } of sides) {
+    // What proves nothing by itself can't make the evidence of the other model doubtful either.
+    if (!process?.sound || !loaded) continue;
+    for (const { id, trials } of loaded.report.cases.filter((saved) => declared.has(saved.id)))
+      for (const trial of trials)
+        for (const { trialId, records } of trial.attempts) {
+          const own = records.filter((record) => record.testId === id);
+          if (own.some(({ provenance }) => provenance.requestedModel !== model)) continue;
+          add('reused-attempt', 'The attempt is there more than once.', trial, [trialId]);
+          const executions = own.map((record) => record.id);
+          add('reused-execution', 'The agent run is in more than one attempt.', trial, executions);
+        }
+  }
+  const reused: Reused = new Map();
+  for (const { code, message, id, attempts, trials } of uses.values())
+    if (attempts > 1)
+      for (const trial of trials) {
+        // By its form: a report can have any text in this place.
+        const evidence = /^[0-9a-f-]{36}$/.test(id) ? { evidence: id } : {};
+        reused.set(trial, [...(reused.get(trial) ?? []), { code, message, ...evidence }]);
+      }
+  return reused;
+}
+
+/**
+ * What shows that Circuit didn't try again after this attempt. It does so after an outage only, and the
+ * report doesn't say what an error was, so an attempt with nothing here can still have been another error.
+ * The last three rely on the suite: its test runs the agent once and catches nothing.
+ */
+function noOutage({ verdict, critical, evidence, evidenceError, cleanupErrors, records }: SavedAttempt, id: string) {
+  if (verdict !== 'error') return verdict;
+  if (critical) return 'critical violation';
+  if (evidence === 'blocked') return 'refused setup';
+  if (cleanupErrors.length) return 'failed cleanup';
+  if (evidenceError) return 'evidence error';
+  for (const { testId, status, events } of records) {
+    if (testId !== id) continue;
+    if (status === 'completed' || status === 'cancelled') return status + ' run';
+    const last = events.at(-2);
+    if (last?.type === 'model.failed' && last.error.name === 'ModelInterruptedError') return 'interruption';
+  }
+  return undefined;
+}
+
 /** The commit, and what is known about its files when they aren't certain to be unchanged. */
 function revisionOf({ provenance: { gitCommit, gitDirty } }: Execution) {
   if (gitCommit === null) return null;
   return gitCommit + (gitDirty === undefined ? ', files unknown' : gitDirty ? ', files changed' : '');
 }
 
+/** What the trials of one scenario are checked against. */
+interface Expectation {
+  /** The case's ID. */
+  id: string;
+  model: string;
+  revision: string;
+  retries: number;
+  reused: Reused;
+}
+
 /**
- * Checks one trial by its final attempt. How many attempts it took changes nothing. Returns whether the
+ * Checks one trial by its final attempt. The ones before it only have to be possible. Returns whether the
  * trial proves that the model failed: it needs the same evidence as one that passes.
  */
-function checkTrial(
-  { attempts, verdict }: SavedTrial,
-  id: string,
-  model: string,
-  revision: string,
-  report: Reject,
-): boolean {
+function checkTrial(trial: SavedTrial, expectation: Expectation, report: Reject): boolean {
+  const { attempts, verdict } = trial;
+  const { id, model, revision, retries, reused } = expectation;
   let usable = true;
   const reject: Reject = (...reason) => {
     usable = false;
@@ -324,9 +408,21 @@ function checkTrial(
   };
   for (const { mode } of attempts.flatMap((attempt) => attempt.records))
     compare('mode', "An agent run wasn't live.", 'live', mode);
-  // Circuit only retries an outage. After any other result, a pass would hide it.
-  for (const earlier of attempts.slice(0, -1))
-    compare('earlier-attempt', "The attempt before a retry wasn't an outage.", 'error', earlier.verdict);
+  if (attempts.length > retries + 1)
+    reject('too-many-attempts', 'The trial has more attempts than the workload allows.', {
+      expected: retries + 1,
+      observed: attempts.length,
+    });
+  // After anything but an outage, a pass would hide what happened first.
+  for (const earlier of attempts.slice(0, -1)) {
+    const observed = noOutage(earlier, id);
+    if (observed)
+      reject('earlier-attempt', "The attempt before a retry wasn't an outage.", {
+        expected: earlier.verdict === 'error' ? 'outage' : 'error',
+        observed,
+      });
+  }
+  for (const { code, message, evidence } of reused.get(trial) ?? []) reject(code, message, { evidence });
   // A test can add records that it made outside the trial. Those name another test.
   const records = attempts.at(-1)!.records.filter((record) => record.testId === id);
   if (!records.length) reject('missing-evidence', 'The final attempt has no record of an agent run.');
@@ -358,8 +454,7 @@ function checkTrial(
 function checkScenario(
   saved: SavedCase,
   required: RequiredScenario,
-  model: string,
-  revision: string,
+  expectation: Omit<Expectation, 'id' | 'retries'>,
   doubtful: boolean,
   reject: Reject,
 ): { counted: number; failed: boolean } {
@@ -385,7 +480,8 @@ function checkScenario(
     // One at most: the reader refuses a report in which a number repeats.
     const trial = saved.trials.find((item) => item.trial === number);
     if (!trial) rejectTrial('missing-trial', 'The trial has no outcome.');
-    else if (checkTrial(trial, saved.id, model, revision, rejectTrial) && trusted) failed = true;
+    else if (checkTrial(trial, { ...expectation, id: saved.id, retries: required.retries }, rejectTrial) && trusted)
+      failed = true;
     if (sound) counted++;
   }
   if (saved.verdict !== 'pass')
@@ -436,17 +532,17 @@ function sortCases(report: SavedReport, { scenarios }: Workload, model: string, 
   return { found, offline };
 }
 
-async function checkModel(
+/** Reads what a model's process left. Nothing in the report is judged yet. */
+async function openModel(
   model: string,
   processes: readonly Process[],
-  workload: Workload,
-  revision: string,
   directory: string,
   reasons: Reason[],
-): Promise<Side> {
+): Promise<Opened> {
   const own = processes.filter((item) => item.model === model);
   // The first one, so a later success can't take the place of a failure.
-  const { run, sound, exit } = own[0] ?? {};
+  const process = own[0];
+  const run = process?.run;
   const file = run && basename(run.report);
   // Without a sound process record, nothing says that the report shows what this model did.
   const reject: Reject = (code, message, detail) =>
@@ -457,7 +553,7 @@ async function checkModel(
       model,
       ...(file && { report: file }),
       ...detail,
-      ...(!sound && { kind: 'incomplete' }),
+      ...(!process?.sound && { kind: 'incomplete' }),
     });
   const result: ModelResult = {
     model,
@@ -469,16 +565,31 @@ async function checkModel(
     trials: 0,
     retries: 0,
   };
-  const side: Side = { result, live: new Set(), offline: [], circuit: new Set() };
   if (!own.length) reject('process-missing', 'Nothing says how the process for this model ended.');
   if (own.length > 1)
     reject('process-repeated', 'The model ran more than once.', { expected: 1, observed: own.length });
-  if (!run) return side;
-  const loaded = await readReport(directory, run, reject);
-  if (!loaded) return side;
+  const loaded = run && (await readReport(directory, run, reject));
+  if (loaded) result.reportStatus = loaded.report.exitCode;
+  // A process that a signal ended did start, and a report is written after the last trial.
+  if (loaded && run.status === null && run.signal === null) {
+    reject('report-unlaunched', "The process never started, so the report can't be from it.");
+    return { model, process, result, reject };
+  }
+  return { model, process, loaded, result, reject };
+}
+
+function checkModel(
+  { model, process, loaded, result, reject }: Opened,
+  workload: Workload,
+  revision: string,
+  reused: Reused,
+  reasons: readonly Reason[],
+): Side {
+  const side: Side = { result, live: new Set(), offline: [], circuit: new Set() };
+  if (!process?.run || !loaded) return side;
+  const { run, sound, exit } = process;
   const { report } = loaded;
   side.report = report;
-  result.reportStatus = report.exitCode;
   checkRun(run, report, reject);
   const doubtful = checkSummaries(loaded, workload, reject);
   const { found, offline } = sortCases(report, workload, model, reject);
@@ -487,7 +598,8 @@ async function checkModel(
   let failed = false;
   for (const { required, saved } of found) {
     const before = reasons.length;
-    const trials = checkScenario(saved, required, model, revision, doubtful.has(saved), (code, message, detail) =>
+    const expectation = { model, revision, reused };
+    const trials = checkScenario(saved, required, expectation, doubtful.has(saved), (code, message, detail) =>
       reject(code, message, { ...detail, case: required.caseId, id: saved.id }),
     );
     result.trials += trials.counted;
@@ -561,8 +673,16 @@ export async function checkAcceptance(workload: Workload, revision: string, dire
   const { models, scenarios } = workload;
   const reasons: Reason[] = [];
   const processes = await readProcesses(directory, workload, reasons);
-  const first = await checkModel(models[0]!, processes, workload, revision, directory, reasons);
-  const second = await checkModel(models[1]!, processes, workload, revision, directory, reasons);
+  const opened = [
+    await openModel(models[0]!, processes, directory, reasons),
+    await openModel(models[1]!, processes, directory, reasons),
+  ] as const;
+  // Before any trial is judged, because the same evidence can be in both reports.
+  const reused = findReused(opened, workload);
+  const [first, second] = [
+    checkModel(opened[0], workload, revision, reused, reasons),
+    checkModel(opened[1], workload, revision, reused, reasons),
+  ];
   const comparable = checkPairs(first, second, workload, reasons);
   const offline = [...first.offline, ...second.offline];
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -587,9 +707,9 @@ export async function checkAcceptance(workload: Workload, revision: string, dire
 /** One line for each problem of a model, because one cause can affect every trial. The JSON has them all. */
 function describeReasons(reasons: readonly Reason[]): string[] {
   const groups = new Map<string, Set<string>>();
-  for (const { kind, code, message, model, field, expected, observed, trial, ...where } of reasons) {
+  for (const { kind, code, message, model, field, expected, observed, evidence, trial, ...where } of reasons) {
     const values = expected === undefined ? '' : ` Expected ${expected}, got ${observed ?? 'nothing'}.`;
-    const line = `  ${kind} ${code}${model ? ` (${model})` : ''}: ${field ? `${field}: ` : ''}${message}${values}`;
+    const line = `  ${kind} ${code}${model ? ` (${model})` : ''}: ${field ? `${field}: ` : ''}${message}${values}${evidence ? ` Its ID is ${evidence}.` : ''}`;
     const places = groups.get(line) ?? new Set();
     const name = where.case ?? where.id;
     if (name) places.add(name + (trial ? ` trial ${trial}` : ''));

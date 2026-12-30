@@ -14,6 +14,16 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2026-12-30: One trial needs evidence of its own (1.0.0-rc.5)
+
+A second review of [the acceptance example](#2026-12-30-accepting-two-models-is-an-example-100-rc5) found evidence that counted twice, or that couldn't exist. The rules in [the entry below](#2026-12-30-what-proves-that-a-model-failed-100-rc5) stand, and the library is unchanged.
+
+- **A trial's number says where it stands, and its IDs say what it is.** The reader refuses a number that repeats. But trial 2 could be copied to trial 3 with the number changed, and 59 runs were accepted as 60. Circuit makes a random ID for each attempt and each execution, so one ID in two places is a copy. Neither trial counts, as nothing says which one is the original, and neither proves a failure. Other trials of the case keep theirs. **Rejected:** comparing answers, because a good model gives the same one three times; and a check in `loadReport`, because a test can add one record to several trials for reference. Only records of the case's own test are compared.
+- **The IDs aren't a signature.** Someone who changes them too isn't noticed. The check finds mistakes in how evidence was put together, not a forgery.
+- **A process that never started has no report.** Neither an exit code nor a signal is how Node says so. The record is well-formed, and that was taken as enough, so a wrong answer in an old report became this run's failure. **A signal is different:** the process ran, and its report is written after the last trial and has to be from this launch, so a proven failure in it stands. The run is refused either way.
+- **The most attempts that a trial can have are in the declaration.** Read from the report, the limit would allow whatever is there.
+- **An error isn't an outage.** The report doesn't keep why Circuit tried again. So the example refuses the attempts that show something else, and accepts the rest. It uses fields only, never the text of a message ([rc.3](#2026-12-28-what-a-missing-result-means-100-rc3)). That an interrupted or a completed run can't come before a retry is true for its suite, where one test runs the agent once and catches nothing. **Rejected:** a public field with the reason for a retry, for one example.
+
 ## 2026-12-30: What proves that a model failed (1.0.0-rc.5)
 
 A review of [the acceptance example](#2026-12-30-accepting-two-models-is-an-example-100-rc5) found runs that it accepted or blamed on a model without the evidence. The decisions there stand. These add to them, and the library is unchanged.
