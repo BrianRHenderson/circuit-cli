@@ -155,7 +155,7 @@ export default defineConfig({
 npx circuit test --compare main --output json=reports/circuit.json
 ```
 
-Once `baselineChecks` is configured, every `circuit test` needs `--compare`, or `--save-baseline` to record a new baseline without checking it.
+Set `baselineChecks` in the project config. Circuit rejects it in `suiteTest` or individual test options because the CLI applies the rules to the whole run. Once configured, every `circuit test` needs `--compare`, or `--save-baseline` to record a new baseline without checking it.
 
 ### Rules
 

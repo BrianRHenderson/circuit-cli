@@ -103,6 +103,96 @@ unit.each([
   expect(redact(expected, rules)).toBe(expected);
 });
 
+unit.each([
+  [String.raw`{ password: 'a\\', apiKey: 'CANARY', id: 7 }`, "{ password: '[REDACTED]', apiKey: '[REDACTED]', id: 7 }"],
+  [String.raw`password: 'it\'s private', apiKey: 'CANARY'`, "password: '[REDACTED]', apiKey: '[REDACTED]'"],
+  ["password: 'cut off\napiKey: 'CANARY'", "password: '[REDACTED]\napiKey: '[REDACTED]'"],
+])('keeps adjacent credential boundaries in %j', (input, expected) => {
+  const result = redact(input);
+  expect(result).toBe(expected);
+  expect(redact(result)).toBe(expected);
+});
+
+unit('a closing quote on another line still protects a multiline key', () => {
+  const text = "privateKey: 'first line\nsecond line', id: 7";
+  expect(redact(text)).toBe("privateKey: '[REDACTED]', id: 7");
+});
+
+unit('a literal backslash before an encoded closing quote does not hide the next property', () => {
+  const payload = { apiKey: 'a\\', password: 'CANARY', label: 'unchanged' };
+  const sent = (object: typeof payload) => 'Sent ' + JSON.stringify(JSON.stringify(object));
+  expect(redact(sent(payload))).toBe(sent({ ...payload, apiKey: '[REDACTED]', password: '[REDACTED]' }));
+});
+
+unit('a custom key is not the suffix of a dotted or hyphenated assignment', () => {
+  const text = "pre-order: 'KEEP', pre.order: 'ALSO KEEP', order: 'HIDE'";
+  expect(redact(text, { keys: ['order'] })).toBe("pre-order: 'KEEP', pre.order: 'ALSO KEEP', order: '[REDACTED]'");
+});
+
+unit('only whole configured names are masked in a judge packet', async () => {
+  const text = 'Result: {"purchase-order":"KEEP","pre.order":"ALSO KEEP","ORDER":"HIDE"}';
+  const record = await runAgent(() => text, { input: null });
+  let received: unknown;
+  await evaluate(
+    record,
+    'test',
+    {
+      async evaluate(packet, criterion) {
+        received = packet.output;
+        return {
+          criterion: criterion.criterion,
+          verdict: 'pass',
+          explanation: 'ok',
+          evidence: [{ eventId: packet.events[0]!.id }],
+          evaluator: { provider: 'local', model: 'fixed' },
+        };
+      },
+    },
+    { keys: ['order'] },
+  );
+  expect(received).toBe('Result: {"purchase-order":"KEEP","pre.order":"ALSO KEEP","ORDER":"[REDACTED]"}');
+});
+
+unit('literal numeric secrets in encoded JSON leave other values intact', () => {
+  const options = { secrets: ['1234'] };
+  const safe = redact('{"account":1234,"status":"approved","other":42}', options) as string;
+  expect(JSON.parse(safe)).toEqual({ account: '[REDACTED]', status: 'approved', other: 42 });
+  expect(redact(safe, options)).toBe(safe);
+  const untouched = ' { "account" : 9876 } ';
+  expect(redact(untouched, options)).toBe(untouched);
+});
+
+unit('a secret spanning JSON syntax cannot expose the raw text or break parsing', () => {
+  const text = '{"left":"part","right":"other"}';
+  const safe = redact(text, { secrets: ['part","right":"other'] }) as string;
+  expect(JSON.parse(safe)).toBe('[REDACTED]');
+});
+
+unit('credential patterns cannot merge keys in encoded JSON', async () => {
+  const text = '{"token=first":1,"token=second":2}';
+  expect(() => redact(text)).toThrow('merge object keys');
+  expect(JSON.parse(redact('{"token=first":1,"other":2}') as string)).toEqual({ 'token=[REDACTED]': 1, other: 2 });
+  const record = await runAgent(() => text, { input: null });
+  let called = false;
+  await expect(
+    evaluate(record, 'test', {
+      async evaluate() {
+        called = true;
+        throw Error('unexpected judge call');
+      },
+    }),
+  ).rejects.toThrow('merge object keys');
+  expect(called).toBe(false);
+  const dir = await mkdtemp(join(tmpdir(), 'redaction-'));
+  try {
+    const path = join(dir, 'record.json');
+    await expect(saveExecution(record, path)).rejects.toThrow('merge object keys');
+    await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 unit('masking text inside encoded JSON leaves valid JSON', () => {
   const text = JSON.stringify({ a: "token=abc and password: 'cut off", b: "it's useful" });
   const safe = redact(text) as string;

@@ -75,7 +75,7 @@ const files = {
   'secrets.case.js': `
     import { defineAdapter, expect, InfrastructureError, test } from './dist/index.js';
     const input = {
-      question: 'Where is my parcel?', apiKey: 'KEY-MARKER one', customerNote: 'KEY-MARKER two',
+      question: 'Where is my parcel?', apiKey: 'KEY-MARKER ONE-TAIL', customerNote: 'KEY-MARKER TWO-TAIL',
       message: 'I am EXPLICIT-MARKER',
     };
     const told = 'Refused by the shop: ' + JSON.stringify(input);
@@ -85,7 +85,7 @@ const files = {
     });
     test('compared', async ({ run }) => {
       const { output } = await run((value) => value, { input });
-      expect({ customerNote: output.customerNote }).toEqual({ customerNote: 'KEY-MARKER three' });
+      expect({ customerNote: output.customerNote }).toEqual({ customerNote: 'KEY-MARKER THREE-TAIL' });
     });
     test('agent', ({ run }) => run(() => { throw Error(told); }, { input }));
     test('outage', ({ run }) => run(() => { throw new InfrastructureError(told); }, { input }));
@@ -217,6 +217,7 @@ test('neither kind of secret leaves a failed run, and the reason for the failure
     saved: saved.join('\n'),
   };
   for (const [name, text] of Object.entries(outputs)) expect(text, name).not.toMatch(/(KEY|EXPLICIT)-MARKER/);
+  for (const [name, text] of Object.entries(outputs)) expect(text, name).not.toMatch(/(ONE|TWO|THREE)-TAIL/);
   for (const name of ['stdout', 'json', 'junit', 'saved'] as const) {
     expect(outputs[name], name).toContain('Refused by the shop');
     expect(outputs[name], name).toContain('Where is my parcel?');

@@ -170,6 +170,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { caseId: explicitId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     if (suite.runBudget || local.runBudget) throw Error('runBudget must be configured at project scope.');
+    if (suite.baselineChecks || local.baselineChecks)
+      throw Error('baselineChecks must be configured at project scope.');
     if (suite.state || local.state) throw Error('state must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');

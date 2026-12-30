@@ -14,7 +14,12 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
-## 2026-12-29: What text can hide (1.0.0)
+## 2026-12-30: Redacting encoded values and enforcing baseline rules (1.0.0-rc.4)
+
+- **Never edit serialized JSON in place.** This replaces the final text pass in [What text can hide](#2026-12-29-what-text-can-hide-100-rc4). Even a match that stays between quotes can merge two keys, and a literal account number could leave an unquoted mask. Mask keys before checking for collisions and replace matching non-string values in encoded JSON with a string. A remaining literal across JSON syntax costs the whole encoded document. Keeping part of it could expose the secret or silently drop a field.
+- **Baseline checks belong to the project.** The CLI opens the baseline before collecting individual tests and applies one set of rules to the run. Suite and test options used to accept checks the comparison never saw. Reject them, as for `runBudget`, so an unenforced rule cannot give a green build. Supporting per-test rules would also need a policy for missing cases. See [the 1.x rule for missed failures](#2026-12-23-what-1x-keeps-100-rc1).
+
+## 2026-12-29: What text can hide (1.0.0-rc.4)
 
 - **Redaction finds a property inside text by its name and its quotes.** Vitest writes `{ apiKey: 'a b' }` into the message of a failed assertion, and an app may put JSON into an error. The rules saw neither, or masked only up to the first space. The project's own `keys` need the quotes, around the value or the name. **Rejected:** masking what follows such a name in prose, because a key like `order` would then take words from the answers that judges read; and remembering each value under a sensitive key to mask it everywhere, because a short value such as `1` would then blank the whole report. A bare value in text stays a job for `secrets`.
 - **Encoded JSON is masked value by value.** The rules for text ran over the whole string too, and could cut off its end. Now only rules that can't cross a quote do.

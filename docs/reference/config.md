@@ -74,7 +74,7 @@ See [Budgets and timeouts](/guide/budgets).
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `reporters` | `('terminal' \| 'json' \| 'junit')[]` | `['terminal']` | What is printed: one of these, unless the others have a file. See [Reporters](/reference/cli#reporters). |
-| `baselineChecks` | object | none | Regression rules. See [CI and baselines](/guide/ci#regression-checks). |
+| `baselineChecks` | object | none | Project-wide regression rules. See [CI and baselines](/guide/ci#regression-checks). |
 
 ## Precedence
 
@@ -94,7 +94,7 @@ Three kinds of setting merge instead of overriding:
 
 CLI flags win even over a value a test sets itself, so `--trials 10` also runs a test that pins `trials: 1` ten times. The terminal report flags each such test (`CLI trials 10 replaced the test's 1`), and the JSON report lists them under `cliOverrides`.
 
-Discovery and reporting settings (`include`, `exclude`, `fileConcurrency`, `reporters`, `directory`) apply to the whole CLI run, so set them in the config file. `runBudget` and `fileConcurrency` can only be set there (or, for `fileConcurrency`, with its flag): setting them in `suiteTest` or test options is an error.
+Set discovery and reporting options (`include`, `exclude`, `reporters`, `directory`) in the config file for the whole CLI run. Circuit rejects `baselineChecks`, `runBudget`, `fileConcurrency` and `state` in `suiteTest` or test options. Set them in the project config. You can also pass `--file-concurrency` on the command line.
 
 ## Settings that a comparison watches
 
@@ -120,7 +120,7 @@ test('tightens them', { trials: 10, budget: { modelCalls: 2 } }, async ({ run })
 
 The returned function also has `skip`, `only`, `concurrent`, `each`, `for` and `todo`, like Vitest's `test`.
 
-Individual tests accept every config option above except `runBudget`, `fileConcurrency` and `state`, plus:
+Individual tests can set execution and trial options (except `fileConcurrency`), `budget`, `testBudget`, `artifacts`, `directory`, `redaction` and `evaluation`. They also accept the following options.
 
 | Option | Description |
 | --- | --- |

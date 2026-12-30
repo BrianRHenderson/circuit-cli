@@ -1,6 +1,6 @@
 // Packs Circuit once, and checks that tarball as its users get it: `npm run test:package`.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { npm, parseStdout, root, spawnNode, withFolder } from './packed.mjs';
@@ -27,9 +27,6 @@ const check = (script, tarball) =>
 
 await withFolder('package', async (dir) => {
   const [packed] = parseStdout(spawnNode(npm, ['pack', '--json', '--pack-destination', dir], root));
-  // Git hides CRLF line endings in a checkout. They would change the archive, so it wouldn't be the one CI tested.
-  for (const { path } of packed.files)
-    assert.ok(!(await readFile(join(root, path))).includes('\r'), path + ' has CRLF line endings. Check it out again.');
   // Derive the expected output from source so stale dist files cannot bless themselves.
   const expected = ['LICENSE', 'README.md', 'package.json'];
   for (const file of await readdir(join(root, 'src'), { recursive: true })) {
@@ -38,8 +35,15 @@ await withFolder('package', async (dir) => {
     expected.push(base + '.js', base + '.d.ts');
   }
   assert.deepEqual(packed.files.map((file) => file.path).sort(), expected.sort(), 'Unexpected npm package contents');
-  console.log(`Packed ${packed.filename} with the ${expected.length} expected files\n${packed.integrity}`);
   const tarball = join(dir, packed.filename);
+  // A postpack hook can change the checkout. Inspect the bytes the consumers will install.
+  execFileSync('tar', ['-xzf', tarball, '-C', dir]);
+  for (const path of expected)
+    assert.ok(
+      !(await readFile(join(dir, 'package', path))).includes('\r'),
+      path + ' has CRLF line endings. Check it out again.',
+    );
+  console.log(`Packed ${packed.filename} with the ${expected.length} expected files\n${packed.integrity}`);
   // Both finish before the tarball is removed.
   const results = await Promise.allSettled([
     check('packed-consumer.mjs', tarball),

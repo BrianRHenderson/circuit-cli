@@ -74,7 +74,11 @@ const cleaned = redact(anyJson, options);
 await evaluate(record, 'Explains the deadline', evaluator, options);
 ```
 
-Circuit also checks keys inside complete JSON objects and arrays encoded as strings, including tool arguments and tool results. If an object in that string repeats a key, Circuit masks the entire encoded value because parsing can hide the earlier value. In other text, such as the message of a failed assertion, it finds a property by its name and the quotes. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
+Circuit also checks keys inside complete JSON objects and arrays encoded as strings, including tool arguments and tool results. If an object in that string repeats a key, Circuit masks the entire encoded value because parsing can hide the earlier value. If masking creates a duplicate key, Circuit throws.
+
+Inside encoded JSON, a literal secret matching part of a number, boolean or `null` replaces that whole value with the string `"[REDACTED]"`. If a literal still matches the serialized JSON, for example across two properties, Circuit replaces the entire document with the JSON string `"[REDACTED]"`.
+
+In other text, such as the message of a failed assertion, Circuit finds a property by its name and the quotes. A rule for `order` leaves `"purchase-order"` alone. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
 
 `safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
 
