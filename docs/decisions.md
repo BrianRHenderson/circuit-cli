@@ -14,6 +14,13 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
+
+- **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.
+- **Node 24 is tested too.** `engines` allows it, so it has to be. This replaces the list of versions in [0.52.0](#2026-12-23-vitest-5-0520).
+- **Formatting and lint run once, on Linux.** They don't depend on the system or on Node. Types, tests and the package do.
+- **Verify builds the docs, and the Docs workflow only publishes them.** Its deployment showed as skipped on every pull request.
+
 ## 2026-12-30: The config folder has the name that Vite gives it (1.0.0-rc.5)
 
 - **`projectRoot` uses `realpathSync.native`, also without a config file.** This narrows [Test IDs start at the config folder](#2026-12-22-what-identifies-a-test-and-its-settings-0360). Test files get their paths from Vite's root, where a short Windows name such as `RUNNER~1` is replaced. `realpathSync` keeps it, so the path between the two went up to `C:\Users` and down again, and the ID changed with the place of the project. The two calls look alike, and only Windows shows the difference.

@@ -1,10 +1,8 @@
 name: Docs
 on:
-  # Pushes to main only; branch pushes are covered by their pull_request run.
+  # Only what is published. For pull requests, Verify builds the site.
   push:
     branches: [main]
-    paths: ['docs/**', 'package.json', '.github/workflows/docs.yml']
-  pull_request:
     paths: ['docs/**', 'package.json', '.github/workflows/docs.yml']
   workflow_dispatch:
 permissions:
@@ -12,7 +10,7 @@ permissions:
 # One deployment at a time; a newer push replaces a queued one.
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest

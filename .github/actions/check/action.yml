@@ -1,0 +1,31 @@
+name: Check
+description: Checks Circuit and its package on one version of Node.
+inputs:
+  node:
+    description: The version of Node
+    required: true
+  run:
+    description: The check of the code. The default leaves out formatting and lint, which are the same on every version.
+    default: pnpm typecheck && pnpm test && pnpm build
+  shell:
+    description: The shell for every command
+    default: bash
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node }}
+    # Not Corepack: the one in Node 22.12.0 refuses pnpm's signature, and Node 26 has none.
+    - run: npm install --global $(node -p "require('./package.json').packageManager")
+      shell: ${{ inputs.shell }}
+    - id: install
+      run: pnpm install --frozen-lockfile
+      shell: ${{ inputs.shell }}
+    - run: ${{ inputs.run }}
+      shell: ${{ inputs.shell }}
+    # With the npm that comes with each Node, as most users have it. Also after a failed check, which says nothing
+    # about the package.
+    - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      run: npm run test:package
+      shell: ${{ inputs.shell }}
