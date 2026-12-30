@@ -2,10 +2,12 @@
 // cause once, and a summary closes the run. `verbose` prints every count and every
 // failed trial's timeline.
 import { isAbsolute, relative, sep } from 'node:path';
+import { countedCalls, groupTrials, trialsText } from './alike-trials.js';
 import type { Finding } from './matchers.js';
-import type { StateEntry } from './records.js';
+import { mismatchLines } from './mismatch.js';
+import type { Execution, StateEntry } from './records.js';
 import type { CaseReport, Comparison, RunReport } from './run-report.js';
-import type { summarizeAppeals } from './trials.js';
+import type { summarizeAppeals, TrialOutcome } from './trials.js';
 import { describeUnused } from './unused-scripts.js';
 
 export interface TerminalOptions {
@@ -153,11 +155,53 @@ function unusedScriptLines(report: Report): string[] {
       text,
   );
 }
+const MAX_CALLS = 10;
+/** The calls behind a failed count. The number alone doesn't show what the agent asked for. */
+function callLines(f: Finding, records: readonly Execution[]): string[] {
+  const calls = countedCalls(f, records);
+  const lines = calls
+    .slice(0, MAX_CALLS)
+    .map(({ sequence, name, input }) => `  event ${sequence} ${name} ${cut(JSON.stringify(input), STATE_WIDTH)}`);
+  return calls.length > MAX_CALLS ? [...lines, `  and ${calls.length - MAX_CALLS} more`] : lines;
+}
+/** Each run's events on one line, and the state that was read after it. */
+function recordLines(records: readonly Execution[], verbose: boolean): string[] {
+  return records.flatMap((r) => [
+    r.events.map((e) => e.sequence + ' ' + e.type + ('name' in e ? ' ' + e.name : '')).join(' → '),
+    ...(r.state ?? []).map((entry) => stateLine(entry, verbose)),
+  ]);
+}
+/** A failure that several trials share, once, and then what each of them left. */
+function groupLines(group: readonly TrialOutcome[]): string[] {
+  const attempts = group.map((t) => ({ trial: t.trial, ...t.attempts[0]! }));
+  const { verdict, error = '', mismatch, findings, records } = attempts[0]!;
+  const failed = findings.filter((f) => f.verdict !== 'pass');
+  const repeated = failed.some((f) => error.includes(f.explanation));
+  const runs = attempts.map((a) => recordLines(a.records, false));
+  const isSameRun = runs.every((run) => run.join('\n') === runs[0]!.join('\n'));
+  return [
+    ...`${trialsText(group)} ${verdict} ${repeated ? '' : error}`.trimEnd().split('\n'),
+    ...(mismatch ? mismatchLines(mismatch) : []).map((line) => '  ' + line),
+    ...failed.flatMap((f) => [...findingLines(f), ...callLines(f, records)]).map((line) => '  ' + line),
+    ...(isSameRun ? runs[0]! : []).map((line) => '    ' + line),
+    ...attempts.flatMap((a, index) => [
+      // Without a file, the run's ID finds it in the JSON report.
+      '  Trial ' + a.trial + (a.artifacts.length ? '' : a.records.map((r) => ' run ' + r.id).join()),
+      ...(isSameRun ? [] : runs[index]!).map((line) => '    ' + line),
+      ...a.artifacts.map((artifact) => '    Evidence ' + artifact),
+    ]),
+  ];
+}
 /** What went wrong in each failed attempt: the cause once, the trace and the evidence files. */
 function trialLines(report: Report, verbose: boolean): string[] {
   const lines: string[] = [];
   const single = report.planned === 1;
-  for (const t of report.trials)
+  for (const group of verbose ? report.trials.map((t) => [t]) : groupTrials(report.trials)) {
+    if (group.length > 1) {
+      lines.push(...groupLines(group));
+      continue;
+    }
+    const t = group[0]!;
     for (const a of t.attempts) {
       // A configuration error is printed once, grouped, above the trials. A trial blocked before it
       // collected anything has nothing more to show; one blocked part way through keeps the
@@ -179,28 +223,25 @@ function trialLines(report: Report, verbose: boolean): string[] {
           : single && !verbose
             ? ''
             : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
-        if (label || cause) lines.push((label + cause).trimEnd());
         const indent = label ? '  ' : '';
-        for (const f of findings) lines.push(...findingLines(f).map((line) => indent + line));
-        for (const r of a.records) {
-          lines.push(
-            indent +
-              '  ' +
-              r.events.map((e) => e.sequence + ' ' + e.type + ('name' in e ? ' ' + e.name : '')).join(' → '),
-          );
-          for (const entry of r.state ?? []) lines.push(indent + '  ' + stateLine(entry, verbose));
-        }
+        // Vitest's message can have a second line. With the difference below it, all of it has to line up.
+        if (label || cause) lines.push(...(a.mismatch ? (label + cause).split('\n') : [(label + cause).trimEnd()]));
+        if (a.mismatch) lines.push(...mismatchLines(a.mismatch).map((line) => indent + line));
+        for (const f of findings)
+          lines.push(...[...findingLines(f), ...callLines(f, a.records)].map((line) => indent + line));
+        lines.push(...recordLines(a.records, verbose).map((line) => indent + '  ' + line));
       }
       if (verbose || a.verdict !== 'pass') for (const artifact of a.artifacts) lines.push('Evidence ' + artifact);
     }
+  }
   return lines;
 }
 const STATE_WIDTH = 120;
+const cut = (text: string, width: number) => (text.length <= width ? text : text.slice(0, width - 1) + '…');
 /** One state entry as `state name value`. Compact mode shortens a long value. */
 function stateLine(entry: StateEntry, verbose: boolean) {
   const value = JSON.stringify(entry.value);
-  const shown = verbose || value.length <= STATE_WIDTH ? value : value.slice(0, STATE_WIDTH - 1) + '…';
-  return 'state ' + entry.name + ' ' + shown;
+  return 'state ' + entry.name + ' ' + (verbose ? value : cut(value, STATE_WIDTH));
 }
 /** One test as text: its verdict, then what a reader needs to understand it. */
 export function caseLines(c: CaseReport, options: TerminalOptions = {}): string[] {

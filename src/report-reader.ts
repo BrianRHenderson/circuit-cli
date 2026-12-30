@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Finding, Verdict } from './matchers.js';
+import type { Mismatch } from './mismatch.js';
 import { errorMessage, validateExecution, type Execution } from './records.js';
 import { checkCase, findDisagreements, type Disagreement } from './report-consistency.js';
 import { REPORT_VERSIONS } from './report-version.js';
@@ -32,6 +33,8 @@ export interface SavedAttempt {
   critical: boolean;
   /** Absent for a pass. For a blocked attempt, the reason is in the case's `configurationErrors`. */
   error?: string;
+  /** Where a failed Vitest matcher saw the first difference. Absent when it can't say, and before 1.0.0-rc.5. */
+  mismatch?: Mismatch;
   /** Set when the attempt failed because a value couldn't be recorded. */
   evidenceError?: SavedEvidenceError;
   cleanupErrors: string[];
@@ -128,12 +131,26 @@ const finding = z.looseObject({
   durationMs: z.number(),
   evaluation: evaluation.optional(),
 });
+const side = z.union([
+  z.object({ missing: z.literal(true) }),
+  z.object({ text: z.string(), cut: z.literal(true).optional() }),
+  // Last, because an object without a value is one of the others.
+  z.object({ value: z.json() }),
+]);
+const mismatch = z.object({
+  matcher: z.string(),
+  path: z.array(z.union([z.string(), z.number()])),
+  expected: side,
+  actual: side,
+});
 const attempt = z.looseObject({
   trialId: z.string(),
   verdict,
   configurationError: z.boolean().optional(),
   critical: z.boolean(),
   error: z.string().optional(),
+  // Only for people. A project's redaction can mask one of these names, and the report is still good.
+  mismatch: mismatch.optional().catch(undefined),
   // Not loose: only these are known to be free of the rejected value.
   evidenceError: z.object({ code: z.string(), path: z.string(), reason: z.string(), hint: z.string() }).optional(),
   cleanupErrors: z.array(z.string()),
@@ -199,12 +216,14 @@ function readRecord(value: unknown, where: string) {
 function readAttempt(saved: z.infer<typeof attempt>, where: string): SavedAttempt {
   const { trialId, verdict, configurationError, critical, error, evidenceError, cleanupErrors, findings, artifacts } =
     saved;
+  const { mismatch } = saved;
   const records = saved.records.map((record, index) => readRecord(record, `${where}.records.${index}`));
   return {
     trialId,
     verdict,
     critical,
     ...(error === undefined ? {} : { error }),
+    ...(mismatch && { mismatch }),
     ...(evidenceError && { evidenceError }),
     cleanupErrors,
     evidence: configurationError ? 'blocked' : records.length ? 'recorded' : 'missing',

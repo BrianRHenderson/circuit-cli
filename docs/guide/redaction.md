@@ -80,6 +80,8 @@ Inside encoded JSON, a literal secret matching part of a number, boolean or `nul
 
 In other text, such as the message of a failed assertion, Circuit finds a property by its name and the quotes. A rule for `order` leaves `"purchase-order"` alone. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
 
+The [first difference](/guide/assertions#what-a-failed-check-shows) of a failed check is redacted before it is shown or compared with other trials. A rule for a property needs its name, so Circuit applies it to the whole path. It shows where the property is, and `[REDACTED]` for both values. Names below a masked property aren't shown.
+
 `safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
 
 ## Limits
@@ -88,7 +90,7 @@ In other text, such as the message of a failed assertion, Circuit finds a proper
 Redaction is a safety net, not a guarantee. These can still leak:
 
 - free text that paraphrases a secret
-- a value in text without its property name, as in the message of `expect(record.output.customerEmail).toBe(…)`, and an object or array in text after a sensitive name. List the value in `secrets`
+- a value in text without its property name, as in the message and the difference of `expect(record.output.customerEmail).toBe(…)`, and an object or array in text after a sensitive name. List the value in `secrets`
 - derived values, like a hash or a substring of a secret
 - application logs and values your code sends outside the controlled path
 :::

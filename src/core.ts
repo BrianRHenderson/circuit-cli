@@ -16,6 +16,7 @@ import { buildExecution } from './execution/record.js';
 import { EventRecorder } from './execution/recorder.js';
 import { callTool } from './execution/tool-call.js';
 import { liveCapabilityMessage, MAX_TIMER_MS, raceAbort } from './internal.js';
+import { passMismatch } from './mismatch.js';
 import { OutageDetector } from './outages.js';
 import { mutableCopy } from './plain-json.js';
 import {
@@ -421,13 +422,17 @@ export async function runAgent<I, O>(
     metadata,
   });
   // The agent's own failure explains the run better than a state read that failed after it.
-  if (failure)
-    throw new ExecutionError(
+  if (failure) {
+    const error = new ExecutionError(
       failure.prefix + failure.error.message + (stateFailure ? '; reading state also failed: ' + stateFailure : ''),
       execution,
       failure.origin,
       failure.evidenceError,
     );
+    // A script or a mock can check what the agent sent.
+    passMismatch(failure.cause, error);
+    throw error;
+  }
   if (stateFailure)
     throw new ExecutionError('Reading state after the run failed: ' + stateFailure, execution, 'harness');
   return execution as CompletedExecution<I, O>;

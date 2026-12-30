@@ -326,6 +326,19 @@ They cover every attempt of every trial, retries included. The agent's numbers d
 
 An attempt that failed because a value couldn't be recorded has `evidenceError`, with the `path`, `reason` and `hint` from the [error](/reference/errors#executionerror). It never has the value.
 
+An attempt that ended with a failed Vitest matcher can have `mismatch`, the [first difference](/guide/assertions#what-a-failed-check-shows) that the matcher saw:
+
+```json
+{
+  "matcher": "toMatchObject",
+  "path": ["room", "name"],
+  "expected": { "value": "Ash" },
+  "actual": { "value": "Suite 4" }
+}
+```
+
+`path` has names as text and positions as numbers. A side has one of three fields: `value` is JSON, `missing: true` is a property or an entry that isn't there, and `text` stands for what JSON doesn't have, such as `undefined`, or for a long value, with `cut: true`. Every trial has its own, also when the terminal shows several as one.
+
 `evidence`, on trials and attempts, says whether the agent ran, and if not, why:
 
 | `evidence` | Meaning |
