@@ -324,12 +324,13 @@ function findReused(sides: readonly Opened[], { scenarios }: Workload): Reused {
     { code: string; message: string; id: string; attempts: number; trials: Set<SavedTrial> }
   >();
   // One attempt can have several executions, or one that the test added again. Each counts once here.
-  const add = (code: string, message: string, trial: SavedTrial, ids: string[]) => {
+  const add = (scope: string, code: string, message: string, trial: SavedTrial, ids: string[]) => {
     for (const id of new Set(ids)) {
-      const use = uses.get(code + id) ?? { code, message, id, attempts: 0, trials: new Set() };
+      const key = JSON.stringify([scope, code, id]);
+      const use = uses.get(key) ?? { code, message, id, attempts: 0, trials: new Set() };
       use.attempts++;
       use.trials.add(trial);
-      uses.set(code + id, use);
+      uses.set(key, use);
     }
   };
   const declared = new Set(scenarios.map(({ id }) => id));
@@ -340,10 +341,13 @@ function findReused(sides: readonly Opened[], { scenarios }: Workload): Reused {
       for (const trial of trials)
         for (const { trialId, records } of trial.attempts) {
           const own = records.filter((record) => record.testId === id);
-          if (own.some(({ provenance }) => provenance.requestedModel !== model)) continue;
-          add('reused-attempt', 'The attempt is there more than once.', trial, [trialId]);
           const executions = own.map((record) => record.id);
-          add('reused-execution', 'The agent run is in more than one attempt.', trial, executions);
+          // Within one report every copy counts. Only evidence that names its model is held against the other.
+          const isNamed = own.every(({ provenance }) => provenance.requestedModel === model);
+          for (const scope of isNamed ? [model, 'both'] : [model]) {
+            add(scope, 'reused-attempt', 'The attempt is there more than once.', trial, [trialId]);
+            add(scope, 'reused-execution', 'The agent run is in more than one attempt.', trial, executions);
+          }
         }
   }
   const reused: Reused = new Map();
@@ -352,7 +356,10 @@ function findReused(sides: readonly Opened[], { scenarios }: Workload): Reused {
       for (const trial of trials) {
         // By its form: a report can have any text in this place.
         const evidence = /^[0-9a-f-]{36}$/.test(id) ? { evidence: id } : {};
-        reused.set(trial, [...(reused.get(trial) ?? []), { code, message, ...evidence }]);
+        const found = reused.get(trial) ?? [];
+        // A copy within one report can be found in both scopes.
+        if (!found.some((other) => other.code === code && other.evidence === evidence.evidence))
+          reused.set(trial, [...found, { code, message, ...evidence }]);
       }
   return reused;
 }
@@ -420,6 +427,14 @@ function checkTrial(trial: SavedTrial, expectation: Expectation, report: Reject)
     });
   // After anything but an outage, a pass would hide what happened first.
   for (const [index, earlier] of attempts.slice(0, -1).entries()) {
+    // One without a record, or without a name in it, contradicts nothing.
+    for (const { testId, provenance } of earlier.records)
+      if (testId === id && provenance.requestedModel !== null && provenance.requestedModel !== model)
+        reject('requested-model', 'An attempt before a retry asked for another model.', {
+          attempt: index + 1,
+          expected: model,
+          observed: provenance.requestedModel,
+        });
     const observed = noOutage(earlier, id);
     if (observed)
       reject('earlier-attempt', "The attempt before a retry wasn't an outage.", {

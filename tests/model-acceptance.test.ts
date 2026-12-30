@@ -1426,6 +1426,93 @@ describe('the attempts before the last one', () => {
     ]);
   });
 
+  /** An outage of one model as the other one's report has it, with or without another name in it. */
+  const outageOf = async (requestedModel: string | null) => {
+    const attempt = structuredClone(await outage());
+    for (const record of attempt.records) record.provenance.requestedModel = requestedModel;
+    return attempt;
+  };
+
+  test.concurrent.each([
+    ['qwen', qwen, gemma],
+    ['gemma', gemma, qwen],
+  ] as const)('ask the same model as the last one, for %s', { timeout: 60_000 }, async (side, model, other) => {
+    const same = await checkHistory(side, [await outageOf(model)]);
+    expect([same.status, same.result.reasons]).toEqual([0, []]);
+    const { status, result } = await checkHistory(side, [await outageOf(other)]);
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+    expect(result.reasons).toEqual([
+      expect.objectContaining({
+        kind: 'incomplete',
+        code: 'requested-model',
+        model,
+        case: 'video-whiteboard',
+        trial: 1,
+        attempt: 1,
+        expected: model,
+        observed: other,
+      }),
+    ]);
+    expect(result.counts.trials.observed).toBe(59);
+  });
+
+  test.concurrent.each([
+    ['another model', gemma, ['requested-model']],
+    ['no model', null, []],
+  ])('are not one attempt with %s in three trials', { timeout: 60_000 }, async (_, name, others) => {
+    const attempt = await outageOf(name);
+    const { status, result } = await checkWith(({ qwen }) => {
+      for (const { trial, attempts } of live(qwen, fern).report.trials) {
+        const copy = structuredClone(attempt);
+        for (const record of copy.records) record.trial = trial;
+        attempts.unshift(copy);
+      }
+    });
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+    for (const code of ['reused-attempt', 'reused-execution', ...others])
+      expect(about(result.reasons, code)).toEqual([1, 2, 3].map((trial) => [qwen, 'video-whiteboard', trial]));
+    expect(result.models.map((model: any) => model.trials)).toEqual([30, 27]);
+  });
+
+  test.concurrent('can have no record, no model, or a record of another test', { timeout: 60_000 }, async () => {
+    const empty = await checkHistory('qwen', [{ ...(await outage()), records: [] }]);
+    expect([empty.status, empty.result.reasons]).toEqual([0, []]);
+    const unnamed = await checkHistory('qwen', [await outageOf(null)]);
+    expect([unnamed.status, unnamed.result.reasons]).toEqual([0, []]);
+    const { status, result } = await checkWith((saved) => {
+      for (const report of [saved.gemma, saved.qwen]) {
+        const { attempts } = live(report, fern).report.trials[0];
+        const [record] = structuredClone(attempts[0].records);
+        Object.assign(record, { testId: 'other', trialId: 'other' });
+        record.provenance.requestedModel = 'other:1b';
+        attempts.unshift({
+          ...separate({ ...attempts[0], records: [] }),
+          verdict: 'error',
+          error: secret,
+          findings: [],
+          records: [record],
+        });
+      }
+    });
+    expect([status, result.reasons]).toEqual([0, []]);
+  });
+
+  test.concurrent('do not clear the failure of the other model', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith((saved) => {
+      // The failed attempts of the first model, as earlier ones of the second.
+      for (const trial of [1, 2, 3]) {
+        const copy = { ...structuredClone(lastAttempt(live(saved.gemma, fern), trial)), verdict: 'error' };
+        live(saved.qwen, fern).report.trials[trial - 1].attempts.unshift(copy);
+      }
+    }, failing);
+    expect([status, result.verdict]).toEqual([1, 'failed']);
+    expect(about(result.reasons, 'requested-model')).toEqual(
+      [1, 2, 3].map((trial) => [qwen, 'video-whiteboard', trial]),
+    );
+    const own = result.reasons.filter((reason: any) => reason.model === gemma);
+    expect(own.map((reason: any) => reason.kind)).toEqual(Array(6).fill('failed'));
+  });
+
   test.concurrent('make a failure unproven when they are impossible', { timeout: 60_000 }, async () => {
     const attempt = await interruption();
     const { status, result } = await checkHistory('gemma', [attempt], failing, [1, 2, 3]);
