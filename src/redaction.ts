@@ -29,7 +29,7 @@ const assignment = new RegExp(String.raw`\b((?:${credentialNames})\s*[:=]\s*)(?!
 function quotedAssignments(names: string, custom = false) {
   const quote = String.raw`["'\x60]`;
   const quoted = String.raw`${quote}(?:${names})\\*${quote}`;
-  const boundary = custom ? String.raw`(?<![\p{L}\p{N}_$.-])` : String.raw`(?<![\p{L}\p{N}_$])`;
+  const boundary = custom ? String.raw`(?<![\p{L}\p{N}_$.-])` : String.raw`(?<![\p{L}\p{N}_$])\$?`;
   const bare = boundary + '(?:' + names + ')';
   return [
     new RegExp(String.raw`((?:${quoted}|${bare})\s*[:=]\s*(?<slashes>\\*)(?<quote>${quote}))`, 'giu'),
@@ -40,21 +40,33 @@ const textPatterns = [...tokens, assignment, ...quotedAssignments(sensitiveNames
 const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
 /** Each literal backslash at the end of a value adds two slashes, or four inside another JSON string. */
-function quoteEnd(text: string, prefix: RegExp, escapes: number, quote: string) {
+function scanQuote(text: string, start: number, escapes: number, quote: string) {
   let lineEnd: number | undefined;
   let slashes = 0;
-  for (let i = prefix.lastIndex; i < text.length; i++) {
+  for (let i = start; i < text.length; i++) {
     const char = text[i];
     if (char === '\n' || char === '\r') lineEnd ??= i;
-    if (char === quote && slashes % (2 * (escapes + 1)) === escapes) {
-      // A truncated diagnostic can be followed by another assignment. Its opening quote
-      // must not close this value, but a complete multiline value still needs masking.
-      if (lineEnd !== undefined && text.slice(lineEnd, i + 1).search(prefix) >= 0) return lineEnd;
-      return i - escapes;
-    }
+    if (char === quote && slashes % (2 * (escapes + 1)) === escapes) return { close: i, lineEnd };
     slashes = char === '\\' ? slashes + 1 : 0;
   }
-  return lineEnd ?? text.length;
+  return { close: -1, lineEnd };
+}
+
+function quoteEnd(text: string, prefix: RegExp, escapes: number, quote: string) {
+  const { close, lineEnd } = scanQuote(text, prefix.lastIndex, escapes, quote);
+  if (close < 0) return lineEnd ?? text.length;
+  if (lineEnd !== undefined) {
+    // A complete assignment inside a multiline credential belongs to it. If a later assignment
+    // opens at the apparent closing quote or continues past it, let the next pass mask it separately.
+    const lines = text.slice(lineEnd, close + 1);
+    prefix.lastIndex = 0;
+    for (let next; (next = prefix.exec(lines));) {
+      const inner = scanQuote(lines, prefix.lastIndex, next.groups!.slashes!.length, next.groups!.quote!);
+      if (inner.close < 0) return lineEnd;
+      prefix.lastIndex = inner.close + 1;
+    }
+  }
+  return close - escapes;
 }
 
 // KMP retains the longest matching prefix after each hit, including overlapping hits.
@@ -209,6 +221,33 @@ function memberCount(json: string) {
   return count;
 }
 
+// A rewrite can destroy a match that crossed a delimiter, leaving its other half visible.
+// Each literal reports hits in order, so even overlapping hits need only one scan of the JSON.
+function spansJsonSyntax(json: string, secrets: ReturnType<typeof compileLiteral>[]) {
+  return secrets.some((match) => {
+    let cursor = 0,
+      lastSyntax = -1,
+      quoted = false,
+      found = false;
+    match(json, (start, end) => {
+      while (cursor < end) {
+        const char = json[cursor]!;
+        if (char === '\\') {
+          cursor += 2;
+          continue;
+        }
+        if (char === '"') {
+          quoted = !quoted;
+          lastSyntax = cursor;
+        } else if (!quoted && /[{}[\],:\s]/.test(char)) lastSyntax = cursor;
+        cursor++;
+      }
+      if (lastSyntax >= start) found = true;
+    });
+    return found;
+  });
+}
+
 function traverse(value: unknown, options: Redaction = {}, root: Policy, special?: typeof rewriteSpecial) {
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
@@ -236,7 +275,9 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
       const safe = JSON.stringify(visit(parsed, 'dynamic'));
       const result = safe === canonical ? value : safe;
       // A remaining literal can span JSON syntax or match an escape. Never splice the serialized document.
-      return hasSecret(result) ? JSON.stringify('[REDACTED]') : result;
+      return hasSecret(result) || (result !== value && spansJsonSyntax(value, secrets))
+        ? JSON.stringify('[REDACTED]')
+        : result;
     } finally {
       encodedDepth--;
     }

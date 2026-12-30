@@ -13,7 +13,7 @@ With no configuration, Circuit masks:
 - common credential field names, such as `password`, `apiKey` and `authorization`
 - Basic and Bearer credentials in strings
 - selected provider token formats
-- credential assignments inside strings, such as `token=…`, and `apiKey: '…'` or `"apiKey":"…"` with the whole value in quotes
+- credential assignments inside strings, such as `token=…`, and `apiKey: '…'` or `"apiKey":"…"` with the whole value in quotes. A built-in name can also start with `$`, as in `$password = '…'`
 
 ## Your rules
 
@@ -76,7 +76,7 @@ await evaluate(record, 'Explains the deadline', evaluator, options);
 
 Circuit also checks keys inside complete JSON objects and arrays encoded as strings, including tool arguments and tool results. If an object in that string repeats a key, Circuit masks the entire encoded value because parsing can hide the earlier value. If masking creates a duplicate key, Circuit throws.
 
-Inside encoded JSON, a literal secret matching part of a number, boolean or `null` replaces that whole value with the string `"[REDACTED]"`. If a literal still matches the serialized JSON, for example across two properties, Circuit replaces the entire document with the JSON string `"[REDACTED]"`.
+Inside encoded JSON, a literal secret matching part of a number, boolean or `null` replaces that whole value with the string `"[REDACTED]"`. If a literal spans JSON syntax in the original text, for example across two properties, Circuit replaces the entire document with the JSON string `"[REDACTED]"`. This also applies when masking a shorter secret would hide the overlap, or when a literal still matches the rewritten JSON.
 
 In other text, such as the message of a failed assertion, Circuit finds a property by its name and the quotes. A rule for `order` leaves `"purchase-order"` alone. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
 

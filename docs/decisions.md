@@ -14,6 +14,14 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2026-12-30: Overlapping secrets in encoded JSON and quotes in diagnostics (1.0.0-rc.4)
+
+[PR #116](https://github.com/BrianRHenderson/circuit-cli/pull/116) keeps the [original overlap guarantee](https://github.com/BrianRHenderson/circuit-cli/commit/2320b2d) when a document needs rewriting.
+
+- **A literal that spans JSON syntax in the original text costs the whole encoded document.** This extends the [earlier rule for a remaining literal](#2026-12-30-redacting-encoded-values-and-enforcing-baseline-rules-100-rc4). Masking a number can erase a longer match that also covered the next value, leaving that value visible. Checking only the rewritten text misses it. We still check for key collisions and never splice serialized JSON. A comma inside a string alone doesn't justify losing other fields.
+- **A quoted assignment inside a multiline value can belong to that value.** Check the inner value with its own quotes and escaping. If it starts at the apparent closing quote or continues past it, treat the first line as cut off and mask the next assignment separately. Treating every assignment on a later line as a new diagnostic exposed the rest of complete credentials.
+- **A leading `$` can introduce a built-in credential variable.** Before rc.4, `$password = 'value'` was masked. Keep that coverage without matching inside longer identifiers or relaxing the [whole-name rule for custom keys](#2026-12-29-what-text-can-hide-100-rc4).
+
 ## 2026-12-30: Redacting encoded values and enforcing baseline rules (1.0.0-rc.4)
 
 - **Never edit serialized JSON in place.** This replaces the final text pass in [What text can hide](#2026-12-29-what-text-can-hide-100-rc4). Even a match that stays between quotes can merge two keys, and a literal account number could leave an unquoted mask. Mask keys before checking for collisions and replace matching non-string values in encoded JSON with a string. A remaining literal across JSON syntax costs the whole encoded document. Keeping part of it could expose the secret or silently drop a field.

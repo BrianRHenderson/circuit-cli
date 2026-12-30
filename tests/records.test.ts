@@ -113,6 +113,96 @@ unit.each([
   expect(redact(expected, rules)).toBe(expected);
 });
 
+unit('a dollar sign can introduce a credential variable without making it part of a longer name', () => {
+  const text = '$password = \'CANARY\'; $token = "two words"; $apiKey = plain';
+  expect(redact(text)).toBe('$password = \'[REDACTED]\'; $token = "[REDACTED]"; $apiKey = [REDACTED]');
+  const other = "myPassword = 'public'; my$password = 'public'; $order = 'public'";
+  expect(redact(other, { keys: ['order'] })).toBe(other);
+});
+
+unit('an assignment inside a complete multiline credential does not expose its last line', () => {
+  const text = 'credentials: \'first\npassword: "second"\nLAST-CANARY\', id: 7';
+  expect(redact(text)).toBe("credentials: '[REDACTED]', id: 7");
+});
+
+unit('a quote at a different escape depth cannot truncate a multiline credential', () => {
+  const text = 'credentials: "first\npassword: \\"second\\"\nLAST-CANARY", id: 7';
+  expect(redact(text)).toBe('credentials: "[REDACTED]", id: 7');
+});
+
+unit('an apostrophe inside the next credential cannot end a truncated diagnostic', () => {
+  const text = 'password: \'cut off\napiKey: "it\'s LAST-CANARY", id: 7';
+  expect(redact(text)).toBe('password: \'[REDACTED]\napiKey: "[REDACTED]", id: 7');
+});
+
+unit('a literal crossing JSON syntax stays covered when an overlapping number is masked', () => {
+  const text = '{"account":12345,"pin":6789}';
+  const across = '12345,"pin":6789';
+  for (const secrets of [
+    ['1234', across],
+    [across, '1234'],
+  ]) {
+    const safe = redact(text, { secrets }) as string;
+    expect(JSON.parse(safe)).toBe('[REDACTED]');
+    expect(redact(safe, { secrets })).toBe(safe);
+  }
+  expect(JSON.parse(redact(text, { secrets: ['1234'] }) as string)).toEqual({ account: '[REDACTED]', pin: 6789 });
+});
+
+unit('redacting one string cannot hide a literal spanning two JSON values', () => {
+  const text = '["left", "right"]';
+  expect(JSON.parse(redact(text, { secrets: ['left', 'eft", "right'] }) as string)).toBe('[REDACTED]');
+  const nested = '{"note":"left, right","other":7}';
+  expect(JSON.parse(redact(nested, { secrets: ['left', 'eft, right'] }) as string)).toEqual({
+    note: '[REDACTED]',
+    other: 7,
+  });
+});
+
+unit('saved records and evaluator packets cover quoted credentials and overlapping encoded secrets', async () => {
+  const record = await runAgent(
+    () => ({
+      command: "$password = 'VAR-CANARY'",
+      block: 'credentials: \'first\npassword: "second"\nLAST-CANARY\'',
+      data: '{"account":12345,"pin":6789}',
+      label: 'retain this',
+    }),
+    { input: null },
+  );
+  const options = { secrets: ['1234', '12345,"pin":6789'] };
+  const dir = await mkdtemp(join(tmpdir(), 'redaction-'));
+  try {
+    const path = join(dir, 'record.json');
+    await saveExecution(record, path, options);
+    const saved = await readFile(path, 'utf8');
+    let received = '';
+    await evaluate(
+      record,
+      'test',
+      {
+        async evaluate(packet, requirement) {
+          received = JSON.stringify(packet);
+          return {
+            criterion: requirement.criterion,
+            verdict: 'pass',
+            explanation: 'ok',
+            evidence: [{ eventId: packet.events[0]!.id }],
+            evaluator: { provider: 'test', model: 'test' },
+          };
+        },
+      },
+      options,
+    );
+    for (const text of [saved, received]) {
+      expect(text).toContain('retain this');
+      expect(text).not.toContain('CANARY');
+      expect(JSON.parse(text).output.data).toBe(JSON.stringify('[REDACTED]'));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 unit('a literal backslash before an encoded closing quote does not hide the next property', () => {
   const payload = { apiKey: 'a\\', password: 'CANARY', label: 'unchanged' };
   const sent = (object: typeof payload) => 'Sent ' + JSON.stringify(JSON.stringify(object));
