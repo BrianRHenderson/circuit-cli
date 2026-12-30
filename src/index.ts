@@ -169,7 +169,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const pinned = judgeCase && { trials: 1, minPassRate: 1 };
     const { caseId: explicitId, fixture, metadata, evaluator, task, setup, ...local } = options;
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
-    for (const setting of ['runBudget', 'baselineChecks', 'state'] as const)
+    // The CLI reads these from the project config only, so here they would do nothing.
+    for (const setting of ['include', 'exclude', 'reporters', 'runBudget', 'baselineChecks', 'state'] as const)
       if (suite[setting] || local[setting]) throw Error(setting + ' must be configured at project scope.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');

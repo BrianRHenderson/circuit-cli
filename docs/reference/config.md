@@ -94,7 +94,7 @@ Three kinds of setting merge instead of overriding:
 
 CLI flags win even over a value a test sets itself, so `--trials 10` also runs a test that pins `trials: 1` ten times. The terminal report flags each such test (`CLI trials 10 replaced the test's 1`), and the JSON report lists them under `cliOverrides`.
 
-Set discovery and reporting options (`include`, `exclude`, `reporters`, `directory`) in the config file for the whole CLI run. Circuit rejects `baselineChecks`, `runBudget`, `fileConcurrency` and `state` in `suiteTest` or test options. Set them in the project config. You can also pass `--file-concurrency` on the command line.
+Some settings apply to the whole CLI run. Circuit rejects `include`, `exclude`, `reporters`, `baselineChecks`, `runBudget`, `fileConcurrency` and `state` in `suiteTest` or test options. Set them in the project config. You can also pass `--reporter` and `--file-concurrency` on the command line. A test can set its own `directory` for its records and attached files, but baselines are always in the project's.
 
 ## Settings that a comparison watches
 

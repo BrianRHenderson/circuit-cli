@@ -16,6 +16,7 @@ import {
   evaluate,
   suiteTest,
 } from '../src/index.js';
+import type { CircuitConfig } from '../src/config.js';
 import { classify } from '../src/trials.js';
 import { terminal, type RunReport } from '../src/run-report.js';
 
@@ -225,7 +226,10 @@ test('the terminal report leaves out metrics the adapter cannot observe', async 
   expect(text).toContain("CLI trials 10 replaced the test's 1");
 });
 
-test.each([
+test.each<[string, CircuitConfig]>([
+  ['include', { include: ['a.test.ts'] }],
+  ['exclude', { exclude: ['a.test.ts'] }],
+  ['reporters', { reporters: ['json'] }],
   ['fileConcurrency', { fileConcurrency: 1 }],
   ['state', { state: { ignore: ['a.b'] } }],
   ['baselineChecks', { baselineChecks: { minSamples: 1, maxPassRateDrop: 0 } }],

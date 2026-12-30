@@ -4,6 +4,10 @@
 
 The fourth release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.4`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the steps from 0.x.
 
+### Changed
+
+- Circuit rejects `include`, `exclude` and `reporters` in `suiteTest` and test options. They never had an effect there. Set them in the project config. If you pass a shared config object to `suiteTest`, leave them out of it.
+
 ### Fixed
 
 - An interrupted model generation is a trial error also when the AI SDK had retried an outage before it. The SDK's `RetryError` hid the interruption, so the trial counted as a failure that `minPassRate` could absorb.

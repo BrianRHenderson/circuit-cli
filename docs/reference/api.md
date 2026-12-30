@@ -21,7 +21,7 @@ test.judge(judge, options?): void
 
 A drop-in replacement for Vitest's `test` that runs the body as Circuit [trials](/guide/trials). Also has `skip`, `only`, `concurrent`, `todo` and `for`, which is the same as `each`. Vitest's `extend` is [not available](/guide/fixtures#vitest-fixtures).
 
-`options` accepts any [config option](/reference/config#options) plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`. `test.each` takes the same options for all its rows, except `caseId` and `fixture`, which come from each row.
+`options` accepts the [config options that a test can set](/reference/config#per-suite-and-per-test-options), plus `caseId`, `fixture`, `metadata`, `evaluator`, `task` and `setup`. `test.each` takes the same options for all its rows, except `caseId` and `fixture`, which come from each row.
 
 `test.judge(judge, { cases?, repeats?, minAgreement?, concurrency?, allowUnreviewed? })` turns each reviewed case in a judge's case file into a test. See [Judge tests](/guide/judge-tests).
 
