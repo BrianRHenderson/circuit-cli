@@ -1154,6 +1154,24 @@ describe('evidence that stands for two trials', () => {
     ]);
   });
 
+  test.concurrent.each<[string, (saved: Saved) => void, string]>([
+    ['whose process record is damaged', ({ runs }) => (runs[1].signal = 'SIGTERM'), 'process-contradiction'],
+    [
+      'that names the first model in its runs',
+      ({ qwen }) => allRecords(qwen).forEach((record) => (record.provenance.requestedModel = gemma)),
+      'requested-model',
+    ],
+  ])('does not clear a failure when the copy is in a report %s', { timeout: 60_000 }, async (_, change, code) => {
+    const { status, result } = await checkWith((saved) => {
+      for (const trial of [1, 2, 3])
+        identify(lastAttempt(live(saved.qwen, fern), trial), identityOf(lastAttempt(live(saved.gemma, fern), trial)));
+      change(saved);
+    }, failing);
+    expect(result.reasons).toContainEqual(expect.objectContaining({ code, model: qwen }));
+    expect(about(result.reasons, 'reused-attempt')).toEqual([]);
+    expect([status, result.verdict]).toEqual([1, 'failed']);
+  });
+
   test.concurrent('is not three runs with one answer', { timeout: 60_000 }, async () => {
     const attempts = [1, 2, 3].map((trial) => lastAttempt(live(read(accepted, files[gemma]!), quiet), trial));
     const [answer, ...others] = attempts.map(({ records }) => records[0].output);
