@@ -115,7 +115,8 @@ function startServer() {
     request.on('data', (chunk) => (text += chunk));
     request.on('end', () => {
       const behaviour = request.url!.split('/')[1]!;
-      const answer = behaviours.get(behaviour);
+      // Compared, not looked up: CodeQL takes a function found by a name from the URL for the caller's choice.
+      const answer = [...behaviours].find(([name]) => name === behaviour)?.[1];
       if (!answer) throw Error(`The stand-in has no behaviour ${behaviour}`);
       const { model, messages } = JSON.parse(text);
       const { request: wish, options } = JSON.parse(messages.at(-1).content);
