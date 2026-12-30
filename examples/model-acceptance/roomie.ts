@@ -1,6 +1,8 @@
 // The application under test: it suggests a meeting room. Code decides which rooms fit, the model picks one
 // of them, and a calendar can send it back for another choice. Nothing is booked.
 import { controlled, defineAdapter } from 'circuit-cli';
+import { wrapOpenAI, type OpenAIChatCompletion } from 'circuit-cli/openai';
+import { ollama, sampling } from './ollama.js';
 
 export type Feature = 'quiet' | 'video' | 'whiteboard' | 'projector';
 export interface Room {
@@ -55,21 +57,58 @@ const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.sl
 const overlaps = (start: string, booking: Booking) =>
   minutes(start) < minutes(booking.end) && minutes(start) + 30 > minutes(booking.start);
 
-export const roomie = defineAdapter<Meeting, Suggestion>({
-  name: 'roomie',
-  capabilities: { ...controlled, live: true, cancellation: true },
-  async execute(request, { callModel, callTool }) {
-    let options = shortlist(await callTool<Room[]>('rooms', {}), request);
-    const skipped: Skipped[] = [];
-    while (options.length) {
-      const reply = await callModel({ instructions, request, options, skipped });
-      const room = reply.type === 'text' ? (JSON.parse(reply.text) as { room: string }).room : undefined;
-      if (!options.some(({ name }) => name === room)) throw Error('The model chose a room that it was not offered.');
-      const bookings = await callTool<Booking[] | null>('calendar', { room });
-      if (bookings && !bookings.some((booking) => overlaps(request.start, booking))) return { room: room!, skipped };
-      skipped.push({ room: room!, reason: bookings ? 'busy' : 'no calendar' });
-      options = options.filter(({ name }) => name !== room);
-    }
-    return { room: null, skipped };
+interface Choice {
+  request: Meeting;
+  options: Room[];
+  skipped: Skipped[];
+}
+const question = (model: string, choice: Choice) => ({
+  model,
+  ...sampling,
+  messages: [
+    { role: 'system', content: instructions },
+    { role: 'user', content: JSON.stringify(choice) },
+  ],
+  response_format: {
+    type: 'json_schema',
+    json_schema: {
+      name: 'choice',
+      schema: {
+        type: 'object',
+        properties: { room: { enum: choice.options.map(({ name }) => name) } },
+        required: ['room'],
+      },
+    },
   },
 });
+
+/** Only `stop` ends an answer here, because no tool is offered. */
+function readRoom({ choices }: OpenAIChatCompletion) {
+  const { finish_reason, message } = choices[0]!;
+  if (finish_reason !== 'stop') throw Error('The model asked for a tool that it was not offered.');
+  return (JSON.parse(message.content!) as { room: string }).room;
+}
+
+/** The agent with one of the models. A scripted test calls no server. */
+export const roomie = (model: string) =>
+  defineAdapter<Meeting, Suggestion>({
+    name: 'roomie',
+    capabilities: { ...controlled, live: true, cancellation: true },
+    async execute(request, context) {
+      const { callTool } = context;
+      // An answer that was cut off can still be valid JSON. The wrapper checks why it ended, and Circuit then
+      // reports an interruption, which is an error of the trial and not a wrong answer.
+      const { completions } = wrapOpenAI(ollama(), context).chat;
+      let options = shortlist(await callTool<Room[]>('rooms', {}), request);
+      const skipped: Skipped[] = [];
+      while (options.length) {
+        const room = readRoom(await completions.create(question(model, { request, options, skipped })));
+        if (!options.some(({ name }) => name === room)) throw Error('The model chose a room that it was not offered.');
+        const bookings = await callTool<Booking[] | null>('calendar', { room });
+        if (bookings && !bookings.some((booking) => overlaps(request.start, booking))) return { room, skipped };
+        skipped.push({ room, reason: bookings ? 'busy' : 'no calendar' });
+        options = options.filter(({ name }) => name !== room);
+      }
+      return { room: null, skipped };
+    },
+  });

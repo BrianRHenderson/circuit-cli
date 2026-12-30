@@ -3,8 +3,8 @@
 //   node accept.ts --live --revision <commit> [--out <new folder>]
 //   node accept.ts --check <folder> --revision <commit> [--json]
 //
-// Exits 0 when everything passed, 1 when a model failed, 3 when evidence is missing or doesn't fit, and 2
-// when it couldn't start. Before Node 22.18, add --experimental-strip-types after node.
+// Exits 0 when everything passed, 1 when a trial proves that a model failed, 3 when evidence is missing or
+// doesn't fit, and 2 when it couldn't start. Before Node 22.18, add --experimental-strip-types after node.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

@@ -3,8 +3,8 @@
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
-  loadReport,
   pairReports,
+  parseReport,
   type Execution,
   type SavedCase,
   type SavedReport,
@@ -28,7 +28,10 @@ export interface ModelRun {
 
 /** Why the run isn't accepted. It never quotes an input, an output or an error of the agent. */
 export interface Reason {
-  /** `failed`: a model was tested and didn't pass. `incomplete`: the evidence can't show what happened. */
+  /**
+   * `failed`: a trial shows a complete answer of the model that didn't pass, or it follows from one. All
+   * others are `incomplete`: the evidence is missing, or doesn't show what the model did.
+   */
   kind: 'failed' | 'incomplete';
   code: string;
   message: string;
@@ -39,6 +42,8 @@ export interface Reason {
   /** The case's ID in the report. */
   id?: string;
   trial?: number;
+  /** The field of the report's summary or of runs.json. */
+  field?: string;
   expected?: string | number | null;
   observed?: string | number | null;
 }
@@ -93,51 +98,169 @@ interface Side {
   circuit: Set<string>;
 }
 
-/** Empty when there is no file, or when it isn't a list of runs. */
-async function readRuns(directory: string): Promise<ModelRun[]> {
+/** One process, as runs.json has it. */
+interface Process {
+  model?: string;
+  /** Absent when a field has no valid value. */
+  run?: ModelRun;
+  /** Nothing in the record is damaged or contradicts itself. */
+  sound: boolean;
+  /** The exit code wasn't 0. */
+  exit?: Reason;
+}
+
+const isText = (value: unknown) => typeof value === 'string' && value !== '';
+const isTime = (value: unknown) =>
+  typeof value === 'string' && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
+const validFields: Record<keyof ModelRun, (value: unknown) => boolean> = {
+  model: isText,
+  report: isText,
+  status: (value) => value === null || (Number.isSafeInteger(value) && (value as number) >= 0),
+  // By its form: the names differ between systems, and the folder can be checked on another one.
+  signal: (value) => value === null || (typeof value === 'string' && /^SIG[A-Z0-9]+$/.test(value)),
+  launchedAt: isTime,
+  endedAt: isTime,
+};
+
+/** Checks one record by itself. It never quotes a value that isn't valid. */
+function readProcess(saved: unknown, { models }: Workload, reasons: Reason[]): Process {
+  const run = (saved ?? {}) as ModelRun;
+  const damaged = Object.entries(validFields).flatMap(([field, valid]) =>
+    valid(run[field as keyof ModelRun]) ? [] : [field],
+  );
+  const model = damaged.includes('model') ? undefined : run.model;
+  const about = { ...(model && { model }), ...(!damaged.includes('report') && { report: basename(run.report) }) };
+  let sound = true;
+  const reject = (code: string, message: string, detail?: Detail) => {
+    sound = false;
+    reasons.push({ kind: 'incomplete', code, message, ...about, ...detail });
+  };
+  for (const field of damaged)
+    reject('process-malformed', 'A field of the process record has no valid value.', { field });
+  if (model && !models.includes(model)) reject('process-unexpected', 'The workload has no such model.');
+  if (damaged.length) return { model, sound };
+  const { status, signal, launchedAt, endedAt } = run;
+  // Node gives one of them. Neither means that the process didn't start.
+  if (status !== null && signal !== null)
+    reject('process-contradiction', 'The process has an exit code, and a signal that ended it.', {
+      field: 'signal',
+      expected: null,
+      observed: signal,
+    });
+  if (Date.parse(endedAt) < Date.parse(launchedAt))
+    reject('process-times', 'The process ended before it was launched.', { expected: launchedAt, observed: endedAt });
+  if (status === 0) return { model, run, sound };
+  const exit: Reason = {
+    kind: 'incomplete',
+    code: 'process-status',
+    message: "The process didn't exit with 0.",
+    ...about,
+    expected: 0,
+    observed: status ?? signal,
+  };
+  reasons.push(exit);
+  return { model, run, sound, exit };
+}
+
+/** All of runs.json, also what isn't about a declared model. Empty when it isn't a list. */
+async function readProcesses(directory: string, workload: Workload, reasons: Reason[]): Promise<Process[]> {
+  let saved: unknown;
   try {
-    const runs: unknown = JSON.parse(await readFile(join(directory, RUNS_FILE), 'utf8'));
-    const complete = (run: ModelRun) =>
-      [run.model, run.report, run.launchedAt, run.endedAt].every((value) => typeof value === 'string');
-    return Array.isArray(runs) && runs.every(complete) ? runs : [];
+    saved = JSON.parse(await readFile(join(directory, RUNS_FILE), 'utf8'));
   } catch {
     return [];
   }
+  if (!Array.isArray(saved)) return [];
+  const processes = saved.map((item) => readProcess(item, workload, reasons));
+  const runs = processes.flatMap(({ run, sound }) => (run && sound ? [run] : []));
+  runs.sort((a, b) => Date.parse(a.launchedAt) - Date.parse(b.launchedAt));
+  // accept.ts reads both times one after the other, so not even a coarse clock makes them overlap.
+  for (const [index, run] of runs.entries()) {
+    const before = runs[index - 1];
+    if (before && Date.parse(run.launchedAt) < Date.parse(before.endedAt))
+      reasons.push({
+        kind: 'incomplete',
+        code: 'process-overlap',
+        message: 'The process started before the one before it had ended.',
+        model: run.model,
+        report: basename(run.report),
+        expected: before.endedAt,
+        observed: run.launchedAt,
+      });
+  }
+  return processes;
 }
 
 /** What is wrong with a file, without a piece of it: JSON.parse quotes the text where it stopped. */
 function describeLoadError(error: unknown) {
-  const cause = error instanceof Error ? error.cause : undefined;
-  if (cause instanceof SyntaxError) return 'It is not valid JSON.';
-  return cause instanceof Error ? cause.message : "It can't be opened.";
+  if (error instanceof SyntaxError) return 'It is not valid JSON.';
+  if ((error as NodeJS.ErrnoException).code) return "It can't be opened.";
+  return (error as Error).message;
 }
 
-async function readReport(directory: string, run: ModelRun, reject: Reject): Promise<SavedReport | undefined> {
-  let report: SavedReport;
+/** A case's own summary as the file has it. The reader leaves it out, and counts the trials instead. */
+type Summary = Record<string, unknown> | undefined;
+interface Loaded {
+  report: SavedReport;
+  /** One for each case of `report`, in the same order. */
+  summaries: Summary[];
+}
+
+async function readReport(directory: string, run: ModelRun, reject: Reject): Promise<Loaded | undefined> {
+  let loaded: Loaded;
   try {
-    report = await loadReport(join(directory, basename(run.report)));
+    // Not with loadReport, so the summaries are from the same text as the trials. It reads the same way.
+    const saved = JSON.parse(await readFile(join(directory, basename(run.report)), 'utf8'));
+    const report = parseReport(saved);
+    loaded = { report, summaries: saved.cases.map((item: { report?: Summary }) => item.report) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') reject('report-missing', 'The run left no report.');
     else reject('report-unreadable', `The report can't be used. ${describeLoadError(error)}`);
     return undefined;
   }
-  const started = report.startedAt === undefined ? NaN : Date.parse(report.startedAt);
-  if (started >= Date.parse(run.launchedAt) && started <= Date.parse(run.endedAt)) return report;
+  const { startedAt } = loaded.report;
+  const started = startedAt === undefined ? NaN : Date.parse(startedAt);
+  if (started >= Date.parse(run.launchedAt) && started <= Date.parse(run.endedAt)) return loaded;
   reject('report-stale', "The report isn't from this run. It has to start while the process runs.", {
     expected: `${run.launchedAt} to ${run.endedAt}`,
-    observed: report.startedAt ?? null,
+    observed: startedAt ?? null,
   });
   return undefined;
 }
 
+/**
+ * Compares each summary with its trials, which the reader has counted. Returns the cases that contradict
+ * themselves, here or in a verdict: nothing in them proves a failure.
+ */
+function checkSummaries({ report, summaries }: Loaded, { scenarios }: Workload, reject: Reject): Set<SavedCase> {
+  const doubtful = new Set(report.cases.filter((saved) => saved.disagreements));
+  for (const [index, saved] of report.cases.entries()) {
+    const summary = summaries[index];
+    if (!summary) continue;
+    // `planned` is the reader's own source, and checkScenario compares it with the workload.
+    const { planned, passed, failed, errors, inconclusive, missing } = saved.counts;
+    const criticalViolations = saved.trials.filter(({ critical }) => critical).length;
+    const counted = { passed, failed, errors, inconclusive, missing, criticalViolations, passRate: passed / planned };
+    const required = scenarios.find(({ id }) => id === saved.id);
+    for (const [field, expected] of Object.entries(counted)) {
+      const value = summary[field];
+      if (value === expected) continue;
+      doubtful.add(saved);
+      const isNumber = typeof value === 'number';
+      reject('inconsistent-counts', `The case's summary ${isNumber ? "doesn't fit its trials" : 'lacks a number'}.`, {
+        ...(required && { case: required.caseId }),
+        id: saved.id,
+        field,
+        expected,
+        observed: isNumber ? value : null,
+      });
+    }
+  }
+  return doubtful;
+}
+
 /** The parts of a report that say how the whole run went. */
 function checkRun(run: ModelRun, { exitCode, errors, cases }: SavedReport, reject: Reject) {
-  if (exitCode !== 0)
-    reject('report-status', "The report's exit code isn't 0.", {
-      kind: exitCode === 1 ? 'failed' : 'incomplete',
-      expected: 0,
-      observed: exitCode,
-    });
   if (run.status !== exitCode)
     reject('status-mismatch', 'The process and its report have different exit codes.', {
       expected: exitCode,
@@ -158,11 +281,19 @@ function checkRun(run: ModelRun, { exitCode, errors, cases }: SavedReport, rejec
 const recordsOf = (saved: SavedCase) =>
   saved.trials.flatMap((trial) => trial.attempts.flatMap((attempt) => attempt.records));
 
-/** An agent that got no reply to its last call decided without the model, whatever it got before. */
-function lastCallAnswered({ events }: Execution) {
+/** How the last model call ended. An agent that got no reply to it decided without the model. */
+function lastReply({ events }: Execution): 'answered' | 'interrupted' | 'unanswered' {
   const last = events.filter((event) => event.type === 'model.requested').at(-1);
-  return events.some((event) => event.type === 'model.responded' && event.operationId === last?.operationId);
+  for (const event of events) {
+    if (!('operationId' in event) || event.operationId !== last?.operationId) continue;
+    if (event.type === 'model.responded') return 'answered';
+    if (event.type === 'model.failed' && event.error.name === 'ModelInterruptedError') return 'interrupted';
+  }
+  return 'unanswered';
 }
+/** The agent threw right after a reply, so what it couldn't use was the model's answer. */
+const refusedAnswer = ({ status, events }: Execution) =>
+  status === 'failed' && events.at(-2)?.type === 'model.responded';
 const reportedModels = ({ events }: Execution) =>
   events.flatMap((event) => (event.type === 'model.responded' && event.usage.model ? [event.usage.model] : []));
 
@@ -172,69 +303,98 @@ function revisionOf({ provenance: { gitCommit, gitDirty } }: Execution) {
   return gitCommit + (gitDirty === undefined ? ', files unknown' : gitDirty ? ', files changed' : '');
 }
 
-/** Checks one trial by its final attempt. How many attempts it took changes nothing. */
-function checkTrial({ attempts, verdict }: SavedTrial, id: string, model: string, revision: string, reject: Reject) {
+/**
+ * Checks one trial by its final attempt. How many attempts it took changes nothing. Returns whether the
+ * trial proves that the model failed: it needs the same evidence as one that passes.
+ */
+function checkTrial(
+  { attempts, verdict }: SavedTrial,
+  id: string,
+  model: string,
+  revision: string,
+  report: Reject,
+): boolean {
+  let usable = true;
+  const reject: Reject = (...reason) => {
+    usable = false;
+    report(...reason);
+  };
   const compare = (code: string, message: string, expected: string, observed: string | null) => {
     if (observed !== expected) reject(code, message, { expected, observed });
   };
-  if (verdict !== 'pass')
-    reject('trial-verdict', "The trial didn't pass.", {
-      kind: verdict === 'fail' ? 'failed' : 'incomplete',
-      expected: 'pass',
-      observed: verdict,
-    });
   for (const { mode } of attempts.flatMap((attempt) => attempt.records))
     compare('mode', "An agent run wasn't live.", 'live', mode);
+  // Circuit only retries an outage. After any other result, a pass would hide it.
+  for (const earlier of attempts.slice(0, -1))
+    compare('earlier-attempt', "The attempt before a retry wasn't an outage.", 'error', earlier.verdict);
   // A test can add records that it made outside the trial. Those name another test.
   const records = attempts.at(-1)!.records.filter((record) => record.testId === id);
   if (!records.length) reject('missing-evidence', 'The final attempt has no record of an agent run.');
+  const refused = verdict === 'fail' ? records.filter(refusedAnswer) : [];
   for (const record of records) {
-    compare('execution-status', "The agent didn't finish.", 'completed', record.status);
+    if (!refused.includes(record)) compare('execution-status', "The agent didn't finish.", 'completed', record.status);
     compare('requested-model', 'The run asked for another model.', model, record.provenance.requestedModel);
     for (const reported of reportedModels(record))
       compare('reported-model', 'The provider answered as another model.', model, reported);
     compare('revision', "The run wasn't on the declared commit without changes.", revision, revisionOf(record));
-    if (!lastCallAnswered(record)) reject('unanswered', "The agent's answer has no model reply behind it.");
+    const reply = lastReply(record);
+    if (reply === 'interrupted') reject('interrupted', "The model's last answer was cut off.");
+    if (reply === 'unanswered') reject('unanswered', "The agent's answer has no model reply behind it.");
   }
+  const failed = usable && verdict === 'fail';
+  const kind = failed ? 'failed' : 'incomplete';
+  for (const { status } of refused)
+    report('execution-status', "The agent couldn't use the model's answer.", {
+      kind,
+      expected: 'completed',
+      observed: status,
+    });
+  if (verdict !== 'pass')
+    report('trial-verdict', "The trial didn't pass.", { kind, expected: 'pass', observed: verdict });
+  return failed;
 }
 
-/** Checks one declared scenario, and returns how many of its trials count. */
+/** Checks one declared scenario. Returns how many of its trials count, and whether one proves a failure. */
 function checkScenario(
   saved: SavedCase,
   required: RequiredScenario,
   model: string,
   revision: string,
+  doubtful: boolean,
   reject: Reject,
-): number {
+): { counted: number; failed: boolean } {
   if (saved.name !== required.title)
     reject('title', 'The case has another title.', { expected: required.title, observed: saved.name });
   if (saved.fixtureHash !== required.fixture)
     reject('fixture', 'The case has another fixture.', { expected: required.fixture, observed: saved.fixtureHash });
-  if (saved.verdict !== 'pass')
-    reject('case-verdict', "The case didn't pass.", {
-      kind: saved.verdict === 'fail' ? 'failed' : 'incomplete',
-      expected: 'pass',
-      observed: saved.verdict,
-    });
   if (saved.counts.planned !== required.trials)
     reject('planned-trials', 'The case planned another number of trials.', {
       expected: required.trials,
       observed: saved.counts.planned,
     });
+  // Another test, or one that contradicts itself, says nothing about the declared one.
+  const trusted = !doubtful && saved.name === required.title && saved.fixtureHash === required.fixture;
   let counted = 0;
+  let failed = false;
   for (let number = 1; number <= required.trials; number++) {
     let sound = true;
     const rejectTrial: Reject = (code, message, detail) => {
       sound = false;
-      reject(code, message, { ...detail, trial: number });
+      reject(code, message, { ...detail, ...(!trusted && { kind: 'incomplete' }), trial: number });
     };
-    // One at most: loadReport refuses a report in which a number repeats.
+    // One at most: the reader refuses a report in which a number repeats.
     const trial = saved.trials.find((item) => item.trial === number);
-    if (trial) checkTrial(trial, saved.id, model, revision, rejectTrial);
-    else rejectTrial('missing-trial', 'The trial has no outcome.');
+    if (!trial) rejectTrial('missing-trial', 'The trial has no outcome.');
+    else if (checkTrial(trial, saved.id, model, revision, rejectTrial) && trusted) failed = true;
     if (sound) counted++;
   }
-  return counted;
+  if (saved.verdict !== 'pass')
+    reject('case-verdict', "The case didn't pass.", {
+      kind: failed && saved.verdict === 'fail' ? 'failed' : 'incomplete',
+      expected: 'pass',
+      observed: saved.verdict,
+    });
+  return { counted, failed };
 }
 
 /** Sorts the cases by ID before anything is counted. Returns the declared ones and the offline controls. */
@@ -256,9 +416,15 @@ function sortCases(report: SavedReport, { scenarios }: Workload, model: string, 
     if (repeated || unstable) continue;
     const modes = [...new Set(recordsOf(saved).map(({ mode }) => mode))].sort().join(', ');
     if (required) found.push({ required, saved });
-    else if (modes === 'mock')
+    else if (modes === 'mock') {
       offline.push({ model, id, name: saved.name, verdict: saved.verdict, outcomes: saved.trials.length });
-    else
+      if (saved.verdict !== 'pass')
+        reject('control-verdict', "An offline test didn't pass. No model took part in it.", {
+          ...detail,
+          expected: 'pass',
+          observed: saved.verdict,
+        });
+    } else
       reject('unexpected-case', "The case isn't declared, and nothing shows that it ran offline.", {
         ...detail,
         expected: 'mock',
@@ -272,18 +438,27 @@ function sortCases(report: SavedReport, { scenarios }: Workload, model: string, 
 
 async function checkModel(
   model: string,
-  runs: readonly ModelRun[],
+  processes: readonly Process[],
   workload: Workload,
   revision: string,
   directory: string,
   reasons: Reason[],
 ): Promise<Side> {
-  const own = runs.filter((item) => item.model === model);
+  const own = processes.filter((item) => item.model === model);
   // The first one, so a later success can't take the place of a failure.
-  const run = own[0];
+  const { run, sound, exit } = own[0] ?? {};
   const file = run && basename(run.report);
+  // Without a sound process record, nothing says that the report shows what this model did.
   const reject: Reject = (code, message, detail) =>
-    reasons.push({ kind: 'incomplete', code, message, model, ...(file && { report: file }), ...detail });
+    reasons.push({
+      kind: 'incomplete',
+      code,
+      message,
+      model,
+      ...(file && { report: file }),
+      ...detail,
+      ...(!sound && { kind: 'incomplete' }),
+    });
   const result: ModelResult = {
     model,
     reportedAs: [],
@@ -295,32 +470,29 @@ async function checkModel(
     retries: 0,
   };
   const side: Side = { result, live: new Set(), offline: [], circuit: new Set() };
-  if (!run) {
-    reject('process-missing', 'Nothing says how the process for this model ended.');
-    return side;
-  }
+  if (!own.length) reject('process-missing', 'Nothing says how the process for this model ended.');
   if (own.length > 1)
     reject('process-repeated', 'The model ran more than once.', { expected: 1, observed: own.length });
-  if (run.status !== 0)
-    reject('process-status', "The process didn't exit with 0.", {
-      kind: run.status === 1 ? 'failed' : 'incomplete',
-      expected: 0,
-      observed: run.status ?? run.signal ?? null,
-    });
-  const report = await readReport(directory, run, reject);
-  if (!report) return side;
+  if (!run) return side;
+  const loaded = await readReport(directory, run, reject);
+  if (!loaded) return side;
+  const { report } = loaded;
   side.report = report;
   result.reportStatus = report.exitCode;
   checkRun(run, report, reject);
+  const doubtful = checkSummaries(loaded, workload, reject);
   const { found, offline } = sortCases(report, workload, model, reject);
   side.offline = offline;
   const reported = new Set<string>();
+  let failed = false;
   for (const { required, saved } of found) {
     const before = reasons.length;
-    result.trials += checkScenario(saved, required, model, revision, (code, message, detail) =>
+    const trials = checkScenario(saved, required, model, revision, doubtful.has(saved), (code, message, detail) =>
       reject(code, message, { ...detail, case: required.caseId, id: saved.id }),
     );
-    if (reasons.length === before) result.scenarios++;
+    result.trials += trials.counted;
+    failed ||= trials.failed;
+    if (reasons.length === before && !doubtful.has(saved)) result.scenarios++;
     result.retries += saved.trials.reduce((sum, trial) => sum + trial.attempts.length - 1, 0);
     const records = recordsOf(saved);
     if (records.length && records.every(({ mode }) => mode === 'live')) side.live.add(saved.id);
@@ -330,6 +502,15 @@ async function checkModel(
     }
   }
   result.reportedAs = [...reported].sort();
+  // An exit code of 1 proves nothing by itself: a refused request and a failed offline test give it too.
+  const kindOf = (status: number | null) => (failed && sound && status === 1 ? 'failed' : 'incomplete');
+  if (exit) exit.kind = kindOf(run.status);
+  if (report.exitCode !== 0)
+    reject('report-status', "The report's exit code isn't 0.", {
+      kind: kindOf(report.exitCode),
+      expected: 0,
+      observed: report.exitCode,
+    });
   return side;
 }
 
@@ -379,14 +560,15 @@ export async function checkAcceptance(workload: Workload, revision: string, dire
   checkDeclaration(workload);
   const { models, scenarios } = workload;
   const reasons: Reason[] = [];
-  const runs = await readRuns(directory);
-  const first = await checkModel(models[0]!, runs, workload, revision, directory, reasons);
-  const second = await checkModel(models[1]!, runs, workload, revision, directory, reasons);
+  const processes = await readProcesses(directory, workload, reasons);
+  const first = await checkModel(models[0]!, processes, workload, revision, directory, reasons);
+  const second = await checkModel(models[1]!, processes, workload, revision, directory, reasons);
   const comparable = checkPairs(first, second, workload, reasons);
   const offline = [...first.offline, ...second.offline];
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
   const both = (field: 'scenarios' | 'trials') => first.result[field] + second.result[field];
   return {
+    // A failure that is proven stays one, whatever else is missing: more evidence can't undo it.
     verdict: !reasons.length ? 'accepted' : reasons.some(({ kind }) => kind === 'failed') ? 'failed' : 'incomplete',
     revision,
     circuit: [...new Set([...first.circuit, ...second.circuit])].sort(),
@@ -405,9 +587,9 @@ export async function checkAcceptance(workload: Workload, revision: string, dire
 /** One line for each problem of a model, because one cause can affect every trial. The JSON has them all. */
 function describeReasons(reasons: readonly Reason[]): string[] {
   const groups = new Map<string, Set<string>>();
-  for (const { kind, code, message, model, expected, observed, trial, ...where } of reasons) {
+  for (const { kind, code, message, model, field, expected, observed, trial, ...where } of reasons) {
     const values = expected === undefined ? '' : ` Expected ${expected}, got ${observed ?? 'nothing'}.`;
-    const line = `  ${kind} ${code}${model ? ` (${model})` : ''}: ${message}${values}`;
+    const line = `  ${kind} ${code}${model ? ` (${model})` : ''}: ${field ? `${field}: ` : ''}${message}${values}`;
     const places = groups.get(line) ?? new Set();
     const name = where.case ?? where.id;
     if (name) places.add(name + (trial ? ` trial ${trial}` : ''));

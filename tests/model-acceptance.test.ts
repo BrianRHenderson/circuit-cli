@@ -4,7 +4,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
@@ -13,7 +13,7 @@ const [gemma, qwen] = ['gemma3:12b', 'qwen3.5:4b'];
 const files = { [gemma]: 'gemma3-12b.json', [qwen]: 'qwen3.5-4b.json' };
 const secret = 'marker-5f1c';
 
-let sandbox: CliSandbox, folder: string, revision: string, server: Server, url: string, accepted: string;
+let sandbox: CliSandbox, project: Project, server: Server, url: string, accepted: string, failing: string;
 let first: Outcome;
 let copies = 0;
 
@@ -22,8 +22,13 @@ interface Outcome {
   stdout: string;
   stderr: string;
 }
+/** A copy of the example, committed in a repository of its own. */
+interface Project {
+  folder: string;
+  revision: string;
+}
 /** Runs the example with the flag that older Node versions need for TypeScript. */
-function accept(args: string[], env: Record<string, string> = {}): Promise<Outcome> {
+function accept(args: string[], { folder } = project, env: Record<string, string> = {}): Promise<Outcome> {
   const flags = process.features.typescript ? [] : ['--experimental-strip-types'];
   return new Promise((done) =>
     execFile(
@@ -35,14 +40,64 @@ function accept(args: string[], env: Record<string, string> = {}): Promise<Outco
   );
 }
 /** A complete live run against the stand-in. `behaviour` is the start of the URL's path. */
-async function runLive(behaviour: string) {
-  const dir = join(sandbox.dir, '.circuit', behaviour);
-  const outcome = await accept(['--live', '--revision', revision, '--out', dir], { OLLAMA_URL: `${url}/${behaviour}` });
+async function runLive(behaviour: string, used = project) {
+  const dir = join(used.folder, '.circuit', behaviour);
+  const outcome = await accept(['--live', '--revision', used.revision, '--out', dir], used, {
+    OLLAMA_URL: `${url}/${behaviour}`,
+  });
   return { dir, outcome };
+}
+/** What the example said, for a test to compare with values of its own. */
+function summary({ dir, outcome }: { dir: string; outcome: Outcome }) {
+  const { verdict, models, reasons, counts } = read(dir, 'acceptance.json');
+  const of = (model: string) => reasons.filter((reason: any) => reason.model === model);
+  return { status: outcome.status, verdict, models, reasons, counts, gemma: of(gemma), qwen: of(qwen) };
 }
 /** Any, so a test can change one field. */
 const read = (dir: string, file: string): any => JSON.parse(readFileSync(join(dir, file), 'utf8'));
 const write = (dir: string, file: string, value: unknown) => writeFileSync(join(dir, file), JSON.stringify(value));
+
+interface Request {
+  model: string;
+  preference: string;
+  names: string[];
+  /** How often this model got this request. */
+  count: number;
+}
+interface Answer {
+  /** Another HTTP status than 200. The body is then no completion. */
+  status?: number;
+  content?: string;
+  /** Left out of the reply when undefined, and `stop` when the answer doesn't have it. */
+  finish?: string | null;
+}
+const choose = (room: string) => JSON.stringify({ room });
+const wrongRoom = ({ names }: Request) => ({ content: choose(names.at(-1)!) });
+const forGemma = (preference: string, answer: (request: Request) => Answer) => (request: Request) =>
+  request.model === gemma && request.preference === preference ? answer(request) : {};
+const fernRequest = 'Video and a whiteboard';
+const interruptions: Record<string, Answer> = {
+  [fernRequest]: { finish: 'length', content: '{"room":"Fe' },
+  'A whiteboard': { finish: 'content_filter' },
+  'A workshop with a projector': { finish: undefined },
+  'A hushed place for a Zoom interview': { finish: null },
+  'Sketch on a dry-erase board': { finish: 'paused' },
+};
+/** What differs from a good answer. */
+const behaviours: Record<string, (request: Request) => Answer> = {
+  good: () => ({}),
+  'busy-once': ({ model, preference, count }) =>
+    model === qwen && preference === fernRequest && count === 1 ? { status: 503 } : {},
+  'gemma-wrong': forGemma(fernRequest, wrongRoom),
+  'gemma-wrong-once': forGemma(fernRequest, (request) => (request.count === 2 ? wrongRoom(request) : {})),
+  'gemma-invents': forGemma(fernRequest, () => ({ content: choose('Attic') })),
+  'gemma-asks-tool': forGemma(fernRequest, () => ({ finish: 'tool_calls' })),
+  'gemma-length': forGemma(fernRequest, () => ({ finish: 'length' })),
+  'gemma-interrupted': ({ model, preference }) => (model === gemma ? (interruptions[preference] ?? {}) : {}),
+  'gemma-refused': ({ model }) => (model === gemma ? { status: 400 } : {}),
+  'gemma-wrong-qwen-refused': (request) =>
+    request.model === qwen ? { status: 400 } : behaviours['gemma-wrong']!(request),
+};
 
 /** The stand-in takes the first room that it is offered, which is right unless the request needs reading. */
 function startServer() {
@@ -54,17 +109,19 @@ function startServer() {
       const behaviour = request.url!.split('/')[1]!;
       const { model, messages } = JSON.parse(text);
       const { request: wish, options } = JSON.parse(messages.at(-1).content);
-      const count = asked.set(behaviour + model, (asked.get(behaviour + model) ?? 0) + 1).get(behaviour + model)!;
-      if (behaviour === 'busy-once' && model === qwen && count === 1) return void response.writeHead(503).end(secret);
-      const names = options.map((option: { name: string }) => option.name);
-      let room = /slide deck/.test(wish.preference) ? 'Maple' : names[0];
-      if (behaviour === 'gemma-wrong' && model === gemma && names.includes('Fern')) room = names.at(-1);
-      const content = JSON.stringify({ room });
+      const { preference } = wish;
+      const key = [behaviour, model, preference].join();
+      const count = (asked.get(key) ?? 0) + 1;
+      asked.set(key, count);
+      const names: string[] = options.map((option: { name: string }) => option.name);
+      const good = { finish: 'stop', content: choose(/slide deck/.test(preference) ? 'Maple' : names[0]!) };
+      const { status, content, finish } = { ...good, ...behaviours[behaviour]!({ model, preference, names, count }) };
+      if (status) return void response.writeHead(status).end(secret);
       response.setHeader('content-type', 'application/json');
       response.end(
         JSON.stringify({
           model,
-          choices: [{ message: { content } }],
+          choices: [{ index: 0, finish_reason: finish, message: { role: 'assistant', content } }],
           usage: { prompt_tokens: 9, completion_tokens: 3 },
         }),
       );
@@ -72,31 +129,44 @@ function startServer() {
   });
 }
 
-beforeAll(async () => {
-  sandbox = createCliSandbox('circuit-acceptance-');
-  folder = join(sandbox.dir, 'examples', 'model-acceptance');
-  cpSync(example, folder, { recursive: true, filter: (path) => basename(path) !== '.circuit' });
-  writeFileSync(join(sandbox.dir, '.gitignore'), 'node_modules\ndist\n.circuit\n');
+/** Commits a copy of the example. `edit` can change its files first. */
+function createProject(name: string, edit: (folder: string) => void = () => {}): Project {
+  const root = join(sandbox.dir, name);
+  const folder = join(root, 'examples', 'model-acceptance');
+  cpSync(example, folder, {
+    recursive: true,
+    filter: (path) => !['.circuit', 'node_modules'].includes(basename(path)),
+  });
+  writeFileSync(join(root, '.gitignore'), 'node_modules\n.circuit\n');
+  edit(folder);
   const git = (...args: string[]) =>
     execFileSync(
       'git',
       ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
-      {
-        cwd: sandbox.dir,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      },
+      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim();
   git('init', '-q');
   git('add', '.');
   git('commit', '-qm', 'first');
-  revision = git('rev-parse', 'HEAD');
+  return { folder, revision: git('rev-parse', 'HEAD') };
+}
+/** Replaces the one place where `file` has `before`. */
+function replaceIn(file: string, before: string, after: string) {
+  const parts = readFileSync(file, 'utf8').split(before);
+  if (parts.length !== 2) throw Error(`${file} has ${parts.length - 1} places with ${before}`);
+  writeFileSync(file, parts.join(after));
+}
+
+beforeAll(async () => {
+  sandbox = createCliSandbox('circuit-acceptance-');
+  project = createProject('main');
   server = startServer();
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const run = await runLive('good');
-  accepted = run.dir;
-  first = run.outcome;
+  const [good, wrong] = await Promise.all([runLive('good'), runLive('gemma-wrong')]);
+  accepted = good.dir;
+  first = good.outcome;
+  failing = wrong.dir;
 }, 120_000);
 afterAll(() => {
   server?.close();
@@ -111,7 +181,7 @@ describe('a complete live run', () => {
     const result = read(accepted, 'acceptance.json');
     expect(result).toMatchObject({
       verdict: 'accepted',
-      revision,
+      revision: project.revision,
       reasons: [],
       counts: {
         comparableScenarios: { expected: 10, observed: 10 },
@@ -156,37 +226,135 @@ describe('a complete live run', () => {
     ]);
   });
 
-  test.concurrent('keeps the failure of the first model when the second one passes', { timeout: 60_000 }, async () => {
-    const { dir, outcome } = await runLive('gemma-wrong');
-    expect(outcome.status).toBe(1);
-    expect(outcome.stdout).toContain('FAILED');
-    const { verdict, models, reasons, counts } = read(dir, 'acceptance.json');
+  test('keeps the failure of the first model when the second one passes', () => {
+    const { verdict, models, reasons, counts } = read(failing, 'acceptance.json');
     expect(verdict).toBe('failed');
-    expect(models.map((model: any) => [model.processStatus, model.trials])).toEqual([
-      [1, expect.any(Number)],
-      [0, 30],
+    expect(models.map((model: any) => [model.processStatus, model.reportStatus, model.trials])).toEqual([
+      [1, 1, 27],
+      [0, 0, 30],
     ]);
-    expect(reasons).toContainEqual(expect.objectContaining({ code: 'process-status', model: gemma, observed: 1 }));
-    expect(reasons).toContainEqual(
+    // The exit codes and the case follow from the trials, so nothing here is incomplete.
+    const about = { kind: 'failed', model: gemma };
+    const trial = { ...about, code: 'trial-verdict', case: 'video-whiteboard', expected: 'pass', observed: 'fail' };
+    expect(reasons).toHaveLength(6);
+    for (const reason of [
+      { ...about, code: 'process-status', observed: 1 },
+      { ...about, code: 'report-status', observed: 1 },
+      { ...about, code: 'case-verdict', case: 'video-whiteboard', observed: 'fail' },
+      ...[1, 2, 3].map((number) => ({ ...trial, trial: number })),
+    ])
+      expect(reasons).toContainEqual(expect.objectContaining(reason));
+    // Both sides ran, so the pair can still be compared.
+    expect(counts.comparableScenarios.observed).toBe(10);
+  });
+
+  test.concurrent('refuses a right answer that was cut off', { timeout: 60_000 }, async () => {
+    const { status, verdict, gemma: found, qwen: others, models, counts } = summary(await runLive('gemma-length'));
+    expect([status, verdict]).toEqual([3, 'incomplete']);
+    // Circuit's own verdict on an interruption: an error, which exits with 2 and isn't tried again.
+    expect(models[0]).toMatchObject({ processStatus: 2, reportStatus: 2, trials: 27, retries: 0 });
+    for (const trial of [1, 2, 3]) {
+      const about = { kind: 'incomplete', case: 'video-whiteboard', trial };
+      expect(found).toContainEqual(expect.objectContaining({ ...about, code: 'trial-verdict', observed: 'error' }));
+      expect(found).toContainEqual(expect.objectContaining({ ...about, code: 'interrupted' }));
+    }
+    // The success of the second model stands, and clears nothing.
+    expect(others).toEqual([]);
+    expect(models[1]).toMatchObject({ processStatus: 0, scenarios: 10, trials: 30 });
+    expect(counts.trials).toEqual({ expected: 60, observed: 57 });
+  });
+
+  test.concurrent('counts only answers that say they are complete', { timeout: 60_000 }, async () => {
+    const { status, verdict, gemma: found, models } = summary(await runLive('gemma-interrupted'));
+    expect([status, verdict]).toEqual([3, 'incomplete']);
+    const interrupted = found.filter((reason: any) => reason.code === 'interrupted');
+    // Cut off, filtered, without a reason, with an empty one and with an unknown one.
+    expect([...new Set(interrupted.map((reason: any) => reason.case))].sort()).toEqual([
+      'dry-erase',
+      'hushed-zoom',
+      'projector-workshop',
+      'video-whiteboard',
+      'whiteboard-five',
+    ]);
+    expect(interrupted).toHaveLength(15);
+    expect(found.every((reason: any) => reason.kind === 'incomplete')).toBe(true);
+    expect(models[0].trials).toBe(15);
+  });
+
+  test.concurrent('takes no failure from a server that refused to answer', { timeout: 60_000 }, async () => {
+    const { status, verdict, gemma: found, models } = summary(await runLive('gemma-refused'));
+    expect([status, verdict]).toEqual([3, 'incomplete']);
+    // Circuit's exit code is that of a failed test. No model was tested.
+    expect(models[0]).toMatchObject({ processStatus: 1, reportStatus: 1, trials: 0 });
+    expect(found).toContainEqual(expect.objectContaining({ code: 'unanswered', case: 'slide-deck', trial: 3 }));
+    expect(found.every((reason: any) => reason.kind === 'incomplete')).toBe(true);
+  });
+
+  test.concurrent('says failed when one model failed and the other gave no evidence', { timeout: 60_000 }, async () => {
+    const { status, verdict, gemma: found, qwen: others } = summary(await runLive('gemma-wrong-qwen-refused'));
+    expect([status, verdict]).toEqual([1, 'failed']);
+    expect(found.map((reason: any) => reason.kind)).toEqual(Array(6).fill('failed'));
+    expect(others).toContainEqual(expect.objectContaining({ code: 'process-status', observed: 1 }));
+    expect(others.every((reason: any) => reason.kind === 'incomplete')).toBe(true);
+  });
+
+  test.concurrent.each([
+    ['a room that was not offered', 'gemma-invents'],
+    ['a tool that was not offered', 'gemma-asks-tool'],
+  ])('is a failure of the model when it asks for %s', { timeout: 60_000 }, async (_, behaviour) => {
+    const { status, verdict, gemma: found } = summary(await runLive(behaviour));
+    expect([status, verdict]).toEqual([1, 'failed']);
+    const about = { kind: 'failed', case: 'video-whiteboard', trial: 1 };
+    expect(found).toContainEqual(expect.objectContaining({ ...about, code: 'trial-verdict', observed: 'fail' }));
+    expect(found).toContainEqual(expect.objectContaining({ ...about, code: 'execution-status', observed: 'failed' }));
+  });
+
+  test.concurrent('counts one failed trial in a suite that tolerates it', { timeout: 60_000 }, async () => {
+    const tolerant = createProject('tolerant', (folder) =>
+      replaceIn(join(folder, 'circuit.config.ts'), 'strictScripts: true,', 'strictScripts: true, minPassRate: 0.6,'),
+    );
+    const { status, verdict, models, reasons, counts } = summary(await runLive('gemma-wrong-once', tolerant));
+    expect([status, verdict]).toEqual([1, 'failed']);
+    // The case, the report and the process all say pass.
+    expect(models[0]).toMatchObject({ processStatus: 0, reportStatus: 0 });
+    expect(reasons).toEqual([
       expect.objectContaining({
         kind: 'failed',
         code: 'trial-verdict',
         model: gemma,
         case: 'video-whiteboard',
         trial: 2,
+        expected: 'pass',
+        observed: 'fail',
       }),
+    ]);
+    expect(counts).toMatchObject({ combinations: { observed: 19 }, trials: { observed: 59 } });
+  });
+
+  test.concurrent('does not blame a model for a failed offline control', { timeout: 60_000 }, async () => {
+    const broken = createProject('broken', (folder) =>
+      replaceIn(join(folder, 'rooms.circuit.test.ts'), '{ room: null, skipped: [] }', "{ room: 'Birch', skipped: [] }"),
     );
-    expect(reasons.filter((reason: any) => reason.model === qwen)).toEqual([]);
-    // Both sides ran, so the pair can still be compared.
-    expect(counts.comparableScenarios.observed).toBe(10);
+    const { status, verdict, models, reasons, counts } = summary(await runLive('good', broken));
+    expect([status, verdict]).toEqual([3, 'incomplete']);
+    expect(models.map((model: any) => model.processStatus)).toEqual([1, 1]);
+    expect(counts.trials).toEqual({ expected: 60, observed: 60 });
+    for (const model of [gemma, qwen]) {
+      const own = reasons.filter((reason: any) => reason.model === model);
+      expect(own.map((reason: any) => [reason.kind, reason.code]).sort()).toEqual([
+        ['incomplete', 'control-verdict'],
+        ['incomplete', 'process-status'],
+        ['incomplete', 'report-status'],
+      ]);
+    }
   });
 });
 
 test('refuses to start without a live opt-in, a full revision or a new folder', async () => {
   const [offline, short, reused] = await Promise.all([
-    accept(['--revision', revision]),
-    accept(['--live', '--revision', revision.slice(0, 7)]),
-    accept(['--live', '--revision', revision, '--out', accepted]),
+    accept(['--revision', project.revision]),
+    accept(['--live', '--revision', project.revision.slice(0, 7)]),
+    accept(['--live', '--revision', project.revision, '--out', accepted]),
   ]);
   expect([offline.status, short.status, reused.status]).toEqual([2, 2, 2]);
   expect(offline.stderr).toContain('--live');
@@ -208,11 +376,11 @@ interface Expected {
   trial?: number;
   [field: string]: unknown;
 }
-/** Checks a copy of the accepted run after `change`. Returns the exit code and the result. */
-async function checkWith(change: (saved: Saved) => void, env?: Record<string, string>, expectedRevision = revision) {
-  const dir = join(sandbox.dir, '.circuit', 'copy-' + copies++);
+/** Checks a copy of a finished run after `change`. Returns the exit code and the result. */
+async function checkWith(change: (saved: Saved) => void, base = accepted, revision = project.revision) {
+  const dir = join(dirname(base), 'copy-' + copies++);
   mkdirSync(dir);
-  for (const file of [...Object.values(files), 'runs.json']) cpSync(join(accepted, file), join(dir, file));
+  for (const file of [...Object.values(files), 'runs.json']) cpSync(join(base, file), join(dir, file));
   const saved = { dir, gemma: read(dir, files[gemma]!), qwen: read(dir, files[qwen]!), runs: read(dir, 'runs.json') };
   // A change can also replace or delete the files themselves. Those are left alone.
   const before = JSON.stringify([saved.gemma, saved.qwen, saved.runs]);
@@ -222,7 +390,7 @@ async function checkWith(change: (saved: Saved) => void, env?: Record<string, st
     write(dir, files[qwen]!, saved.qwen);
     write(dir, 'runs.json', saved.runs);
   }
-  const outcome = await accept(['--check', dir, '--revision', expectedRevision, '--json'], env);
+  const outcome = await accept(['--check', dir, '--revision', revision, '--json']);
   return { ...outcome, result: outcome.stdout ? JSON.parse(outcome.stdout) : undefined };
 }
 
@@ -238,9 +406,11 @@ const records = (saved: any): any[] =>
   saved.report.trials.flatMap((trial: any) => trial.attempts.flatMap((attempt: any) => attempt.records));
 const allRecords = (report: any): any[] => report.cases.filter(isLive).flatMap(records);
 const lastAttempt = (saved: any, trial: number) => saved.report.trials[trial - 1].attempts.at(-1);
-function setVerdict(saved: any, trial: number, verdict: string) {
-  saved.report.minPassRate = 0.6;
-  saved.report.trials[trial - 1].verdict = verdict;
+/** One trial ended otherwise, and the case's summary says so too. */
+function setVerdict(saved: any, trial: number, verdict: string, count: string) {
+  const { report } = saved;
+  Object.assign(report, { minPassRate: 0.6, passed: 2, passRate: 2 / 3, [count]: 1 });
+  report.trials[trial - 1].verdict = verdict;
   Object.assign(lastAttempt(saved, trial), { verdict, error: secret });
 }
 /** Gives a case another ID everywhere, as a renamed test has. */
@@ -484,7 +654,7 @@ const faults: [name: string, change: (saved: Saved) => void, expected: Expected[
   ],
   [
     'an error in a trial',
-    ({ gemma }) => setVerdict(live(gemma, workshop), 2, 'error'),
+    ({ gemma }) => setVerdict(live(gemma, workshop), 2, 'error', 'errors'),
     [
       {
         kind: 'incomplete',
@@ -498,7 +668,7 @@ const faults: [name: string, change: (saved: Saved) => void, expected: Expected[
   ],
   [
     'an inconclusive trial',
-    ({ gemma }) => setVerdict(live(gemma, workshop), 2, 'inconclusive'),
+    ({ gemma }) => setVerdict(live(gemma, workshop), 2, 'inconclusive', 'inconclusive'),
     [{ kind: 'incomplete', code: 'trial-verdict', model: gemma, trial: 2, observed: 'inconclusive' }],
   ],
   [
@@ -506,7 +676,7 @@ const faults: [name: string, change: (saved: Saved) => void, expected: Expected[
     ({ gemma }) => (live(gemma, workshop).verdict = 'fail'),
     [
       { code: 'inconsistent-verdict', model: gemma },
-      { code: 'case-verdict', model: gemma, case: 'projector-workshop', observed: 'fail' },
+      { kind: 'incomplete', code: 'case-verdict', model: gemma, case: 'projector-workshop', observed: 'fail' },
     ],
   ],
   [
@@ -515,7 +685,10 @@ const faults: [name: string, change: (saved: Saved) => void, expected: Expected[
       const control = gemma.cases.find((saved: any) => !isLive(saved));
       Object.assign(control, { verdict: 'fail', message: 'A hook failed' });
     },
-    [{ code: 'inconsistent-verdict', model: gemma }],
+    [
+      { code: 'inconsistent-verdict', model: gemma },
+      { code: 'control-verdict', model: gemma, expected: 'pass', observed: 'fail' },
+    ],
   ],
   [
     'an error outside the tests',
@@ -542,6 +715,14 @@ const faults: [name: string, change: (saved: Saved) => void, expected: Expected[
       { code: 'process-repeated', model: gemma, expected: 1, observed: 2 },
       { code: 'process-status', model: gemma, observed: 1 },
     ],
+  ],
+  [
+    'a pass after an attempt that failed',
+    ({ gemma }) => {
+      const { attempts } = live(gemma, quiet).report.trials[1];
+      attempts.unshift({ ...attempts[0], verdict: 'fail', error: secret, records: [], findings: [] });
+    },
+    [{ code: 'earlier-attempt', model: gemma, trial: 2, expected: 'error', observed: 'fail' }],
   ],
   ['a run without process evidence', ({ runs }) => runs.pop(), [{ code: 'process-missing', model: qwen }]],
   [
@@ -578,29 +759,10 @@ describe('one fault in an accepted run', () => {
   test.concurrent.each(faults)('%s is named', { timeout: 60_000 }, async (_, change, expected) => {
     const { status, stdout, result } = await checkWith(change);
     for (const reason of expected) expect(result.reasons).toContainEqual(expect.objectContaining(reason));
-    const failed = result.reasons.some((reason: any) => reason.kind === 'failed');
-    expect(result.verdict).toBe(failed ? 'failed' : 'incomplete');
-    expect(status).toBe(failed ? 1 : 3);
+    // Both models passed in the run that was changed, so no change can make one of them fail.
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+    expect(result.reasons.filter((reason: any) => reason.kind !== 'incomplete')).toEqual([]);
     // Neither an agent's error nor a piece of a damaged file.
-    expect(stdout).not.toContain(secret);
-  });
-
-  test('a failed trial counts, also when enough others passed', { timeout: 60_000 }, async () => {
-    const { status, stdout, result } = await checkWith(({ gemma }) => setVerdict(live(gemma, workshop), 2, 'fail'));
-    expect(status).toBe(1);
-    // The case, the report and the process all say pass.
-    expect(result.reasons).toEqual([
-      expect.objectContaining({
-        kind: 'failed',
-        code: 'trial-verdict',
-        model: gemma,
-        case: 'projector-workshop',
-        trial: 2,
-        expected: 'pass',
-        observed: 'fail',
-      }),
-    ]);
-    expect(result.counts).toMatchObject({ combinations: { observed: 19 }, trials: { observed: 59 } });
     expect(stdout).not.toContain(secret);
   });
 
@@ -640,6 +802,235 @@ describe('one fault in an accepted run', () => {
   });
 });
 
+/** Each changes one field of a case's own summary. The trials under it still say that all three passed. */
+const summaries: [field: string, value: unknown, expected: number][] = [
+  ['passed', 2, 3],
+  ['failed', 1, 0],
+  ['errors', 1, 0],
+  ['inconclusive', 1, 0],
+  ['missing', 1, 0],
+  ['criticalViolations', 1, 0],
+  ['passRate', 0.5, 1],
+  ['passed', secret, 3],
+  ['failed', null, 0],
+  ['errors', -1, 0],
+  ['passRate', undefined, 1],
+];
+describe('a summary that contradicts its trials', () => {
+  test.concurrent.each(summaries)('%s as %s', { timeout: 60_000 }, async (field, value, expected) => {
+    const { status, stdout, result } = await checkWith(({ gemma }) => (live(gemma, quiet).report[field] = value));
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+    expect(result.reasons).toEqual([
+      expect.objectContaining({
+        kind: 'incomplete',
+        code: 'inconsistent-counts',
+        model: gemma,
+        report: files[gemma],
+        case: 'quiet-video-busy',
+        id: live(read(accepted, files[gemma]!), quiet).id,
+        field,
+        expected,
+        observed: typeof value === 'number' ? value : null,
+      }),
+    ]);
+    expect(stdout).not.toContain(secret);
+  });
+
+  test.concurrent('is refused also when its total is right', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith(({ qwen }) =>
+      Object.assign(live(qwen, workshop).report, { passed: 2, failed: 1 }),
+    );
+    expect(status).toBe(3);
+    // Only the second model is affected.
+    expect(result.reasons.map((reason: any) => [reason.model, reason.code, reason.field])).toEqual([
+      [qwen, 'inconsistent-counts', 'passed'],
+      [qwen, 'inconsistent-counts', 'failed'],
+    ]);
+  });
+
+  test.concurrent('is refused for a trial that was planned and has no outcome', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith(({ gemma }) => (live(gemma, quiet).report.planned = 4));
+    expect(status).toBe(3);
+    const about = { model: gemma, case: 'quiet-video-busy' };
+    for (const reason of [
+      { ...about, code: 'planned-trials', expected: 3, observed: 4 },
+      { ...about, code: 'inconsistent-counts', field: 'missing', expected: 1, observed: 0 },
+    ])
+      expect(result.reasons).toContainEqual(expect.objectContaining(reason));
+  });
+
+  test.concurrent('is refused for an offline control too', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith(({ gemma }) => {
+      gemma.cases.find((saved: any) => !isLive(saved)).report.passed = 0;
+    });
+    expect(status).toBe(3);
+    expect(result.reasons).toEqual([expect.objectContaining({ code: 'inconsistent-counts', field: 'passed' })]);
+  });
+
+  test.concurrent('is not one that lacks an optional field', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith(({ gemma, qwen }) => {
+      for (const saved of [...gemma.cases, ...qwen.cases]) {
+        delete saved.durationMs;
+        delete saved.report.metrics;
+        delete saved.report.verdict;
+      }
+    });
+    expect([status, result.verdict]).toEqual([0, 'accepted']);
+  });
+});
+
+/** Each changes runs.json only. The reports still have 60 passing trials. */
+const later = ({ endedAt }: any) => ({ launchedAt: endedAt, endedAt });
+const manifests: [name: string, change: (runs: any) => void, expected: Expected][] = [
+  [
+    'an exit code next to a signal',
+    (runs) => (runs[0].signal = 'SIGTERM'),
+    { code: 'process-contradiction', model: gemma, field: 'signal', expected: null, observed: 'SIGTERM' },
+  ],
+  ['no exit code', (runs) => delete runs[0].status, { code: 'process-malformed', model: gemma, field: 'status' }],
+  [
+    'an exit code that is text',
+    (runs) => (runs[0].status = secret),
+    { code: 'process-malformed', model: gemma, field: 'status' },
+  ],
+  ['no signal field', (runs) => delete runs[1].signal, { code: 'process-malformed', model: qwen, field: 'signal' }],
+  [
+    'a signal that is none',
+    (runs) => Object.assign(runs[0], { status: null, signal: secret }),
+    { code: 'process-malformed', model: gemma, field: 'signal' },
+  ],
+  [
+    'a process that was stopped',
+    (runs) => Object.assign(runs[0], { status: null, signal: 'SIGTERM' }),
+    { code: 'process-status', model: gemma, expected: 0, observed: 'SIGTERM' },
+  ],
+  [
+    'a process that never started',
+    (runs) => (runs[0].status = null),
+    { code: 'process-status', model: gemma, expected: 0, observed: null },
+  ],
+  [
+    'a third model that passed',
+    (runs) => runs.push({ ...runs[1], ...later(runs[1]), model: 'other:1b', report: 'other.json' }),
+    { code: 'process-unexpected', model: 'other:1b', report: 'other.json' },
+  ],
+  [
+    'a third model that failed',
+    (runs) => runs.push({ ...runs[1], ...later(runs[1]), model: 'other:1b', report: 'other.json', status: 1 }),
+    { code: 'process-unexpected', model: 'other:1b' },
+  ],
+  [
+    'a repeated model',
+    (runs) => runs.push({ ...runs[0], ...later(runs[1]) }),
+    { code: 'process-repeated', model: gemma, expected: 1, observed: 2 },
+  ],
+  [
+    'no launch time',
+    (runs) => delete runs[0].launchedAt,
+    { code: 'process-malformed', model: gemma, field: 'launchedAt' },
+  ],
+  [
+    'an end time that is none',
+    (runs) => (runs[0].endedAt = secret),
+    { code: 'process-malformed', model: gemma, field: 'endedAt' },
+  ],
+  [
+    'an end before the launch',
+    (runs) => (runs[0].endedAt = '2026-01-01T00:00:00.000Z'),
+    { code: 'process-times', model: gemma, observed: '2026-01-01T00:00:00.000Z' },
+  ],
+  [
+    'two models at the same time',
+    (runs) => (runs[1].launchedAt = runs[0].launchedAt),
+    { code: 'process-overlap', model: qwen },
+  ],
+  ['no report name', (runs) => delete runs[0].report, { code: 'process-malformed', model: gemma, field: 'report' }],
+  ['no model name', (runs) => delete runs[0].model, { code: 'process-malformed', field: 'model' }],
+  ['a record that is none', (runs) => runs.push(null), { code: 'process-malformed', field: 'model' }],
+];
+describe('process evidence', () => {
+  test.concurrent.each(manifests)('%s is refused', { timeout: 60_000 }, async (_, change, expected) => {
+    const { status, stdout, result } = await checkWith(({ runs }) => change(runs));
+    expect(result.reasons).toContainEqual(expect.objectContaining({ kind: 'incomplete', ...expected }));
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+    expect(stdout).not.toContain(secret);
+  });
+});
+
+/** Every failing trial of a run in which one model really chose a wrong room. */
+const failedRecords = ({ gemma }: Saved) => records(live(gemma, 'Video and whiteboard for two'));
+const unusable: [name: string, change: (saved: Saved) => void, expected: Expected, revision?: string][] = [
+  [
+    'there is no report',
+    ({ dir }) => rmSync(join(dir, files[gemma]!)),
+    { code: 'report-missing', report: files[gemma] },
+  ],
+  [
+    'the model was mocked',
+    (saved) => failedRecords(saved).forEach((record) => (record.mode = record.provenance.source = 'mock')),
+    { code: 'mode', trial: 2, observed: 'mock' },
+  ],
+  ['no reply came', (saved) => failedRecords(saved).forEach(failLastCall), { code: 'unanswered', trial: 2 }],
+  [
+    'another model was asked',
+    (saved) => failedRecords(saved).forEach((record) => (record.provenance.requestedModel = qwen)),
+    { code: 'requested-model', trial: 2, observed: qwen },
+  ],
+  ['another commit was tested', () => {}, { code: 'revision', trial: 2 }, '0'.repeat(40)],
+  [
+    'another fixture was used',
+    ({ gemma }) => (live(gemma, 'Video and whiteboard for two').report.fixtureHash = 'other'),
+    { code: 'fixture', observed: 'other' },
+  ],
+  [
+    'the summary says that a trial passed',
+    ({ gemma }) => (live(gemma, 'Video and whiteboard for two').report.passed = 1),
+    { code: 'inconsistent-counts', field: 'passed', expected: 0, observed: 1 },
+  ],
+  [
+    'the process record contradicts itself',
+    ({ runs }) => (runs[0].signal = 'SIGTERM'),
+    { code: 'process-contradiction', observed: 'SIGTERM' },
+  ],
+  [
+    'the process record is damaged',
+    ({ runs }) => (runs[0].status = '1'),
+    { code: 'process-malformed', field: 'status' },
+  ],
+];
+describe('a wrong answer', () => {
+  test.concurrent.each(unusable)('proves nothing when %s', { timeout: 60_000 }, async (_, change, reason, revision) => {
+    const { status, result } = await checkWith(change, failing, revision);
+    expect(result.reasons).toContainEqual(expect.objectContaining({ kind: 'incomplete', model: gemma, ...reason }));
+    // The process and the report still have the exit code of a failed test.
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+  });
+
+  test.concurrent('stays a failure when the model later passed', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith(({ dir, runs }) => {
+      cpSync(join(accepted, files[gemma]!), join(dir, 'again.json'));
+      runs.push({ ...read(accepted, 'runs.json')[0], report: 'again.json' });
+    }, failing);
+    expect([status, result.verdict]).toEqual([1, 'failed']);
+    const about = { model: gemma, report: files[gemma] };
+    expect(result.reasons).toContainEqual(expect.objectContaining({ ...about, code: 'process-repeated', observed: 2 }));
+    expect(result.reasons).toContainEqual(expect.objectContaining({ ...about, kind: 'failed', code: 'trial-verdict' }));
+  });
+
+  test.concurrent('stays a failure when another trial has no evidence', { timeout: 60_000 }, async () => {
+    const { status, result } = await checkWith(({ gemma }) => {
+      failLastCall(lastAttempt(live(gemma, 'Video and whiteboard for two'), 1).records[0]);
+    }, failing);
+    expect([status, result.verdict]).toEqual([1, 'failed']);
+    const verdicts = result.reasons.filter((reason: any) => reason.code === 'trial-verdict');
+    expect(verdicts.map((reason: any) => [reason.trial, reason.kind])).toEqual([
+      [1, 'incomplete'],
+      [2, 'failed'],
+      [3, 'failed'],
+    ]);
+  });
+});
+
 test('says when the provider reported no model, and still accepts', { timeout: 60_000 }, async () => {
   const { status, result } = await checkWith(({ qwen }) => {
     for (const record of allRecords(qwen)) for (const event of record.events) delete event.usage?.model;
@@ -650,10 +1041,10 @@ test('says when the provider reported no model, and still accepts', { timeout: 6
 
 test('needs the declared revision', { timeout: 60_000 }, async () => {
   const other = '0'.repeat(40);
-  const { status, result } = await checkWith(() => {}, {}, other);
+  const { status, result } = await checkWith(() => {}, accepted, other);
   expect(status).toBe(3);
   expect(result.reasons).toContainEqual(
-    expect.objectContaining({ code: 'revision', model: qwen, trial: 3, expected: other, observed: revision }),
+    expect.objectContaining({ code: 'revision', model: qwen, trial: 3, expected: other, observed: project.revision }),
   );
   expect(existsSync(join(accepted, 'acceptance.json'))).toBe(true);
 });
