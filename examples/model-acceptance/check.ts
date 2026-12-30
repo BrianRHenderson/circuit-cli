@@ -43,6 +43,8 @@ export interface Reason {
   /** The case's ID in the report. */
   id?: string;
   trial?: number;
+  /** The place of an earlier attempt in its trial. The last one, which decides, isn't named. */
+  attempt?: number;
   /** The field of the report's summary or of runs.json. */
   field?: string;
   expected?: string | number | null;
@@ -358,7 +360,8 @@ function findReused(sides: readonly Opened[], { scenarios }: Workload): Reused {
 /**
  * What shows that Circuit didn't try again after this attempt. It does so after an outage only, and the
  * report doesn't say what an error was, so an attempt with nothing here can still have been another error.
- * The last three rely on the suite: its test runs the agent once and catches nothing.
+ * What the records show relies on the suite: its test runs the agent once and catches nothing, and the agent
+ * does nothing between a reply and reading it that could be an outage.
  */
 function noOutage({ verdict, critical, evidence, evidenceError, cleanupErrors, records }: SavedAttempt, id: string) {
   if (verdict !== 'error') return verdict;
@@ -366,8 +369,10 @@ function noOutage({ verdict, critical, evidence, evidenceError, cleanupErrors, r
   if (evidence === 'blocked') return 'refused setup';
   if (cleanupErrors.length) return 'failed cleanup';
   if (evidenceError) return 'evidence error';
-  for (const { testId, status, events } of records) {
+  for (const record of records) {
+    const { testId, status, events } = record;
     if (testId !== id) continue;
+    if (refusedAnswer(record)) return 'rejected answer';
     if (status === 'completed' || status === 'cancelled') return status + ' run';
     const last = events.at(-2);
     if (last?.type === 'model.failed' && last.error.name === 'ModelInterruptedError') return 'interruption';
@@ -414,10 +419,11 @@ function checkTrial(trial: SavedTrial, expectation: Expectation, report: Reject)
       observed: attempts.length,
     });
   // After anything but an outage, a pass would hide what happened first.
-  for (const earlier of attempts.slice(0, -1)) {
+  for (const [index, earlier] of attempts.slice(0, -1).entries()) {
     const observed = noOutage(earlier, id);
     if (observed)
       reject('earlier-attempt', "The attempt before a retry wasn't an outage.", {
+        attempt: index + 1,
         expected: earlier.verdict === 'error' ? 'outage' : 'error',
         observed,
       });
@@ -707,12 +713,12 @@ export async function checkAcceptance(workload: Workload, revision: string, dire
 /** One line for each problem of a model, because one cause can affect every trial. The JSON has them all. */
 function describeReasons(reasons: readonly Reason[]): string[] {
   const groups = new Map<string, Set<string>>();
-  for (const { kind, code, message, model, field, expected, observed, evidence, trial, ...where } of reasons) {
+  for (const { kind, code, message, model, field, expected, observed, evidence, trial, attempt, ...where } of reasons) {
     const values = expected === undefined ? '' : ` Expected ${expected}, got ${observed ?? 'nothing'}.`;
     const line = `  ${kind} ${code}${model ? ` (${model})` : ''}: ${field ? `${field}: ` : ''}${message}${values}${evidence ? ` Its ID is ${evidence}.` : ''}`;
     const places = groups.get(line) ?? new Set();
     const name = where.case ?? where.id;
-    if (name) places.add(name + (trial ? ` trial ${trial}` : ''));
+    if (name) places.add(name + (trial ? ` trial ${trial}` : '') + (attempt ? ` attempt ${attempt}` : ''));
     groups.set(line, places);
   }
   return [...groups].map(([line, places]) => {

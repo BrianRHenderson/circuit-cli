@@ -96,6 +96,7 @@ const behaviours: Record<string, (request: Request) => Answer> = {
   'gemma-wrong': forGemma(fernRequest, wrongRoom),
   'gemma-wrong-once': forGemma(fernRequest, (request) => (request.count === 2 ? wrongRoom(request) : {})),
   'gemma-invents': forGemma(fernRequest, () => ({ content: choose('Attic') })),
+  'gemma-garbage': forGemma(fernRequest, () => ({ content: 'The Fern room, ' + secret })),
   'gemma-asks-tool': forGemma(fernRequest, () => ({ finish: 'tool_calls' })),
   'gemma-length': forGemma(fernRequest, () => ({ finish: 'length' })),
   'gemma-interrupted': ({ model, preference }) => (model === gemma ? (interruptions[preference] ?? {}) : {}),
@@ -1380,6 +1381,49 @@ describe('the attempts before the last one', () => {
     const { status, result } = await checkHistory('qwen', [{ ...(await outage()), records: [change(record)] }]);
     expect(result.reasons).toEqual([expect.objectContaining({ code: 'earlier-attempt', trial: 1, observed })]);
     expect(status).toBe(3);
+  });
+
+  test.concurrent.each([
+    ['a room that was not offered', 'gemma-invents'],
+    ['no JSON', 'gemma-garbage'],
+    ['a tool that was not offered', 'gemma-asks-tool'],
+  ])('are not a complete answer with %s', { timeout: 60_000 }, async (_, behaviour) => {
+    const attempt = await firstAttempt(behaviour, gemma);
+    // Circuit's own verdict is a failure, which it never tries again. Only that is changed here.
+    expect(attempt.verdict).toBe('fail');
+    const { status, stdout, result } = await checkHistory('gemma', [{ ...attempt, verdict: 'error' }]);
+    expect([status, result.verdict]).toEqual([3, 'incomplete']);
+    expect(result.reasons).toEqual([
+      expect.objectContaining({
+        kind: 'incomplete',
+        code: 'earlier-attempt',
+        model: gemma,
+        case: 'video-whiteboard',
+        trial: 1,
+        attempt: 1,
+        expected: 'outage',
+        observed: 'rejected answer',
+      }),
+    ]);
+    expect(result.counts.trials).toEqual({ expected: 60, observed: 59 });
+    expect(stdout).not.toMatch(/Attic|marker-5f1c/);
+  });
+
+  test.concurrent('leave only the failures of other trials proven', { timeout: 60_000 }, async () => {
+    const attempt = { ...(await firstAttempt('gemma-invents', gemma)), verdict: 'error' };
+    const every = await checkHistory('gemma', [attempt], failing, [1, 2, 3]);
+    expect([every.status, every.result.verdict]).toEqual([3, 'incomplete']);
+    const one = await checkHistory('gemma', [attempt], failing, [1]);
+    expect([one.status, one.result.verdict]).toEqual([1, 'failed']);
+    expect(one.result.reasons).toContainEqual(
+      expect.objectContaining({ kind: 'incomplete', code: 'earlier-attempt', trial: 1 }),
+    );
+    const verdicts = one.result.reasons.filter((reason: any) => reason.code === 'trial-verdict');
+    expect(verdicts.map((reason: any) => [reason.trial, reason.kind])).toEqual([
+      [1, 'incomplete'],
+      [2, 'failed'],
+      [3, 'failed'],
+    ]);
   });
 
   test.concurrent('make a failure unproven when they are impossible', { timeout: 60_000 }, async () => {
