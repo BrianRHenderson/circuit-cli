@@ -2,6 +2,7 @@
 // and can be sent as a file. It shows the reports as they are: redaction was done when they were written.
 import type { Finding, Verdict } from './matchers.js';
 import { citedIn, type AgentEvent, type Execution, type SerializedError } from './records.js';
+import { pathText, sideText } from './mismatch.js';
 import type { SavedAttempt, SavedCase, SavedReport, SavedTrial, TrialCounts } from './report-reader.js';
 import type { CaseMetrics } from './saved-metrics.js';
 import { plural, readable, runSummary } from './report-terminal.js';
@@ -313,10 +314,15 @@ const evidenceText = {
 };
 
 export function renderAttempt(attempt: SavedAttempt, index: number, all: readonly SavedAttempt[]): Part {
-  const { verdict, error, evidenceError, cleanupErrors, evidence, findings, records, artifacts } = attempt;
+  const { verdict, error, mismatch, evidenceError, cleanupErrors, evidence, findings, records, artifacts } = attempt;
   return [
     all.length > 1 ? markup`<h4>Attempt ${index + 1} of ${all.length}: ${badge(verdict)}</h4>` : undefined,
     error === undefined ? undefined : markup`<p class="text">${error}</p>`,
+    mismatch && [
+      mismatch.path.length ? labeled('First difference', markup`<pre>${pathText(mismatch.path)}</pre>`) : undefined,
+      labeled('Expected', markup`<pre>${sideText(mismatch.expected)}</pre>`),
+      labeled('Actual', markup`<pre>${sideText(mismatch.actual)}</pre>`),
+    ],
     evidenceError &&
       markup`<p class="text">A value could not be recorded, at ${evidenceError.path}: ${evidenceError.reason}. ${evidenceError.hint}</p>`,
     cleanupErrors.map((message) => markup`<p class="text">Cleanup failed: ${message}</p>`),

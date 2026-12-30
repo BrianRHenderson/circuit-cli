@@ -101,6 +101,24 @@ test('uses the sandbox', { retries: 2 }, async ({ run }) => {
 
 Every attempt is kept in the report.
 
+## Trials that failed alike
+
+When several trials fail in the same way, the terminal says so once and then names the evidence of each:
+
+```text
+Trials 1, 3 fail expected { status: 'available', …(4) } to match object { room: { name: 'Ash' } }
+(6 matching properties omitted from actual)
+  Property  room.name
+  Expected  "Ash"
+  Actual    "Suite 4"
+  Trial 1
+    Evidence .circuit/runs/4c75fb71-9d31-4254-805a-679095332ad2.json
+  Trial 3
+    Evidence .circuit/runs/05ad83ad-5268-4c1d-b8bf-9171e875184d.json
+```
+
+The same check has to fail in the same place with the same values, for the same model. A trial stays by itself when it was retried, when a judge failed it, or when a value is masked or cut and could hide a difference. This is about the text only: the trials count as before, the JSON report has every one, and `--verbose` shows them one by one.
+
 ## Confidence intervals
 
 19 passes out of 20 is a 95% pass rate, but with only 20 trials the agent's true rate could plausibly be much lower. Each report includes a two-sided 95% [Wilson score interval](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) so you can see how much the sample actually tells you.

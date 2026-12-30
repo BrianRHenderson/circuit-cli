@@ -18,10 +18,25 @@ export function findConfigFile(cwd = process.cwd()): string | undefined {
   return configFileNames.map((name) => resolve(cwd, name)).find((path) => existsSync(path));
 }
 
+/**
+ * The name that Vite gives a folder, because test files get their paths from it. On Windows only the native call
+ * replaces short names such as `RUNNER~1`. It also turns a mapped drive into its network path, which Vite avoids,
+ * and fails on some virtual drives.
+ */
+function realFolder(path: string) {
+  try {
+    const real = realpathSync.native(path);
+    if (!real.startsWith('\\\\')) return real;
+  } catch {
+    // The other call may still work.
+  }
+  return realpathSync(path);
+}
+
 /** The folder that test IDs are relative to: where the config file is, or `cwd` without one. */
 export function projectRoot(path?: string, cwd = process.cwd()) {
   const file = path === undefined ? findConfigFile(cwd) : resolve(cwd, path);
-  return file ? realpathSync(dirname(file)) : cwd;
+  return realFolder(file ? dirname(file) : cwd);
 }
 
 /**

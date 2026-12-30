@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0-rc.5](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.5) - Unreleased
+
+The fifth release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.5`.
+### Added
+
+- An example that [accepts two models](https://brianrhenderson.github.io/circuit-cli/guide/ci#accepting-two-models) only when each has passed every declared scenario live, on one commit. It names what is missing or doesn't fit, such as a scenario that neither report has. It isn't part of the package.
+- The first difference of a failed `toEqual`, `toStrictEqual`, `toMatchObject`, `toHaveProperty`, `toHaveLength` or `toBe`: [where it is and both values](https://brianrhenderson.github.io/circuit-cli/guide/assertions#what-a-failed-check-shows), redacted. It is in the terminal, in JUnit and HTML reports and in the message of the test. The JSON report has it as the optional field `mismatch` of trials and attempts. Its version stays 2.
+
+### Changed
+
+- The terminal and JUnit show several trials that failed alike once, with the evidence of each. `--verbose` still shows every trial, and so does the JSON report. Results, counts and exit codes are the same.
+- After a failed `toHaveCalledToolTimes` or `toHaveToolCallsAtMost`, the terminal lists the calls that were counted.
+
+### Fixed
+
+- A failed assertion on an object could show two shortened values that looked the same, such as `expected { status: 'available', …(4) } to match object { status: 'available', …(1) }`, and nothing said what differed.
+- On Windows, test IDs no longer depend on whether the project is reached through a short folder name such as `C:\Users\RUNNER~1`. If you run Circuit from such a path, IDs change once: save a new baseline, and don't use `--rerun` with an older report. Other paths keep their IDs.
+
 ## [1.0.0-rc.4](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.4) - 2026-12-30
 
 The fourth release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.4`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the steps from 0.x.

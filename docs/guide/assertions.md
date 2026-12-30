@@ -105,6 +105,34 @@ expect(record).toMatchSchema(z.object({ answer: z.string(), confidence: z.number
 
 Failures list the invalid JSON paths.
 
+## What a failed check shows
+
+Vitest shortens both values in its message, often to the parts that are the same. Below it, Circuit shows the first difference: where it is, what was expected and what was there.
+
+```text
+Trials 1, 2, 3 fail expected { status: 'available', …(4) } to match object { status: 'available', …(1) }
+(5 matching properties omitted from actual)
+  Property  room.name
+  Expected  "Ash"
+  Actual    "Suite 4"
+```
+
+`(nothing)` is a property or an entry that isn't there. An extra lookup in `expect(lookups).toEqual([{ room: 'Birch' }])` looks like this:
+
+```text
+  Property  [0]
+  Expected  (nothing)
+  Actual    {"room":"Cedar"}
+```
+
+- The property is counted from the value that you gave to `expect`. "First" is in the order in which your test names the properties. After them come those that only the agent has. In a partial match, those are no difference.
+- `toEqual`, `toStrictEqual`, `toMatchObject`, `toHaveProperty` with a value, `toHaveLength` and `toBe` have it, also inside a script or a mock. With `toBe`, two objects don't. After any other matcher, a negated one or your own, you see its message as before.
+- The values are those from the moment when the check failed, also when a `finally` or the agent changes them afterwards.
+- Long values are cut. The JSON report has the same difference as [`mismatch`](/guide/ci#reading-a-report-in-a-script), and the evidence file has the whole run.
+- Circuit's own matchers print what they expected and observed in full. After a count that didn't fit, `toHaveCalledToolTimes` and `toHaveToolCallsAtMost` list the calls that they counted.
+
+Several [trials that failed alike](/guide/trials#trials-that-failed-alike) are shown once.
+
 ## Evidence and inconclusive results
 
 Circuit only passes a check when the trace proves it.

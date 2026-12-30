@@ -1,4 +1,5 @@
 import { redactMatcher, redactRecord } from './redaction.js';
+import { noteMismatches } from './assertion-mismatch.js';
 import { assertionScope } from './assertion-scope.js';
 import { expect } from 'vitest';
 import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
@@ -418,6 +419,7 @@ function wrap(matcher: string, check: Check, isCritical?: (args: unknown[]) => b
     return result.finally(() => scope?.running?.delete(call)).then(finish, fail);
   };
 }
+noteMismatches();
 const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion, isCriticalRequirement);
 expect.extend({
   ...Object.fromEntries(Object.entries(builtins).map(([name, fn]) => [name, wrap(name, fn)])),

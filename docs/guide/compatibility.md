@@ -6,7 +6,7 @@ description: What stays the same during Circuit 1.x, which files each version re
 
 Circuit follows [semantic versioning](https://semver.org). From 1.0, only a major release (1.x to 2.0) can break what this page covers. The [changelog](https://github.com/BrianRHenderson/circuit-cli/blob/main/CHANGELOG.md) lists every change.
 
-The current release candidate is `1.0.0-rc.4`. This page can still change until the final release.
+The current release candidate is `1.0.0-rc.5`. This page can still change until the final release.
 
 ## What 1.x keeps
 
@@ -73,7 +73,7 @@ The commands `circuit compare`, `circuit generate` and `circuit review` were [re
 ## Upgrading
 
 1. Read "Breaking changes" in the changelog for each version since yours. The tables below sum them up for 0.8.0 and 0.42.0, the versions that most people installed from npm before 1.0. They have the changes that you are most likely to notice.
-2. Check your Node version, then install the release candidate with `npm install --save-dev circuit-cli@1.0.0-rc.4`.
+2. Check your Node version, then install the release candidate with `npm install --save-dev circuit-cli@1.0.0-rc.5`.
 3. Run `npx circuit test`. A setting that no longer exists stops it, with its name. A matcher that no longer exists makes its test an error, with `Invalid Chai property`.
 4. Save your baselines again, as shown above.
 

@@ -326,6 +326,19 @@ They cover every attempt of every trial, retries included. The agent's numbers d
 
 An attempt that failed because a value couldn't be recorded has `evidenceError`, with the `path`, `reason` and `hint` from the [error](/reference/errors#executionerror). It never has the value.
 
+An attempt that ended with a failed Vitest matcher can have `mismatch`, the [first difference](/guide/assertions#what-a-failed-check-shows) that the matcher saw:
+
+```json
+{
+  "matcher": "toMatchObject",
+  "path": ["room", "name"],
+  "expected": { "value": "Ash" },
+  "actual": { "value": "Suite 4" }
+}
+```
+
+`path` has names as text and positions as numbers. A side has one of three fields: `value` is JSON, `missing: true` is a property or an entry that isn't there, and `text` stands for what JSON doesn't have, such as `undefined`, or for a long value, with `cut: true`. Every trial has its own, also when the terminal shows several as one.
+
 `evidence`, on trials and attempts, says whether the agent ran, and if not, why:
 
 | `evidence` | Meaning |
@@ -432,3 +445,83 @@ The baseline directory must exist in CI. Either commit `.circuit/baselines/` to 
 ## Capping spend across a run
 
 `budget` and `testBudget` cap one execution or one test. To cap a whole CI run across every worker, for example when the suite calls a live model or an LLM judge, configure [`runBudget`](/guide/budgets#run-budgets).
+
+## Accepting two models
+
+A green run doesn't say that every test you count on was there. Without the variable that turns live mode on, a suite can pass with its offline tests alone. And `pairReports` can't miss a test that neither report has.
+
+The [`examples/model-acceptance`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples/model-acceptance) folder is a script for a release that needs both of two models. It isn't a Circuit command: copy the folder and change it to your own rules. It uses `pairReports`, which is [experimental](/guide/compatibility#experimental).
+
+| File | Content |
+| --- | --- |
+| `workload.ts` | What has to be there: two models and ten scenarios, each with its case ID, title, fixture hash, three trials and at most one retry for each |
+| `rooms.circuit.test.ts`, `scenarios.ts` | The suite: the ten live tests, and offline tests that need no model |
+| `accept.ts` | Runs the suite once for each model, one after the other, then checks |
+| `check.ts` | The rules |
+
+Commit everything first, because a run with changed files isn't accepted. Then name the commit:
+
+```sh
+node examples/model-acceptance/accept.ts --live --revision <full commit>
+```
+
+Node before 22.18 needs `--experimental-strip-types` after `node`. The models come from Ollama at `http://127.0.0.1:11434`, or from the server in `OLLAMA_URL`. Without `--live` no model is called.
+
+Each run gets a new folder, in `.circuit/acceptance` or where `--out` says. It has the two JSON reports, `runs.json` with how each process ended, and `acceptance.json` with the result. If you choose the folder yourself, keep it out of Git's sight. Otherwise the first report counts as a changed file in the second run. To check a folder again without running anything:
+
+```sh
+node examples/model-acceptance/accept.ts --check <folder> --revision <full commit> --json
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Accepted: 10 comparable scenarios, 20 combinations of model and scenario, 60 passing live trials |
+| `1` | A model was tested and failed: at least one trial shows its complete answer, and the test refused it |
+| `3` | No failure is proven, but evidence is missing or doesn't fit, such as another commit, a mocked trial or an old report |
+| `2` | The script couldn't start |
+
+It is stricter than the suite on purpose. One failed trial is enough, whatever `minPassRate` allows. The first process of a model counts, even when a later one passes. A retry stays part of its trial, and is only possible after an outage. Offline tests are never counted as trials, but one that didn't pass gives `3`.
+
+`reasons` in `acceptance.json` names each problem with its model, case and trial, and what was expected and found. `field` names the value in the report's summary or in `runs.json`. It has no inputs, outputs or error messages of the agent. The reports next to it do.
+
+#### Failed or incomplete
+
+Each reason has a `kind`. A trial is `failed` only with the evidence that a passing one needs: live, on the declared commit, with the declared model and fixture, and with a complete reply behind the agent's last step. The exit code of a process or a report proves nothing by itself. `circuit test` also exits with `1` when the server refuses a request, or when an offline test fails.
+
+| What happened | `kind` | Exit code |
+| --- | --- | --- |
+| The model chose a wrong room, or one that it wasn't offered | `failed` | `1` |
+| The reply was cut off, or the server refused to answer | `incomplete` | `3` |
+| An offline test failed, and all 60 live trials passed | `incomplete` | `3` |
+| A failed trial that was mocked, or ran on another commit or with another model | `incomplete` | `3` |
+| A failed trial in the report of a process that never started, or in the evidence of another trial | `incomplete` | `3` |
+| One model failed, and evidence for something else is missing | both | `1` |
+
+In the last row the failure decides, because more evidence can't undo it. The other reasons are still listed.
+
+#### What is checked
+
+- **The answer is complete.** A reply that was cut off can still be valid JSON with the right room. The example's agent uses [`wrapOpenAI`](/guide/wrapping-agents#openai-and-anthropic-sdk-agents), which reads `finish_reason`. Only `stop` counts here, because the agent offers no tools. With `length`, `content_filter`, an unknown reason or none, the trial is an error and the reason is `interrupted`. OpenAI's API requires the field, and Ollama sends it with each finished reply. For a server that leaves it out, change the client in `ollama.ts`, and only if you know how that server reports a reply that was cut off.
+- **The report's summary fits its trials.** `loadReport` counts the trials itself and leaves out the numbers that the file has for them. The example compares both, for each case, and refuses a difference as `inconsistent-counts`.
+- **`runs.json` has one process for each declared model, and no other.** Each has an exit code or a signal, not both, and ended after it was launched. The second one started after the first had ended.
+- **Each process started.** One with neither an exit code nor a signal didn't, so a report under its name is from something else: `report-unlaunched`. It counts for nothing, neither as a pass nor as a failure. A process that a signal ended did start. The report is written after the last trial, so a failed trial in it still counts as one.
+- **Each trial has evidence of its own.** Circuit gives every attempt and every agent run a new ID. When one stands in two places, of one model or of both, the reasons are `reused-attempt` and `reused-execution`. None of these trials counts, because nothing says where the evidence belongs. The same answer in every trial is fine, and so are several agent runs in one trial.
+- **The attempts before a retry are possible.** There can't be more than `retries` allows (`too-many-attempts`), and Circuit only repeats a trial after an outage. An attempt that ended in another way is an `earlier-attempt`: a pass, a failure, an interrupted reply, a complete answer that the agent couldn't use, a critical violation, a refused setup, a failed cleanup, or a completed run. If its record names a model, that has to be the declared one (`requested-model`). `attempt` in a reason says which one it was. The report doesn't say what caused an error, so one that shows none of these is accepted as an outage. For a suite that runs the agent twice in one test or catches its errors, or an agent that can lose a connection right after a reply, look at `noOutage` in `check.ts` first.
+
+A provider that names its model in the reply has to name the one that was asked for. One that says nothing is still accepted, and `reportedAs` is then empty: the report shows which model was requested, not which one answered.
+
+### Your own workload
+
+Keep `workload.ts` apart from the suite, and don't generate one from the other. A scenario that is deleted would then vanish from both.
+
+The case IDs and fixture hashes are `id` and `report.fixtureHash` of each case in a JSON report. An ID depends on the test file's place next to `circuit.config.ts` and on `caseId`, and a hash on the whole fixture. When either changes, the check stops and shows the new hash. Look at what changed before you copy it. Write down `trials` and `retries` as the suite has them.
+
+### Checking a version before its release
+
+To test a packed version of Circuit, install the archive in the project that has the folder, and commit the new lockfile:
+
+```sh
+npm install --save-dev ./circuit-cli-<version>.tgz
+```
+
+Keep with the result: the commit and checksum of the package, the application's commit, both models as requested and as reported, both exit codes, the counts and the reasons. Say whether a real model or a stand-in answered, because the result can't tell. A failed live run stays a failed run, also when the script itself did everything right. Keep its folder, and use a new one for the next try.

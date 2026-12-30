@@ -14,6 +14,83 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
+
+- **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.
+- **Node 24 is tested too.** `engines` allows it, so it has to be. This replaces the list of versions in [0.52.0](#2026-12-23-vitest-5-0520).
+- **Formatting and lint run once, on Linux.** They don't depend on the system or on Node. Types, tests and the package do.
+- **Verify builds the docs, and the Docs workflow only publishes them.** Its deployment showed as skipped on every pull request.
+
+## 2026-12-30: The config folder has the name that Vite gives it (1.0.0-rc.5)
+
+- **`projectRoot` uses `realpathSync.native`, also without a config file.** This narrows [Test IDs start at the config folder](#2026-12-22-what-identifies-a-test-and-its-settings-0360). Test files get their paths from Vite's root, where a short Windows name such as `RUNNER~1` is replaced. `realpathSync` keeps it, so the path between the two went up to `C:\Users` and down again, and the ID changed with the place of the project. The two calls look alike, and only Windows shows the difference.
+- **A network path from the native call isn't used.** For a mapped drive it gives `\\server\share`, while Vite keeps the letter. Taking it would change IDs that are right today.
+- **The cost:** IDs from a short path change once. After 1.0 that would be harder to justify. **Rejected:** a long temp folder in CI, which would hide this from us and leave it to users.
+
+## 2026-12-30: Evidence as it was, and retries that can't be (1.0.0-rc.5)
+
+A last review before 1.0 found four gaps in the entries below. Their decisions stand. The changes are in rc.5 because it added all of this code: until then, the example can accept a run that it shouldn't, and a report can show a value that no assertion saw.
+
+The [acceptance example](#2026-12-30-one-trial-needs-evidence-of-its-own-100-rc5):
+
+- **An answer that the agent rejected isn't an outage.** An earlier attempt that ended right after a complete reply was accepted when its verdict said `error`. The rule for [the last attempt](#2026-12-30-what-proves-that-a-model-failed-100-rc5) already reads this as the model's answer, and now holds for the ones before it. In Roomie, nothing happens between a reply and reading it that could be an outage, so the events are enough. A real outage ends with a model call that failed, or has no record. **Rejected:** telling them apart by the error's text, and a rule in `loadReport`, because another agent may well lose its connection right after a reply.
+- **An earlier attempt has to ask the declared model, if it says which.** `pairReports` allows another model, as that is the experiment, and only the last attempt was checked. A record that names the other model contradicts the report. An outage without a record, or without a name in it, contradicts nothing and is still accepted.
+- **Copies within one report always count.** Attempts that don't name their model were left out of the search, so that a bad report can't clear the other model's failure. But one attempt could then stand in three trials. Now they are compared within their own report only, and the protection is the same.
+
+A [failed check](#2026-12-30-a-failed-check-says-what-differs-100-rc5):
+
+- **The difference is found while the matcher fails.** It was found at the end of the trial, from the objects themselves. A `finally` that resets a fixture turned "Suite 4" into the value after it, or made both sides equal and the difference disappear. Now the error carries the finished, redacted result, and no raw value waits for the end of the trial. **Rejected:** copying both values and comparing later. A copy loses classes, getters and what equality testers look at, and keeps secrets longer.
+- **The cost:** a failure that the test catches is looked at too, so matchers and equality testers of the project can run more often in a trial. The limit on comparisons holds for each failure. Outside a trial nothing is looked for, and a check that passes costs nothing more.
+- **Frozen and sealed values are compared like others.** Fixtures are often frozen. A copy of one kept its fixed properties, so changing one threw and the difference was dropped. The new property is now part of the copy from the start. The matcher still decides, and neither value is changed.
+
+## 2026-12-30: A failed check says what differs (1.0.0-rc.5)
+
+An evaluation of the Roomie app gave `expected { status: 'available', …(4) } to match object { status: 'available', …(1) }`. The room that was wrong was in neither half. Vitest's error has both values, and `runTrials` kept its message only.
+
+- **The matcher notes what it compared, and the trial keeps the first difference.** The message can't be taken apart again, because the values aren't in it. The error's `expected` and `actual` aren't enough either: it doesn't name its matcher, and in a partial match an extra property is no difference. So `assertion-mismatch.ts` wraps six matchers with chai's own `overwriteMethod`. **Rejected:** `expect.extend` with the same names, which changes the class and the text of every error; and telling the matcher from the message, which any Vitest release can reword ([no matching on message text](#2026-12-28-what-a-missing-result-means-100-rc3)).
+- **The matcher decides what a difference is.** A property differs when the matcher refuses it alone, and when it still refuses the whole with only that property changed. That keeps partial matches, asymmetric matchers and equality testers right without a second set of rules. **Rejected:** our own comparison of two objects, which would point at properties that the test allows.
+- **The first one is in the order of the expected value.** The test's author chose that order. In arrays of different length, an entry that would make the rest fit if it weren't there is the one too many. Without that rule, one extra lookup at the start looks like a wrong value in every place.
+- **No difference is better than a wrong one.** Other matchers, negated ones and two objects in `toBe` keep their message, and so does a pair that would read the same on both sides, such as two maps. An error while looking for it is dropped, because the failure must stay what it is.
+- **Redaction comes first, and gets the whole path.** `token` at the end of a path says nothing to a rule for keys, so the value is redacted inside the objects that led to it. Under a masked property the path ends, as in the record. Terminal, reports and grouping only ever see the result.
+- **`mismatch` is a new optional field, and the format stays 2.** Old readers ignore it, and `loadReport` drops one that it can't read, because it explains a result and decides nothing. The type isn't exported. **Rejected:** new text in `error`, which scripts may compare.
+- **Trials that failed alike are one block of text, not one result.** The report has each trial, and the text names each one's evidence. Alike means the same check, place, values, message, counted calls and requested model. Two masked or cut values may differ, so those trials stay apart ([as for pairs](#2026-12-22-pairing-the-cases-of-two-reports-0420)), and so do trials with only a message, trials that a judge failed and trials with a retry. **Rejected:** a list of groups in the JSON, which nothing needs yet.
+- **A count lists its calls and blames none.** `toHaveCalledToolTimes('calendar', 1)` with two calls doesn't know which one was too many.
+- **It is in 1.0 and not in 1.0.1,** because the message misled, and a report without the field can't be repaired later. It was an idea for 1.1. The diagnostic for a missing model reply in 1.0.1 is about other failures, and nothing of it is here.
+
+## 2026-12-30: One trial needs evidence of its own (1.0.0-rc.5)
+
+A second review of [the acceptance example](#2026-12-30-accepting-two-models-is-an-example-100-rc5) found evidence that counted twice, or that couldn't exist. The rules in [the entry below](#2026-12-30-what-proves-that-a-model-failed-100-rc5) stand, and the library is unchanged.
+
+- **A trial's number says where it stands, and its IDs say what it is.** The reader refuses a number that repeats. But trial 2 could be copied to trial 3 with the number changed, and 59 runs were accepted as 60. Circuit makes a random ID for each attempt and each execution, so one ID in two places is a copy. Neither trial counts, as nothing says which one is the original, and neither proves a failure. Other trials of the case keep theirs. **Rejected:** comparing answers, because a good model gives the same one three times; and a check in `loadReport`, because a test can add one record to several trials for reference. Only records of the case's own test are compared.
+- **The IDs aren't a signature.** Someone who changes them too isn't noticed. The check finds mistakes in how evidence was put together, not a forgery.
+- **A process that never started has no report.** Neither an exit code nor a signal is how Node says so. The record is well-formed, and that was taken as enough, so a wrong answer in an old report became this run's failure. **A signal is different:** the process ran, and its report is written after the last trial and has to be from this launch, so a proven failure in it stands. The run is refused either way.
+- **The most attempts that a trial can have are in the declaration.** Read from the report, the limit would allow whatever is there.
+- **An error isn't an outage.** The report doesn't keep why Circuit tried again. So the example refuses the attempts that show something else, and accepts the rest. It uses fields only, never the text of a message ([rc.3](#2026-12-28-what-a-missing-result-means-100-rc3)). That an interrupted or a completed run can't come before a retry is true for its suite, where one test runs the agent once and catches nothing. **Rejected:** a public field with the reason for a retry, for one example.
+
+## 2026-12-30: What proves that a model failed (1.0.0-rc.5)
+
+A review of [the acceptance example](#2026-12-30-accepting-two-models-is-an-example-100-rc5) found runs that it accepted or blamed on a model without the evidence. The decisions there stand. These add to them, and the library is unchanged.
+
+- **The example's agent calls the model through `wrapOpenAI`.** Its first version had a provider for `model.connect` that never read `finish_reason`, so a cut-off reply that was still valid JSON passed. The wrapper has the [rules for interruptions](#2026-12-28-what-a-missing-result-means-100-rc3) and works with a client of one function. **Rejected:** checking the reason in that provider. Only Circuit's own integrations can report an interruption, so any error thrown there counts as the agent's failure, which `minPassRate` can absorb. Also rejected: exporting that error, which is a new promise for 1.x that one example doesn't justify.
+- **A reply without a `finish_reason`, or with an unknown one, is an interruption,** as it is for every agent behind `wrapOpenAI`. OpenAI's API requires the field and Ollama fills it for each finished reply, so this costs no supported server anything. It differs from the name of the model, which many servers leave out and which is still optional.
+- **A failure needs the same evidence as a pass.** The first version took exit code 1 as proof, but a refused request and a failed offline test give it too. Now a trial has to show a complete live answer of the declared model, on the declared commit, in a case that agrees with itself. An agent that threw right after a reply counts, because then the answer was what it couldn't use. After a failed tool it doesn't. The exit codes in the evidence get their kind from the trials.
+- **A proven failure decides over missing evidence.** No further evidence can turn it into an acceptance, and `incomplete` would suggest that another try might. All other reasons stay in the list. **Rejected:** `incomplete` whenever anything is missing, where a server that is down for the second model would hide the failure of the first.
+- **The example compares a case's summary with its trials, and the reader doesn't.** `loadReport` [reads one shape from every version](#2026-12-22-a-reader-for-saved-reports-0410) and counts the trials itself, so its result is right whatever the summary says. Acceptance asks whether the file can be trusted. It parses the file once and gives that to `parseReport`, so both views are of the same text. **Rejected:** a new entry in `disagreements`, which would change what the reader reports for every project. The confidence interval and the metrics aren't compared, because no rule here uses them.
+- **All of `runs.json` is checked, not only the two processes it needs.** A third process means that the folder holds more than this run. Times that overlap mean that the runs were put together afterwards. `accept.ts` reads the end of one and the start of the next right after each other, so a coarse clock can make them equal but not overlap.
+- **An attempt before a retry has to be an error.** Circuit retries only outages. A failure there, followed by a pass, didn't come from Circuit.
+
+## 2026-12-30: Accepting two models is an example (1.0.0-rc.5)
+
+- **The rules are in `examples/model-acceptance`, not in a command or the library.** What a release needs differs for each project: how many trials, which commit, what counts as evidence. The example uses the public reader and `pairReports`, and changes nothing for other suites. **Rejected:** a `circuit accept` command, for the reason that `circuit compare` [stays removed](#2026-12-22-pairing-the-cases-of-two-reports-0420).
+- **The declaration has the case IDs and fixture hashes as text, and the suite doesn't read it.** They look like a copy that a loop could replace. But a scenario that was deleted from a shared list would be missing from both reports without a word, and a changed fixture would match itself.
+- **One trial that didn't pass is enough to refuse.** `minPassRate` keeps its meaning in the suite. Acceptance asks another question: whether all of the evidence is there. Every matched case still has [the same weight](#2026-12-22-pairing-the-cases-of-two-reports-0420), because nothing is averaged.
+- **The commit is an argument.** A file can't contain the hash of the commit that it's in. The default evidence folder is inside `.circuit`, because Circuit doesn't count its own folder as a change. Elsewhere, the first model's report would make the second run's commit a changed one.
+- **`pairReports` is told to verify what neither report may have.** A missing tool definition on both sides would only be in `unverified`. Declaring `requestedModel` lets it change and proves nothing about it, so each side's model is checked on its own.
+- **A provider that doesn't name its model is accepted, and the result says so.** Many don't, and refusing them would ask for evidence that can't exist. A name that contradicts the request is refused.
+- **An agent whose last model call got no reply answered without the model,** even if an earlier call got one. That is the case that a passing assertion hides.
+- **A skipped test or one with Vitest's own ID stops the check, also an offline one.** It can't be told from a declared scenario that lost its ID.
+- **No gate runs it with real models.** The tests use a local stand-in, and the package test leaves it out. A real run needs two models that CI doesn't have.
+
 ## 2026-12-30: Overlapping secrets in encoded JSON and quotes in diagnostics (1.0.0-rc.4)
 
 [PR #116](https://github.com/BrianRHenderson/circuit-cli/pull/116) keeps the [original overlap guarantee](https://github.com/BrianRHenderson/circuit-cli/commit/2320b2d) when a document needs rewriting.

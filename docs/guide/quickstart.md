@@ -10,7 +10,7 @@ Before running someone else's project or loading API keys, review [execution and
 
 ## 1. Install
 
-To try the release candidate for 1.0, use `circuit-cli@1.0.0-rc.4` in the command below.
+To try the release candidate for 1.0, use `circuit-cli@1.0.0-rc.5` in the command below.
 
 ::: code-group
 
@@ -61,7 +61,7 @@ PASS greets the user (tests/hello.circuit.test.ts:3) 4.5 ms
 1 test: 1 passed (0.31 s)
 ```
 
-A one-trial pass is a single line. A failure prints its cause once, the trace of events that led to it, and the path of a saved evidence file. A test with several [trials](/guide/trials) also reports its pass count, a confidence interval and metrics. `circuit test --verbose` prints every count and interval for every test.
+A one-trial pass is a single line. A failure prints its cause once, the trace of events that led to it, and the path of a saved evidence file. A test with several [trials](/guide/trials) also reports its pass count, a confidence interval and metrics, and shows [trials that failed alike](/guide/trials#trials-that-failed-alike) once. `circuit test --verbose` prints every count and interval for every test.
 
 Circuit uses Vitest discovery, so existing Vitest config, projects and setup files apply.
 

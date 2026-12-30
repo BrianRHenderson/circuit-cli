@@ -6,29 +6,54 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push to a pull request replaces its run. On main, every commit keeps its own.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+# Required checks go by these names. A change here needs the same change in the rules for main.
 jobs:
-  checks:
-    name: checks (${{ matrix.os }}${{ matrix.node != 22 && format(', Node {0}', matrix.node) || '' }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-        node: [22]
-        # The oldest Node that package.json allows and the newest line, on one system.
-        include:
-          - os: ubuntu-latest
-            node: 22.12.0
-          - os: ubuntu-latest
-            node: 26
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/check
         with:
-          node-version: ${{ matrix.node }}
-      # Not Corepack: the one in Node 22.12.0 refuses pnpm's signature, and Node 26 has none.
-      - run: npm install --global $(node -p "require('./package.json').packageManager")
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      # With the npm that comes with each Node, as most users have it.
-      - run: npm run test:package
+          node: 22
+          run: pnpm check
+      - name: Build the docs
+        if: ${{ !cancelled() }}
+        working-directory: docs
+        run: pnpm install --frozen-lockfile && pnpm build
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/check
+        with:
+          node: 22
+          shell: pwsh
+  # The other versions that package.json allows, from the oldest. One job, because Windows takes as long.
+  node:
+    name: Other Node versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node 22.12.0
+        uses: ./.github/actions/check
+        with:
+          node: 22.12.0
+      - name: Node 24
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check
+        with:
+          node: 24
+      - name: Node 26
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check
+        with:
+          node: 26

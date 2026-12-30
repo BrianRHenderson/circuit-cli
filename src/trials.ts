@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ExecutionError } from './core.js';
 import { createEnvironment, type Environment, type MaybePromise } from './controllers.js';
 import { modelUsage, evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
+import { mismatchOf, trialScope, type Mismatch } from './mismatch.js';
 import { InfrastructureError, hasDeclaredOutage } from './outages.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
@@ -43,6 +44,11 @@ export interface Attempt {
   configurationError?: boolean;
   critical: boolean;
   error?: string;
+  /**
+   * Where a failed Vitest matcher saw the first difference at that time, redacted. `error` has the matcher's message,
+   * which can shorten both values until they look the same. Absent when no part of a value is to blame.
+   */
+  mismatch?: Mismatch;
   evidenceError?: EvidenceError['diagnostic'];
   cleanupErrors: string[];
   /** Scripted replies left over at the end. Not reported for an attempt with a live run. */
@@ -363,11 +369,11 @@ export async function runTrials(
             options.timeout,
           );
         await raceAbort(
-          (async () => {
+          trialScope.run(true, async () => {
             await options.setup?.(env);
             signal.throwIfAborted();
             await callback(env, trial);
-          })(),
+          }),
           signal,
         );
         if (fault !== undefined) throw fault;
@@ -391,6 +397,8 @@ export async function runTrials(
           blocked ??= error.message;
         }
         result.error = serializeError(error).message;
+        const mismatch = mismatchOf(error);
+        if (mismatch) result.mismatch = mismatch;
         const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
         if (evidence) result.evidenceError = evidence;
         retryable = isInfrastructureError(error) && !result.critical && !forbidden;

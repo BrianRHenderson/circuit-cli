@@ -32,6 +32,8 @@ import {
   type TrialReport,
 } from './trials.js';
 import { liveCapabilityMessage } from './internal.js';
+import { groupTrials, trialsText } from './alike-trials.js';
+import { mismatchText } from './mismatch.js';
 import { testLimit, trialLimit } from './trial-limits.js';
 import { budgetSources } from './budget-ledger.js';
 import { hasRunBudgetLimits } from './run-budget.js';
@@ -368,19 +370,21 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         fixtureHash,
         configHash: configHash(config, overrides),
       };
-      Object.assign(ctx.task.meta, {
-        circuit: redactRecord(summary, config.redaction),
-      });
+      const redacted = redactRecord(summary, config.redaction) as TestReport;
+      Object.assign(ctx.task.meta, { circuit: redacted });
       if (report.verdict === 'pass') return;
       // CLI reporters read grouped diagnostics from the report. Standalone Vitest needs them in the error.
       const details = [
         ...(cli ? [] : configurationErrors.keys()),
-        ...report.trials
-          .filter((t) => t.verdict !== 'pass')
-          .map((t) => {
-            const errors = [t.configurationError ? undefined : t.error, ...t.cleanupErrors].filter(Boolean);
-            return errors.length ? 'Trial ' + t.trial + ' ' + errors.join(' | ') : '';
-          }),
+        ...groupTrials(redacted.trials.filter((t) => t.verdict !== 'pass')).map((group) => {
+          const { configurationError, error, mismatch, cleanupErrors } = group[0]!;
+          const errors = [
+            mismatch && mismatchText(mismatch),
+            configurationError ? undefined : error,
+            ...cleanupErrors,
+          ].filter(Boolean);
+          return errors.length ? trialsText(group) + ' ' + errors.join(' | ') : '';
+        }),
       ]
         .filter(Boolean)
         .join('\n');
