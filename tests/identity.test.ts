@@ -1,9 +1,17 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { configHash } from '../src/config-hash.js';
 import { resolveConfig, type CircuitConfig } from '../src/config.js';
 import { projectRoot } from '../src/config-file.js';
 import { stableId } from '../src/identity.js';
+
+// What Windows says for a folder that has a second name. Undefined is this system's own answer.
+const windows = vi.hoisted(() => ({ native: undefined as (() => string) | undefined }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const native = (path: string) => (windows.native ? windows.native() : fs.realpathSync.native(path));
+  return { ...fs, realpathSync: Object.assign((path: string) => fs.realpathSync(path), { native }) };
+});
 
 test('a test ID depends on the file below the root, not on where the command runs', () => {
   const root = resolve('somewhere');
@@ -16,6 +24,25 @@ test('the root is the config folder, or the working directory without a config',
   const repo = process.cwd();
   expect(projectRoot('tests/run-budget-fixtures/config.ts', repo)).toBe(join(repo, 'tests', 'run-budget-fixtures'));
   expect(projectRoot(undefined, join(repo, 'src'))).toBe(join(repo, 'src'));
+});
+
+test.each([
+  ['a config', 'config.ts'],
+  ['no config', undefined],
+])('the root has the name that Vite gives it, with %s', (_, config) => {
+  onTestFinished(() => void (windows.native = undefined));
+  const folder = join(process.cwd(), 'tests', 'run-budget-fixtures');
+  // Vite replaces a short name such as RUNNER~1.
+  const long = resolve('the long name');
+  windows.native = () => long;
+  expect(projectRoot(config, folder)).toBe(long);
+  // It keeps the letter of a mapped drive, and of a virtual one that the native call can't read.
+  windows.native = () => '\\\\server\\share\\app';
+  expect(projectRoot(config, folder)).toBe(folder);
+  windows.native = () => {
+    throw Error('EISDIR: illegal operation on a directory');
+  };
+  expect(projectRoot(config, folder)).toBe(folder);
 });
 
 test('the config hash covers only settings that change a measurement', () => {
