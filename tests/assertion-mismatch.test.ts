@@ -321,6 +321,75 @@ describe('values that change after the assertion', () => {
   });
 });
 
+describe('values that cannot be changed', () => {
+  const room = (name: string) => ({ status: 'available', room: { name } });
+  const deepFreeze = <T extends object>(item: T): T => {
+    for (const inner of Object.values(item)) if (inner && typeof inner === 'object') deepFreeze(inner);
+    return Object.freeze(item);
+  };
+  const fixed = Object.defineProperty({ status: 'available' }, 'room', { value: { name: 'Ash' }, enumerable: true });
+  const nested = { status: 'available', room: Object.freeze({ name: 'Ash' }) };
+  const fixtures: [string, object][] = [
+    ['a frozen object', Object.freeze(room('Ash'))],
+    ['a frozen object inside', nested],
+    ['a deeply frozen object', deepFreeze(room('Ash'))],
+    ['a sealed object', Object.seal(room('Ash'))],
+    ['a property that cannot be configured', fixed],
+  ];
+  const state = (item: any) => [
+    Object.isFrozen(item),
+    Object.isSealed(item),
+    Object.isExtensible(item),
+    Object.getOwnPropertyDescriptors(item),
+    item.room && Object.getOwnPropertyDescriptors(item.room),
+  ];
+
+  test.each(fixtures)('are compared like others, with %s', async (_, expected) => {
+    for (const actual of [room('Suite 4'), deepFreeze(room('Suite 4'))]) {
+      const before = structuredClone([state(expected), state(actual)]);
+      for (const matcher of ['toMatchObject', 'toEqual', 'toStrictEqual'] as const)
+        expect(await mismatchOf(() => (circuitExpect(actual)[matcher] as (item: object) => void)(expected))).toEqual({
+          matcher,
+          path: ['room', 'name'],
+          expected: value('Ash'),
+          actual: value('Suite 4'),
+        });
+      expect([state(expected), state(actual)]).toEqual(before);
+    }
+  });
+
+  test('show a missing property, one too many and a masked one', async () => {
+    const expected = Object.freeze({ a: 1, token: 'sentinel-one' });
+    expect(await mismatchOf(() => circuitExpect({ token: 'sentinel-one' }).toMatchObject(expected))).toMatchObject({
+      path: ['a'],
+      expected: value(1),
+      actual: missing,
+    });
+    expect(await mismatchOf(() => circuitExpect({ ...expected, b: 2 }).toEqual(expected))).toMatchObject({
+      path: ['b'],
+      expected: missing,
+      actual: value(2),
+    });
+    expect(await mismatchOf(() => circuitExpect({ ...expected, token: 'sentinel-two' }).toEqual(expected))).toEqual({
+      matcher: 'toEqual',
+      path: ['token'],
+      expected: value('[REDACTED]'),
+      actual: value('[REDACTED]'),
+    });
+  });
+
+  test('respect matchers and equality testers', async () => {
+    const near = (a: any, b: any) =>
+      a?.grams !== undefined && b?.grams !== undefined ? Math.abs(a.grams - b.grams) < 2 && a.of === b.of : undefined;
+    circuitExpect.addEqualityTesters([near]);
+    const expected = deepFreeze({ at: circuitExpect.any(String), weight: { grams: 1, of: 'x' } });
+    const mismatch = await mismatchOf(() =>
+      circuitExpect({ at: 'now', weight: { grams: 2, of: 'y' } }).toEqual(expected),
+    );
+    expect(mismatch).toMatchObject({ path: ['weight', 'of'], expected: value('x'), actual: value('y') });
+  });
+});
+
 describe('redaction', () => {
   const [mine, theirs] = ['sentinel-one', 'sentinel-two'];
   const redaction = { keys: ['badge'], secrets: ['literal-secret'] };

@@ -41,12 +41,17 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   !(Symbol.iterator in value) &&
   !isAsymmetric(value);
 
-/** `target` with one other property, and still of its own class. */
+/** `target` with one other property, as an object of the class that `prototype` belongs to. */
 function withProperty(target: object, prototype: object | null, key: string, value: unknown) {
-  const copy = Object.create(prototype, Object.getOwnPropertyDescriptors(target)) as object;
-  if (value === nothing) Reflect.deleteProperty(copy, key);
-  else Object.defineProperty(copy, key, { value, enumerable: true, configurable: true, writable: true });
-  return copy;
+  // Changed before the copy is made: a property of a frozen object stays fixed in a copy of it.
+  const properties = Object.getOwnPropertyDescriptors(target);
+  if (value === nothing) Reflect.deleteProperty(properties, key);
+  else {
+    const property = { value, enumerable: true, configurable: true, writable: true };
+    // Defined and not assigned, for a property named `__proto__`.
+    Object.defineProperty(properties, key, { value: property, enumerable: true, configurable: true });
+  }
+  return Object.create(prototype, properties) as object;
 }
 
 /** Looks for the first difference between two values that `method` says don't match. */
