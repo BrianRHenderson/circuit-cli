@@ -2,6 +2,25 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## Rejected features
+
+Quick reference to earlier decisions. Read the linked entries before reopening a request. Later decisions can narrow or replace an earlier rejection.
+
+- **Statistical baseline warnings for state and support for multiple baseline formats.** Small samples produced unreliable warnings. Assert state per execution and save a fresh baseline when the format changes. [0.32.0](#2026-12-22-baselines-drop-state-and-old-formats-0320) supersedes the earlier state frequency rules.
+- **A separate `circuit compare` command.** It duplicated comparison rules. Use baseline checks for CI. Experimental pairing and report pages support limited analysis of saved runs. [0.31.0](#2026-12-22-circuit-compare-is-removed-0310), [0.42.0](#2026-12-22-pairing-the-cases-of-two-reports-0420), [0.51.0](#2026-12-23-pages-that-compare-runs-0510)
+- **Guaranteed run-wide spending ceiling through reservations.** The shared counter permits in-flight cost overshoot. [0.30.0](#2026-12-22-the-run-budget-is-a-shared-counter-0300) removed reservations. [1.0.0-rc.3](#2026-12-28-what-a-missing-result-means-100-rc3) restored independent watch budgets by rejecting stale charges.
+- **Random appeals of decided verdicts.** Sampling made identical suites behave differently. Appeals apply to inconclusive verdicts. [0.29.0](#2026-12-22-appeals-run-on-inconclusive-verdicts-only-0290)
+- **Built-in `processAgent` and `isolation`.** The process adapter lost tool and model visibility. Vitest already supplies isolation settings. [0.27.0](#2026-12-22-processagent-and-isolation-are-removed-0270)
+- **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
+- **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
+
+## 2026-12-29: What text can hide (1.0.0)
+
+- **Redaction finds a property inside text by its name and its quotes.** Vitest writes `{ apiKey: 'a b' }` into the message of a failed assertion, and an app may put JSON into an error. The rules saw neither, or masked only up to the first space. The project's own `keys` need the quotes, around the value or the name. **Rejected:** masking what follows such a name in prose, because a key like `order` would then take words from the answers that judges read; and remembering each value under a sensitive key to mask it everywhere, because a short value such as `1` would then blank the whole report. A bare value in text stays a job for `secrets`.
+- **Encoded JSON is masked value by value.** The rules for text ran over the whole string too, and could cut off its end. Now only rules that can't cross a quote do.
+- **An interruption is found through the AI SDK's `RetryError`.** It extends the `Error.cause` rule of [rc.3](#2026-12-28-what-a-missing-result-means-100-rc3) with the `lastError` that outages already follow. Only errors with the SDK's own mark count, as for outages.
+- **The package test refuses CRLF line endings.** rc.3 was packed from a checkout whose `LICENSE` had some. Git doesn't show that, and the published archive wasn't the one that CI had tested, though its code is the same.
+
 ## 2026-12-28: What a missing result means (1.0.0-rc.3)
 
 [PR #115](https://github.com/BrianRHenderson/circuit-cli/pull/115) preserves these boundaries during the evaluation and trial fixes.

@@ -1,8 +1,18 @@
 # Changelog
 
+## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - 2026-12-29
+
+The first stable release. [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) says what stays the same during 1.x, and how to upgrade from 0.x.
+
+### Fixed
+
+- An interrupted model generation is a trial error also when the AI SDK had retried an outage before it. The SDK's `RetryError` hid the interruption, so the trial counted as a failure that `minPassRate` could absorb.
+- Redaction masks a whole value in quotes after a sensitive name in text, such as `{ apiKey: 'two words' }` in an assertion message or `{"password":"two words"}` in an error. It left the words after the first space, or the whole value. This covers your own `redaction.keys` too, and more of the built-in names, such as `client_secret=`.
+- Masking text inside a JSON string keeps the string valid JSON. It could cut off the end.
+
 ## [1.0.0-rc.3](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.3) - 2026-12-28
 
-The third release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.
+The third release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.3`.
 
 ### Changed
 

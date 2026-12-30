@@ -10,11 +10,36 @@ export interface Redaction {
 const sensitive =
   /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
 
-const patterns = [
-  /\b(Bearer\s+|Basic\s+)[\w.~+/-]+=*/gi,
-  /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g,
-  /\b((?:password|secret|api[_-]?key|access[_-]?token|token|cookie)\s*[:=]\s*)[^\s,;]+/gi,
+const tokens = [/\b(Bearer\s+|Basic\s+)[\w.~+/-]+=*/gi, /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g];
+/** The names of `sensitive`, as text spells them. A value after `authorization:` without quotes starts with its scheme. */
+const credentialNames =
+  'password|passwd|(?:client[_-]?)?secret|(?:(?:access|id|refresh)[_-]?)?token|(?:x[_-]?)?api[_-]?key|' +
+  'private[_-]?key|session[_-]?id|credentials?|(?:set[_-]?)?cookie';
+/** `name=value` and `name: value`. A value in quotes can have spaces, so `quotedAssignments` masks it. */
+const assignment = (value: string) =>
+  new RegExp(String.raw`\b((?:${credentialNames})\s*[:=]\s*)(?!\\*["'\x60])${value}`, 'gi');
+
+/**
+ * Properties inside text, where the key rules can't see them: an assertion message with
+ * `{ apiKey: 'a b' }`, or an error with `{"apiKey":"a b"}`. The quotes stay, so what is left is as readable
+ * as it was, and a second redaction finds the same span. Without a closing quote, the rest of the line goes.
+ */
+function quotedAssignments(names: string) {
+  const name = String.raw`(?<![\p{L}\p{N}_$])(?:${names})\\*`;
+  const quote = String.raw`["'\x60]`;
+  return [
+    new RegExp(String.raw`(${name}${quote}?\s*[:=]\s*(\\*)(${quote}))(?:[^]*?(?=(?<!\\)\2\3)|[^\n"]*)`, 'giu'),
+    new RegExp(String.raw`(${name}${quote}\s*[:=]\s*)(?!\\*${quote})(?:\[REDACTED\]|[^\s,;}\]]+)`, 'giu'),
+  ];
+}
+const textPatterns = [
+  ...tokens,
+  assignment(String.raw`[^\s,;]+`),
+  ...quotedAssignments(credentialNames + '|(?:proxy[_-]?)?authorization'),
 ];
+/** For encoded JSON whose values are already masked. These never cross a quote, so it stays valid. */
+const encodedPatterns = [...tokens, assignment(String.raw`[^\s,;"\\]+`)];
+const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
 // KMP retains the longest matching prefix after each hit, including overlapping hits.
 function compileLiteral(secret: string) {
@@ -38,7 +63,7 @@ function compileLiteral(secret: string) {
   };
 }
 
-function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], credentials: boolean) {
+function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], patterns: readonly RegExp[] = []) {
   // Accumulate interval boundaries on the original text, even for overlapping matches.
   let changes: Int32Array | undefined;
   function mark(start: number, end: number) {
@@ -47,11 +72,9 @@ function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], crede
     changes[end]!--;
   }
   for (const match of secrets) match(value, mark);
-  if (credentials) {
-    for (const pattern of patterns) {
-      for (const match of value.matchAll(pattern))
-        mark(match.index + (match[1]?.length ?? 0), match.index + match[0].length);
-    }
+  for (const pattern of patterns) {
+    for (const match of value.matchAll(pattern))
+      mark(match.index + (match[1]?.length ?? 0), match.index + match[0].length);
   }
   if (!changes) return value;
   let depth = 0,
@@ -167,27 +190,28 @@ function memberCount(json: string) {
 function traverse(value: unknown, options: Redaction = {}, root: Policy, special?: typeof rewriteSpecial) {
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
+  const names = [...keys].filter(Boolean).map(literal);
+  const patterns = names.length ? [...textPatterns, ...quotedAssignments(names.join('|'))] : textPatterns;
   const active = new WeakSet<object>();
   // SDKs encode tool inputs and outputs as JSON strings. Only rewrite when masking
   // is necessary, so unchanged payloads keep their original whitespace and ordering.
   let encodedDepth = 0;
   function maskText(value: string): string {
-    const masked = mask(value, secrets, true);
     const start = value.trimStart()[0];
-    if (start !== '[' && start !== '{') return masked;
+    if (start !== '[' && start !== '{') return mask(value, secrets, patterns);
     if (encodedDepth >= 8) return '[REDACTED]';
     let parsed: unknown;
     try {
       parsed = JSON.parse(value);
     } catch {
-      return masked;
+      return mask(value, secrets, patterns);
     }
     encodedDepth++;
     try {
       const canonical = JSON.stringify(parsed);
       if (memberCount(value) !== memberCount(canonical)) return '[REDACTED]';
       const safe = JSON.stringify(visit(parsed, 'dynamic'));
-      return safe === canonical ? masked : mask(safe, secrets, true);
+      return mask(safe === canonical ? value : safe, secrets, encodedPatterns);
     } finally {
       encodedDepth--;
     }
@@ -207,7 +231,7 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
     const entries: [string, unknown][] = [];
     const seen = new Set<string>();
     for (const [key, child] of Object.entries(v)) {
-      const safeKey = policy === 'dynamic' ? mask(key, secrets, false) : key;
+      const safeKey = policy === 'dynamic' ? mask(key, secrets) : key;
       if (seen.has(safeKey)) throw Error('Redaction would merge object keys.');
       seen.add(safeKey);
       entries.push([

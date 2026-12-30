@@ -120,7 +120,7 @@ test('tightens them', { trials: 10, budget: { modelCalls: 2 } }, async ({ run })
 
 The returned function also has `skip`, `only`, `concurrent`, `each`, `for` and `todo`, like Vitest's `test`.
 
-Individual tests accept every config option above except `runBudget`, plus:
+Individual tests accept every config option above except `runBudget`, `fileConcurrency` and `state`, plus:
 
 | Option | Description |
 | --- | --- |

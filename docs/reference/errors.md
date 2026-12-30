@@ -22,7 +22,7 @@ try {
 }
 ```
 
-`origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
+`origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error, also when the agent or the AI SDK wrapped the interruption in an error of its own. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
 
 `origin` is `'agent'` when the agent's own code threw or timed out. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
 
@@ -78,7 +78,7 @@ A setting that can't work, such as live mode with `allowLive: false`. It makes t
 | `ExecutionError` with `origin: 'agent'` (the agent threw or timed out) or `origin: 'budget'` (it reached a `budget` or `testBudget`) | `fail` |
 | A [forbidden tool](/guide/mocking-tools#forbidden-tools) was called without `allowAttempt`, also when nothing was thrown or an `InconclusiveError` was | `fail` |
 | `InconclusiveError` | `inconclusive` |
-| `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'harness'` or `origin: 'evidence'` | `error` |
+| `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'interruption'`, `origin: 'harness'` or `origin: 'evidence'` | `error` |
 | `ConfigurationError`, also when the test caught it | `error`; the remaining trials are blocked |
 | Anything else, including `InfrastructureError` | `error` |
 

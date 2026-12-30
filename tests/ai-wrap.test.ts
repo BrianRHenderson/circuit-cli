@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { ToolLoopAgent, stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
+import { ToolLoopAgent, generateText, stepCountIs, tool, type LanguageModel, type ToolSet } from 'ai';
+import { APICallError } from '@ai-sdk/provider';
 import { MockLanguageModelV3 } from 'ai/test';
 import { interceptOwnTools, wrapAiAgent } from '../src/ai.js';
 import { createEnvironment, ExecutionError, runAgent } from '../src/core.js';
 import { expect as circuitExpect, InconclusiveError } from '../src/matchers.js';
 import { RunBudgetCounter } from '../src/run-budget.js';
+import { runTrials } from '../src/trials.js';
 
 /** Production code: an agent factory that takes its model and tools, as the wrapping guide shows. */
 function createSupportAgent({ model, tools }: { model: LanguageModel; tools: ToolSet }) {
@@ -228,4 +230,35 @@ test('interrupted AI SDK generations retain usage and cannot count against the m
     origin: 'interruption',
     execution: { metrics: { tokens: 6, reasoningTokens: 3 } },
   });
+});
+
+test('an interruption after an outage that the AI SDK retried is not a conclusive failure', async () => {
+  let calls = 0;
+  const interrupted = liveReply(true);
+  const agent = wrapAiAgent({
+    name: 'retried',
+    live: new MockLanguageModelV3({
+      doGenerate: async (options) => {
+        if (++calls > 1) return interrupted.doGenerate(options);
+        throw new APICallError({
+          message: 'busy',
+          url: 'http://localhost',
+          requestBodyValues: {},
+          statusCode: 503,
+          // No wait before the SDK's own retry.
+          responseHeaders: { 'retry-after-ms': '0' },
+        });
+      },
+    }),
+    // The SDK throws a RetryError here. It has the interruption as `lastError`, and no `cause`.
+    run: async (_, { model }) => (await generateText({ model, prompt: 'hi' })).text,
+  });
+  const report = await runTrials(async (env) => void (await runAgent(agent, { input: 'x', mode: 'live' }, env)), {
+    trials: 1,
+    retries: 1,
+  });
+  expect(calls).toBe(2);
+  expect(report).toMatchObject({ verdict: 'error', failed: 0, errors: 1, conclusiveSuccessInterval: null });
+  expect(report.trials[0]!.attempts).toHaveLength(1);
+  expect(report.trials[0]!.error).toContain('Failed after 2 attempts');
 });

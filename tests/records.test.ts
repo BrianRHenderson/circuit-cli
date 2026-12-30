@@ -80,6 +80,43 @@ unit.each([
   expect(redact(value, { secrets: [secret] })).toBe(expected);
 });
 
+unit.each([
+  // As Vitest writes a value into the message of a failed assertion.
+  ["{ id: 7, apiKey: 'two words' }", "{ id: 7, apiKey: '[REDACTED]' }"],
+  ['"clientSecret": "it\'s \\"two\\" words",\n  "id": 7', '"clientSecret": "[REDACTED]",\n  "id": 7'],
+  ["{ customerNote: 'two w…' } to equal { id: 7 }", "{ customerNote: '[REDACTED]' } to equal { id: 7 }"],
+  // JSON inside other text, also when it was encoded twice.
+  ['Refused {"password":"two words","id":7}', 'Refused {"password":"[REDACTED]","id":7}'],
+  ['Sent "{\\"password\\":\\"two words\\",\\"id\\":7}"', 'Sent "{\\"password\\":\\"[REDACTED]\\",\\"id\\":7}"'],
+  ['Refused {"customerNote":1234,"id":7}', 'Refused {"customerNote":[REDACTED],"id":7}'],
+  ['Refused {"authorization":"Digest two words"}', 'Refused {"authorization":"[REDACTED]"}'],
+  // Cut off before the closing quote.
+  ["password: 'two words\nid: 7", "password: '[REDACTED]\nid: 7"],
+  ['grant_type=refresh&client_secret=two&id=7, next', 'grant_type=refresh&client_secret=[REDACTED], next'],
+  // Prose isn't an assignment, and a name inside a longer one isn't that name.
+  ['Customer note: call back. customerNote: call back', 'Customer note: call back. customerNote: call back'],
+  ["{ tokens: 'two words', myCustomerNote: 'kept' }", "{ tokens: 'two words', myCustomerNote: 'kept' }"],
+])('masks the value of a sensitive name in %j', (text, expected) => {
+  const rules = { keys: ['customerNote'] };
+  expect(redact(text, rules)).toBe(expected);
+  // Evidence is redacted again on the way into a report.
+  expect(redact(expected, rules)).toBe(expected);
+});
+
+unit('masking text inside encoded JSON leaves valid JSON', () => {
+  const text = JSON.stringify({ a: "token=abc and password: 'cut off", b: "it's useful" });
+  const safe = redact(text) as string;
+  expect(JSON.parse(safe)).toEqual({ a: "token=[REDACTED] and password: '[REDACTED]", b: "it's useful" });
+  expect(redact(safe)).toBe(safe);
+});
+
+unit('text with many sensitive names is redacted in linear time', () => {
+  const start = performance.now();
+  for (const text of ["password: 'x ", 'password: "', '"password": \\\\', 'token = '])
+    redact(text.repeat(100_000), { keys: ['customerNote'] });
+  expect(performance.now() - start).toBeLessThan(5_000);
+});
+
 test('merges millions of overlapping literal matches in repetitive evidence', () => {
   const secrets = Array.from({ length: 10 }, (_, i) => 'a'.repeat(i + 1));
   expect(redact('x' + 'a'.repeat(1_000_000) + 'y', { secrets })).toBe('x[REDACTED]y');

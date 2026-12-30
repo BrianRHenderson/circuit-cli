@@ -1,13 +1,20 @@
 // What the checks of the npm package share. Each runs outside this repository, against one packed tarball.
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Run through npm so its bundled npm and npx entry points are available on both platforms.
-export const npm = process.env.npm_execpath;
-if (!npm || !npm.endsWith('npm-cli.js')) throw new Error('Run this check with npm run test:package.');
+// The npm that runs this, or the one that comes with this Node when another tool does, such as `pnpm test:package`.
+// Users install with npm, and its own entry point starts without a shell on every system.
+const beside = dirname(process.execPath);
+export const npm = [
+  process.env.npm_execpath,
+  join(beside, 'node_modules/npm/bin/npm-cli.js'),
+  join(beside, '../lib/node_modules/npm/bin/npm-cli.js'),
+].find((path) => path?.endsWith('npm-cli.js') && existsSync(path));
+if (!npm) throw new Error('No npm found next to this Node. Run this check with npm run test:package.');
 export const npx = join(dirname(npm), 'npx-cli.js');
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));

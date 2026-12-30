@@ -13,7 +13,7 @@ With no configuration, Circuit masks:
 - common credential field names, such as `password`, `apiKey` and `authorization`
 - Basic and Bearer credentials in strings
 - selected provider token formats
-- credential assignments inside strings, such as `token=…`
+- credential assignments inside strings, such as `token=…`, and `apiKey: '…'` or `"apiKey":"…"` with the whole value in quotes
 
 ## Your rules
 
@@ -32,7 +32,7 @@ export default defineConfig({
 
 | Rule | Matches | Effect |
 | --- | --- | --- |
-| `keys` | Whole property names, **case-insensitive** | The property's value is replaced with `[REDACTED]` |
+| `keys` | Whole property names, **case-insensitive**, also inside strings that show a property as `name: 'value'` or `"name": value` | The property's value is replaced with `[REDACTED]` |
 | `secrets` | Literal text, **case-sensitive**, in strings and in user-defined property names | The matching span is replaced with `[REDACTED]` |
 
 ```json
@@ -74,7 +74,7 @@ const cleaned = redact(anyJson, options);
 await evaluate(record, 'Explains the deadline', evaluator, options);
 ```
 
-Circuit also checks keys inside complete JSON objects and arrays encoded as strings, including tool arguments and tool results. If an object in that string repeats a key, Circuit masks the entire encoded value because parsing can hide the earlier value. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
+Circuit also checks keys inside complete JSON objects and arrays encoded as strings, including tool arguments and tool results. If an object in that string repeats a key, Circuit masks the entire encoded value because parsing can hide the earlier value. In other text, such as the message of a failed assertion, it finds a property by its name and the quotes. Use explicit `secrets` for sensitive values embedded in prose or malformed JSON.
 
 `safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
 
@@ -84,6 +84,7 @@ Circuit also checks keys inside complete JSON objects and arrays encoded as stri
 Redaction is a safety net, not a guarantee. These can still leak:
 
 - free text that paraphrases a secret
+- a value in text without its property name, as in the message of `expect(record.output.customerEmail).toBe(…)`, and an object or array in text after a sensitive name. List the value in `secrets`
 - derived values, like a hash or a substring of a secret
 - application logs and values your code sends outside the controlled path
 :::
