@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { Coverage, ModelResponse } from './records.js';
 import type { Verdict } from './matchers.js';
+import { causeOf } from './outages.js';
 
 export function liveCapabilityMessage(agent: { name: string } | ((...args: never[]) => unknown)) {
   return typeof agent === 'function'
@@ -34,11 +35,7 @@ export function errorInChain<T extends Error>(
   for (let current = error; current && typeof current === 'object' && !seen.has(current);) {
     if (current instanceof type) return current;
     seen.add(current);
-    try {
-      current = (current as { cause?: unknown }).cause;
-    } catch {
-      return undefined;
-    }
+    current = causeOf(current);
   }
   return undefined;
 }

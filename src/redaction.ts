@@ -7,14 +7,67 @@ export interface Redaction {
   keys?: string[];
   secrets?: string[];
 }
-const sensitive =
-  /^(?:authorization|proxyAuthorization|password|passwd|secret|apiKey|clientSecret|token|accessToken|idToken|refreshToken|credential[s]?|cookie|setCookie|privateKey|sessionId|xApiKey)$/i;
 
-const patterns = [
-  /\b(Bearer\s+|Basic\s+)[\w.~+/-]+=*/gi,
-  /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g,
-  /\b((?:password|secret|api[_-]?key|access[_-]?token|token|cookie)\s*[:=]\s*)[^\s,;]+/gi,
-];
+const tokens = [/\b(Bearer\s+|Basic\s+)[\w.~+/-]+=*/gi, /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|AKIA[A-Z0-9]{16})\b/g];
+/** Names whose value is a credential, as text spells them. */
+const credentialNames =
+  'password|passwd|(?:client[_-]?)?secret|(?:(?:access|id|refresh)[_-]?)?token|(?:x[_-]?)?api[_-]?key|' +
+  'private[_-]?key|session[_-]?id|credentials?|(?:set[_-]?)?cookie';
+/** Without quotes, a value after `authorization:` starts with its scheme, so `assignment` leaves that name out. */
+const sensitiveNames = credentialNames + '|(?:proxy[_-]?)?authorization';
+/** For the name of a property, without its `-` and `_`. */
+const sensitive = new RegExp(`^(?:${sensitiveNames})$`, 'i');
+/** `name=value` and `name: value`. A value in quotes can have spaces, so `quotedAssignments` masks it. */
+const assignment = new RegExp(String.raw`\b((?:${credentialNames})\s*[:=]\s*)(?!\\*["'\x60])[^\s,;]+`, 'gi');
+
+/**
+ * Properties inside text, where the key rules can't see them: an assertion message with
+ * `{ apiKey: 'a b' }`, or an error with `{"apiKey":"a b"}`. The quotes stay, so what is left is as readable
+ * as it was, and a second redaction finds the same span. Without a closing quote, the rest of the line goes.
+ * A `custom` name is whole: `order` isn't in `pre-order`, but `password` is in `db-password`.
+ */
+function quotedAssignments(names: string, custom = false) {
+  const quote = String.raw`["'\x60]`;
+  const quoted = String.raw`${quote}(?:${names})\\*${quote}`;
+  const boundary = custom ? String.raw`(?<![\p{L}\p{N}_$.-])` : String.raw`(?<![\p{L}\p{N}_$])\$?`;
+  const bare = boundary + '(?:' + names + ')';
+  return [
+    new RegExp(String.raw`((?:${quoted}|${bare})\s*[:=]\s*(?<slashes>\\*)(?<quote>${quote}))`, 'giu'),
+    new RegExp(String.raw`(${quoted}\s*[:=]\s*)(?!\\*${quote})(?:\[REDACTED\]|[^\s,;}\]]+)`, 'giu'),
+  ];
+}
+const textPatterns = [...tokens, assignment, ...quotedAssignments(sensitiveNames)];
+const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+
+/** Each literal backslash at the end of a value adds two slashes, or four inside another JSON string. */
+function scanQuote(text: string, start: number, escapes: number, quote: string) {
+  let lineEnd: number | undefined;
+  let slashes = 0;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (char === '\n' || char === '\r') lineEnd ??= i;
+    if (char === quote && slashes % (2 * (escapes + 1)) === escapes) return { close: i, lineEnd };
+    slashes = char === '\\' ? slashes + 1 : 0;
+  }
+  return { close: -1, lineEnd };
+}
+
+function quoteEnd(text: string, prefix: RegExp, escapes: number, quote: string) {
+  const { close, lineEnd } = scanQuote(text, prefix.lastIndex, escapes, quote);
+  if (close < 0) return lineEnd ?? text.length;
+  if (lineEnd !== undefined) {
+    // A complete assignment inside a multiline credential belongs to it. If a later assignment
+    // opens at the apparent closing quote or continues past it, let the next pass mask it separately.
+    const lines = text.slice(lineEnd, close + 1);
+    prefix.lastIndex = 0;
+    for (let next; (next = prefix.exec(lines));) {
+      const inner = scanQuote(lines, prefix.lastIndex, next.groups!.slashes!.length, next.groups!.quote!);
+      if (inner.close < 0) return lineEnd;
+      prefix.lastIndex = inner.close + 1;
+    }
+  }
+  return close - escapes;
+}
 
 // KMP retains the longest matching prefix after each hit, including overlapping hits.
 function compileLiteral(secret: string) {
@@ -38,7 +91,7 @@ function compileLiteral(secret: string) {
   };
 }
 
-function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], credentials: boolean) {
+function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], patterns: readonly RegExp[] = []) {
   // Accumulate interval boundaries on the original text, even for overlapping matches.
   let changes: Int32Array | undefined;
   function mark(start: number, end: number) {
@@ -47,10 +100,14 @@ function mask(value: string, secrets: ReturnType<typeof compileLiteral>[], crede
     changes[end]!--;
   }
   for (const match of secrets) match(value, mark);
-  if (credentials) {
-    for (const pattern of patterns) {
-      for (const match of value.matchAll(pattern))
-        mark(match.index + (match[1]?.length ?? 0), match.index + match[0].length);
+  for (const pattern of patterns) {
+    pattern.lastIndex = 0;
+    for (let match; (match = pattern.exec(value));) {
+      const start = match.index + (match[1]?.length ?? 0);
+      // Quoted assignments match the prefix only. Skip the value before looking for another assignment.
+      if (match.groups?.quote)
+        pattern.lastIndex = quoteEnd(value, pattern, match.groups.slashes!.length, match.groups.quote);
+      mark(start, pattern.lastIndex);
     }
   }
   if (!changes) return value;
@@ -164,37 +221,71 @@ function memberCount(json: string) {
   return count;
 }
 
+// A rewrite can destroy a match that crossed a delimiter, leaving its other half visible.
+// Each literal reports hits in order, so even overlapping hits need only one scan of the JSON.
+function spansJsonSyntax(json: string, secrets: ReturnType<typeof compileLiteral>[]) {
+  return secrets.some((match) => {
+    let cursor = 0,
+      lastSyntax = -1,
+      quoted = false,
+      found = false;
+    match(json, (start, end) => {
+      while (cursor < end) {
+        const char = json[cursor]!;
+        if (char === '\\') {
+          cursor += 2;
+          continue;
+        }
+        if (char === '"') {
+          quoted = !quoted;
+          lastSyntax = cursor;
+        } else if (!quoted && /[{}[\],:\s]/.test(char)) lastSyntax = cursor;
+        cursor++;
+      }
+      if (lastSyntax >= start) found = true;
+    });
+    return found;
+  });
+}
+
 function traverse(value: unknown, options: Redaction = {}, root: Policy, special?: typeof rewriteSpecial) {
   const keys = new Set(options.keys?.map((k) => k.toLowerCase()));
   const secrets = [...new Set(options.secrets?.filter(Boolean))].map(compileLiteral);
+  const names = [...keys].filter(Boolean).map(literal);
+  const patterns = names.length ? [...textPatterns, ...quotedAssignments(names.join('|'), true)] : textPatterns;
   const active = new WeakSet<object>();
   // SDKs encode tool inputs and outputs as JSON strings. Only rewrite when masking
   // is necessary, so unchanged payloads keep their original whitespace and ordering.
   let encodedDepth = 0;
+  const hasSecret = (text: string) => mask(text, secrets) !== text;
   function maskText(value: string): string {
-    const masked = mask(value, secrets, true);
     const start = value.trimStart()[0];
-    if (start !== '[' && start !== '{') return masked;
+    if (start !== '[' && start !== '{') return mask(value, secrets, patterns);
     if (encodedDepth >= 8) return '[REDACTED]';
     let parsed: unknown;
     try {
       parsed = JSON.parse(value);
     } catch {
-      return masked;
+      return mask(value, secrets, patterns);
     }
     encodedDepth++;
     try {
       const canonical = JSON.stringify(parsed);
       if (memberCount(value) !== memberCount(canonical)) return '[REDACTED]';
       const safe = JSON.stringify(visit(parsed, 'dynamic'));
-      return safe === canonical ? masked : mask(safe, secrets, true);
+      const result = safe === canonical ? value : safe;
+      // A remaining literal can span JSON syntax or match an escape. Never splice the serialized document.
+      return hasSecret(result) || (result !== value && spansJsonSyntax(value, secrets))
+        ? JSON.stringify('[REDACTED]')
+        : result;
     } finally {
       encodedDepth--;
     }
   }
   function visit(v: unknown, policy: Policy): unknown {
     if (typeof v === 'string') return policy === 'constant' ? v : maskText(v);
-    if (!v || typeof v !== 'object') return v;
+    if (v === null || typeof v !== 'object')
+      return encodedDepth && secrets.length && hasSecret(String(v)) ? '[REDACTED]' : v;
     if (active.has(v)) throw Error('Cannot redact circular evidence.');
     active.add(v);
     const handled = special?.(v, (inner) => visit(inner, policy));
@@ -207,7 +298,7 @@ function traverse(value: unknown, options: Redaction = {}, root: Policy, special
     const entries: [string, unknown][] = [];
     const seen = new Set<string>();
     for (const [key, child] of Object.entries(v)) {
-      const safeKey = policy === 'dynamic' ? mask(key, secrets, false) : key;
+      const safeKey = policy === 'dynamic' ? mask(key, secrets, encodedDepth ? patterns : []) : key;
       if (seen.has(safeKey)) throw Error('Redaction would merge object keys.');
       seen.add(safeKey);
       entries.push([

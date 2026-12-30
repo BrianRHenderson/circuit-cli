@@ -12,6 +12,8 @@ Requires Node.js 22.12+, 24 or 26+.
 npm install --save-dev circuit-cli
 ```
 
+To try the release candidate for 1.0, run `npm install --save-dev circuit-cli@1.0.0-rc.4`.
+
 The package is `circuit-cli` and the command is `circuit`.
 
 **Upgrading?** See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the steps from 0.x, what stays the same during 1.x, and which files each version reads.
@@ -119,7 +121,7 @@ Circuit sees only what goes through the adapter context. Direct SDK calls, netwo
 - `pnpm check` checks the formatting (Prettier), lints the code (oxlint), typechecks the library, tests and examples (including unused locals), runs the offline suite and builds the declarations.
 - `pnpm format` fixes the formatting. Prettier covers the code, not the docs.
 - Run `pnpm exec vitest run tests examples` to target the repository suites if a local project under `.circuit/` contains its own test files.
-- `npm run test:package` packs the project once and uses that package outside this repository: in a new project with the quickstart's code, in upgrades from 0.8.0 and 0.42.0, and in a workspace. It needs npm registry access. CI runs both checks on Windows and Linux with Node 22, and on Linux with Node 22.12.0 and 26.
+- `npm run test:package` packs the project once and uses that package outside this repository in a new project with the quickstart's code, in upgrades from 0.8.0 and 0.42.0, and in a workspace. It needs npm registry access, and `tar` on the path to read the line endings in the archive, as does its offline test in `pnpm check`. `pnpm test:package` does the same, with the npm that comes with Node. CI runs both checks on Windows and Linux with Node 22, and on Linux with Node 22.12.0 and 26.
 - To try a local checkout in another project, run `npm pack` and install the printed tarball. Packing runs a clean build.
 - The documentation site is in [`docs/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/docs). Run `pnpm install && pnpm dev` there to preview it.
 

@@ -4,7 +4,41 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { env, install, npm, npx, packageName, parseStdout, run, spawnNode, withFolder } from './packed.mjs';
+import { env, install, npm, npx, packageName, parseStdout, root, run, spawnNode, withFolder } from './packed.mjs';
+
+/** Imports the names in tests/fixtures/exports.txt from the package, as types and as values. */
+async function everyEntryPoint(dir, tsc, exported) {
+  // Optional peers. Everything above ran without them.
+  install(dir, 'ai@6', '@ai-sdk/provider@3', 'zod@4');
+  const sections = (await readFile(join(root, 'tests/fixtures/exports.txt'), 'utf8')).trim().split(/\r?\n\r?\n/);
+  const entries = sections.map((section) => {
+    const [entry, ...names] = section.split(/\r?\n\s*/);
+    return { entry, values: names.filter((name) => !name.startsWith('type ')), names };
+  });
+  assert.deepEqual(
+    entries.map(({ entry }) => entry).sort(),
+    Object.keys(exported)
+      .map((path) => path.replace(/^\./, packageName))
+      .sort(),
+  );
+  // A file for each entry point, because some names are in several.
+  for (const [index, { entry, names }] of entries.entries())
+    await writeFile(join(dir, `entry${index}.ts`), `export { ${names.join(', ')} } from '${entry}';\n`);
+  await writeFile(
+    join(dir, 'tsconfig.entries.json'),
+    JSON.stringify({ extends: './tsconfig.json', include: ['entry*.ts'] }),
+  );
+  run(tsc, ['-p', 'tsconfig.entries.json'], dir);
+  await writeFile(
+    join(dir, 'entries.mjs'),
+    `const names = {};
+for (const entry of ${JSON.stringify(entries.map(({ entry }) => entry))})
+  names[entry] = Object.keys(await import(entry)).sort();
+console.log(JSON.stringify(names));`,
+  );
+  const found = parseStdout(spawnNode('entries.mjs', [], dir));
+  for (const { entry, values } of entries) assert.deepEqual(found[entry], values.sort(), entry);
+}
 
 await withFolder('consumer', async (dir) => {
   await writeFile(
@@ -45,7 +79,7 @@ await withFolder('consumer', async (dir) => {
   );
   await writeFile(
     join(dir, 'consumer.circuit.test.ts'),
-    `import { test, expect, defineAdapter, InfrastructureError } from '${packageName}';
+    `import { test, expect, defineAdapter, InfrastructureError, type Evaluator } from '${packageName}';
 import { pairReports, type SavedReport } from '${packageName}/report';
 import { checkAdapterConformance } from '${packageName}/testing';
 const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
@@ -75,6 +109,15 @@ test('installed package passes', async ({ run, conversation }) => {
   }
   expect([number, object.value, adaptedValue]).toEqual([2, 2, 7]);
 });
+test('deprecated criterion', async ({ run }) => {
+  const evaluator: Evaluator = {
+    evaluate: async ({ events }) => ({
+      verdict: 'pass', criterion: 'Answers', explanation: 'It does', evidence: [{ eventId: events.at(-1)!.id }],
+      evaluator: { provider: 'local', model: 'fixed' },
+    }),
+  };
+  await expect(await run(() => 'yes', { input: null })).toSatisfy('Answers', evaluator);
+});
 test('installed package fails', () => { expect(1).toBe(2); });
 test('insufficient coverage', async ({run}) => { expect(await run(()=>'yes',{input:null})).not.toHaveCalledTool('missing'); });
 test('application error', async ({run}) => { await run(()=>{throw Error('Bearer hidden-secret')},{input:null}); });
@@ -99,6 +142,7 @@ test('trial override', async ({run}) => {
     throw new Error(`Passing test was not reported:\n${passed}`);
   const failed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package fails'], dir, 1);
   if (!failed.includes('installed package fails')) throw new Error(`Failing assertion was not reported:\n${failed}`);
+  run(npx, ['--no-install', 'circuit', 'test', '-t', 'deprecated criterion'], dir);
   const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
   const invoke = (args, code = 0) => run(cli, args, dir, code);
   const invokeJson = (args, code = 0) => parseStdout(spawnNode(cli, args, dir, code));
@@ -238,5 +282,7 @@ console.log('matched cases:', pairReports(report, same).summary.cases.matched);`
   const circuit = parseStdout(spawnNode(cli, ['test', '--reporter', 'json'], suiteDir));
   assert.deepEqual(circuit.cases.map((c) => c.name).sort(), agents.sort());
   console.log('Mixed Vitest and Circuit discovery passed.');
+  await everyEntryPoint(dir, tsc, pkg.exports);
+  console.log('Every public name of every entry point compiled, and every value was there at run time.');
   console.log('Packed consumer typecheck, CLI, reports, replay, baselines, projects and watch passed.');
 });

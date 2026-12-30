@@ -1,8 +1,23 @@
 # Changelog
 
+## [1.0.0-rc.4](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.4) - 2026-12-30
+
+The fourth release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.4`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the steps from 0.x.
+
+### Changed
+
+- Circuit rejects `include`, `exclude` and `reporters` in `suiteTest` and test options. They never had an effect there. Set them in the project config. If you pass a shared config object to `suiteTest`, leave them out of it.
+
+### Fixed
+
+- An interrupted model generation is a trial error also when the AI SDK had retried an outage before it. The SDK's `RetryError` hid the interruption, so the trial counted as a failure that `minPassRate` could absorb.
+- Redaction masks a whole value in quotes after a sensitive name in text, such as `{ apiKey: 'two words' }` in an assertion message or `{"password":"two words"}` in an error. It left the words after the first space, or the whole value. This covers your own `redaction.keys` too, and more of the built-in names, such as `client_secret=`.
+- Masking text inside encoded JSON preserves valid JSON and refuses to merge keys. A literal secret spanning JSON syntax masks the whole encoded document.
+- Circuit rejects `baselineChecks` in `suiteTest` and test options. These settings were silently ignored, so a regression could pass. Move the checks to the project config.
+
 ## [1.0.0-rc.3](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.3) - 2026-12-28
 
-The third release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@alpha`.
+The third release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.3`.
 
 ### Changed
 

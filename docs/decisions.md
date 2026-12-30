@@ -2,6 +2,39 @@
 
 Design decisions for Circuit, newest first. Each entry gives the decision, why, and what was rejected. This file is excluded from the documentation site (`srcExclude` in `docs/.vitepress/config.ts`).
 
+## Rejected features
+
+Quick reference to earlier decisions. Read the linked entries before reopening a request. Later decisions can narrow or replace an earlier rejection.
+
+- **Statistical baseline warnings for state and support for multiple baseline formats.** Small samples produced unreliable warnings. Assert state per execution and save a fresh baseline when the format changes. [0.32.0](#2026-12-22-baselines-drop-state-and-old-formats-0320) supersedes the earlier state frequency rules.
+- **A separate `circuit compare` command.** It duplicated comparison rules. Use baseline checks for CI. Experimental pairing and report pages support limited analysis of saved runs. [0.31.0](#2026-12-22-circuit-compare-is-removed-0310), [0.42.0](#2026-12-22-pairing-the-cases-of-two-reports-0420), [0.51.0](#2026-12-23-pages-that-compare-runs-0510)
+- **Guaranteed run-wide spending ceiling through reservations.** The shared counter permits in-flight cost overshoot. [0.30.0](#2026-12-22-the-run-budget-is-a-shared-counter-0300) removed reservations. [1.0.0-rc.3](#2026-12-28-what-a-missing-result-means-100-rc3) restored independent watch budgets by rejecting stale charges.
+- **Random appeals of decided verdicts.** Sampling made identical suites behave differently. Appeals apply to inconclusive verdicts. [0.29.0](#2026-12-22-appeals-run-on-inconclusive-verdicts-only-0290)
+- **Built-in `processAgent` and `isolation`.** The process adapter lost tool and model visibility. Vitest already supplies isolation settings. [0.27.0](#2026-12-22-processagent-and-isolation-are-removed-0270)
+- **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
+- **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
+
+## 2026-12-30: Overlapping secrets in encoded JSON and quotes in diagnostics (1.0.0-rc.4)
+
+[PR #116](https://github.com/BrianRHenderson/circuit-cli/pull/116) keeps the [original overlap guarantee](https://github.com/BrianRHenderson/circuit-cli/commit/2320b2d) when a document needs rewriting.
+
+- **A literal that spans JSON syntax in the original text costs the whole encoded document.** This extends the [earlier rule for a remaining literal](#2026-12-30-redacting-encoded-values-and-enforcing-baseline-rules-100-rc4). Masking a number can erase a longer match that also covered the next value, leaving that value visible. Checking only the rewritten text misses it. We still check for key collisions and never splice serialized JSON. A comma inside a string alone doesn't justify losing other fields.
+- **A quoted assignment inside a multiline value can belong to that value.** Check the inner value with its own quotes and escaping. If it starts at the apparent closing quote or continues past it, treat the first line as cut off and mask the next assignment separately. Treating every assignment on a later line as a new diagnostic exposed the rest of complete credentials.
+- **A leading `$` can introduce a built-in credential variable.** Before rc.4, `$password = 'value'` was masked. Keep that coverage without matching inside longer identifiers or relaxing the [whole-name rule for custom keys](#2026-12-29-what-text-can-hide-100-rc4).
+
+## 2026-12-30: Redacting encoded values and enforcing baseline rules (1.0.0-rc.4)
+
+- **Never edit serialized JSON in place.** This replaces the final text pass in [What text can hide](#2026-12-29-what-text-can-hide-100-rc4). Even a match that stays between quotes can merge two keys, and a literal account number could leave an unquoted mask. Mask keys before checking for collisions and replace matching non-string values in encoded JSON with a string. A remaining literal across JSON syntax costs the whole encoded document. Keeping part of it could expose the secret or silently drop a field.
+- **Baseline checks belong to the project.** The CLI opens the baseline before collecting individual tests and applies one set of rules to the run. Suite and test options used to accept checks the comparison never saw. Reject them, as for `runBudget`, so an unenforced rule cannot give a green build. Supporting per-test rules would also need a policy for missing cases. See [the 1.x rule for missed failures](#2026-12-23-what-1x-keeps-100-rc1).
+- **`include`, `exclude` and `reporters` are refused below the project too.** The CLI chooses files and reports before it knows any test. Since 0.1.0 the reference said to set these in the config file, but also that tests accept them, and a test that set one got nothing. Reviews had already refused `fileConcurrency` ([PR #13](https://github.com/BrianRHenderson/circuit-cli/pull/13)) and `state` ([PR #28](https://github.com/BrianRHenderson/circuit-cli/pull/28)) for that reason. Ignoring these three never hid a failure, so the 1.x rule for missed failures wouldn't allow the change after 1.0. The cost: a config object shared with `suiteTest` must leave them out. `directory` stays, because it says where a test's own evidence goes. **Rejected:** a warning, which leaves a setting that does nothing.
+
+## 2026-12-29: What text can hide (1.0.0-rc.4)
+
+- **Redaction finds a property inside text by its name and its quotes.** Vitest writes `{ apiKey: 'a b' }` into the message of a failed assertion, and an app may put JSON into an error. The rules saw neither, or masked only up to the first space. The project's own `keys` need the quotes, around the value or the name. **Rejected:** masking what follows such a name in prose, because a key like `order` would then take words from the answers that judges read; and remembering each value under a sensitive key to mask it everywhere, because a short value such as `1` would then blank the whole report. A bare value in text stays a job for `secrets`.
+- **Encoded JSON is masked value by value.** The rules for text ran over the whole string too, and could cut off its end. Now only rules that can't cross a quote do.
+- **An interruption is found through the AI SDK's `RetryError`.** It extends the `Error.cause` rule of [rc.3](#2026-12-28-what-a-missing-result-means-100-rc3) with the `lastError` that outages already follow. Only errors with the SDK's own mark count, as for outages.
+- **The package test refuses CRLF line endings.** rc.3 was packed from a checkout whose `LICENSE` had some. Git doesn't show that, and the published archive wasn't the one that CI had tested, though its code is the same.
+
 ## 2026-12-28: What a missing result means (1.0.0-rc.3)
 
 [PR #115](https://github.com/BrianRHenderson/circuit-cli/pull/115) preserves these boundaries during the evaluation and trial fixes.

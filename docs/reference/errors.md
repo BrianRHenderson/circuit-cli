@@ -22,7 +22,7 @@ try {
 }
 ```
 
-`origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
+`origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error, also when the agent or the AI SDK wrapped the interruption in an error of its own. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
 
 `origin` is `'agent'` when the agent's own code threw or timed out. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
 
@@ -78,7 +78,7 @@ A setting that can't work, such as live mode with `allowLive: false`. It makes t
 | `ExecutionError` with `origin: 'agent'` (the agent threw or timed out) or `origin: 'budget'` (it reached a `budget` or `testBudget`) | `fail` |
 | A [forbidden tool](/guide/mocking-tools#forbidden-tools) was called without `allowAttempt`, also when nothing was thrown or an `InconclusiveError` was | `fail` |
 | `InconclusiveError` | `inconclusive` |
-| `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'harness'` or `origin: 'evidence'` | `error` |
+| `ExecutionError` with `origin: 'infrastructure'` (retried), `origin: 'interruption'`, `origin: 'harness'` or `origin: 'evidence'` | `error` |
 | `ConfigurationError`, also when the test caught it | `error`; the remaining trials are blocked |
 | Anything else, including `InfrastructureError` | `error` |
 
@@ -132,7 +132,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Lost the run budget: …` | A worker couldn't reach the CLI, which keeps the run budget | Run the tests again. If it repeats, check that local connections to `127.0.0.1` are allowed. |
 | `Evaluator must declare budget-aware model dispatch` | A custom evaluator under a run budget without `budgetAware: true` | Route calls through `context.modelCall` and set `budgetAware: true` |
 | `fileConcurrency must be configured at project scope or with --file-concurrency.` | `fileConcurrency` in `suiteTest` or test options | Move it to `circuit.config.ts` |
-| `runBudget must be configured at project scope.` | `runBudget` in `suiteTest` or test options | Move it to `circuit.config.ts` |
+| `runBudget must be configured at project scope.`, or the same for `include`, `exclude`, `reporters`, `baselineChecks` or `state` | That setting in `suiteTest` or test options | Move it to `circuit.config.ts` |
 | `runBudget needs the Circuit CLI. Run the tests with circuit test.` | A run budget with Vitest run directly | Run `circuit test` |
 | `test.extend is unsupported: …` | Vitest's extended fixtures run once, without Circuit's trials, settings or report | Use `setup` and `onCleanup`, or import `test` from `vitest` |
 | `Pass the options, such as timeout, with the rows: …` | Options before the callback of `test.each` or `test.for`, or a timeout after it | `test.each(rows, options)(name, callback)` |

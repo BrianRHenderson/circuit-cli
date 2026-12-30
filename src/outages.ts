@@ -36,7 +36,7 @@ function field(error: ErrorFields, key: keyof ErrorFields) {
   }
 }
 /** What led to `error`. A `RetryError` has no `cause`: the provider's error is its `lastError`. */
-function causeOf(error: ErrorFields) {
+export function causeOf(error: ErrorFields) {
   const cause = field(error, 'cause');
   if (cause !== undefined) return cause;
   return field(error, retryError) === true ? field(error, 'lastError') : undefined;
