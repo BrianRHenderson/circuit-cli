@@ -12,7 +12,7 @@ Requires Node.js 22.12+, 24 or 26+.
 npm install --save-dev circuit-cli
 ```
 
-To try the release candidate for 1.0, run `npm install --save-dev circuit-cli@1.0.0-rc.4`.
+To try the release candidate for 1.0, run `npm install --save-dev circuit-cli@1.0.0-rc.5`.
 
 The package is `circuit-cli` and the command is `circuit`.
 
@@ -110,7 +110,7 @@ New to Circuit? The docs have a [learning path](https://brianrhenderson.github.i
 
 Reference: [Quick reference](https://brianrhenderson.github.io/circuit-cli/reference/quick-reference) · [CLI](https://brianrhenderson.github.io/circuit-cli/reference/cli) · [Configuration](https://brianrhenderson.github.io/circuit-cli/reference/config) · [Matchers](https://brianrhenderson.github.io/circuit-cli/reference/matchers) · [API](https://brianrhenderson.github.io/circuit-cli/reference/api) · [Execution schema](https://brianrhenderson.github.io/circuit-cli/reference/execution-schema) · [Errors and exit codes](https://brianrhenderson.github.io/circuit-cli/reference/errors)
 
-The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets, disposable fixtures and a state check that catches a refund tool that never writes.
+The [`examples/`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples) folder has a full support agent with refunds, datasets, disposable fixtures and a state check that catches a refund tool that never writes. [`examples/model-acceptance`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples/model-acceptance) runs one suite with two live models and checks that no evidence is missing.
 
 ## Limits
 

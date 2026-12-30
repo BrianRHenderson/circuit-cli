@@ -14,6 +14,18 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2026-12-30: Accepting two models is an example (1.0.0-rc.5)
+
+- **The rules are in `examples/model-acceptance`, not in a command or the library.** What a release needs differs for each project: how many trials, which commit, what counts as evidence. The example uses the public reader and `pairReports`, and changes nothing for other suites. **Rejected:** a `circuit accept` command, for the reason that `circuit compare` [stays removed](#2026-12-22-pairing-the-cases-of-two-reports-0420).
+- **The declaration has the case IDs and fixture hashes as text, and the suite doesn't read it.** They look like a copy that a loop could replace. But a scenario that was deleted from a shared list would be missing from both reports without a word, and a changed fixture would match itself.
+- **One trial that didn't pass is enough to refuse.** `minPassRate` keeps its meaning in the suite. Acceptance asks another question: whether all of the evidence is there. Every matched case still has [the same weight](#2026-12-22-pairing-the-cases-of-two-reports-0420), because nothing is averaged.
+- **The commit is an argument.** A file can't contain the hash of the commit that it's in. The default evidence folder is inside `.circuit`, because Circuit doesn't count its own folder as a change. Elsewhere, the first model's report would make the second run's commit a changed one.
+- **`pairReports` is told to verify what neither report may have.** A missing tool definition on both sides would only be in `unverified`. Declaring `requestedModel` lets it change and proves nothing about it, so each side's model is checked on its own.
+- **A provider that doesn't name its model is accepted, and the result says so.** Many don't, and refusing them would ask for evidence that can't exist. A name that contradicts the request is refused.
+- **An agent whose last model call got no reply answered without the model,** even if an earlier call got one. That is the case that a passing assertion hides.
+- **A skipped test or one with Vitest's own ID stops the check, also an offline one.** It can't be told from a declared scenario that lost its ID.
+- **No gate runs it with real models.** The tests use a local stand-in, and the package test leaves it out. A real run needs two models that CI doesn't have.
+
 ## 2026-12-30: Overlapping secrets in encoded JSON and quotes in diagnostics (1.0.0-rc.4)
 
 [PR #116](https://github.com/BrianRHenderson/circuit-cli/pull/116) keeps the [original overlap guarantee](https://github.com/BrianRHenderson/circuit-cli/commit/2320b2d) when a document needs rewriting.

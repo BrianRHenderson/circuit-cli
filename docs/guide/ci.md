@@ -432,3 +432,59 @@ The baseline directory must exist in CI. Either commit `.circuit/baselines/` to 
 ## Capping spend across a run
 
 `budget` and `testBudget` cap one execution or one test. To cap a whole CI run across every worker, for example when the suite calls a live model or an LLM judge, configure [`runBudget`](/guide/budgets#run-budgets).
+
+## Accepting two models
+
+A green run doesn't say that every test you count on was there. Without the variable that turns live mode on, a suite can pass with its offline tests alone. And `pairReports` can't miss a test that neither report has.
+
+The [`examples/model-acceptance`](https://github.com/BrianRHenderson/circuit-cli/tree/main/examples/model-acceptance) folder is a script for a release that needs both of two models. It isn't a Circuit command: copy the folder and change it to your own rules. It uses `pairReports`, which is [experimental](/guide/compatibility#experimental).
+
+| File | Content |
+| --- | --- |
+| `workload.ts` | What has to be there: two models and ten scenarios, each with its case ID, title, fixture hash and three trials |
+| `rooms.circuit.test.ts`, `scenarios.ts` | The suite: the ten live tests, and offline tests that need no model |
+| `accept.ts` | Runs the suite once for each model, one after the other, then checks |
+| `check.ts` | The rules |
+
+Commit everything first, because a run with changed files isn't accepted. Then name the commit:
+
+```sh
+node examples/model-acceptance/accept.ts --live --revision <full commit>
+```
+
+Node before 22.18 needs `--experimental-strip-types` after `node`. The models come from Ollama at `http://127.0.0.1:11434`, or from the server in `OLLAMA_URL`. Without `--live` no model is called.
+
+Each run gets a new folder, in `.circuit/acceptance` or where `--out` says. It has the two JSON reports, `runs.json` with how each process ended, and `acceptance.json` with the result. If you choose the folder yourself, keep it out of Git's sight. Otherwise the first report counts as a changed file in the second run. To check a folder again without running anything:
+
+```sh
+node examples/model-acceptance/accept.ts --check <folder> --revision <full commit> --json
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Accepted: 10 comparable scenarios, 20 combinations of model and scenario, 60 passing live trials |
+| `1` | A model was tested and failed |
+| `3` | Evidence is missing or doesn't fit, such as another commit, a mocked trial or an old report |
+| `2` | The script couldn't start |
+
+It is stricter than the suite on purpose. One failed trial is enough, whatever `minPassRate` allows. The first process of a model counts, even when a later one passes. A retry stays part of its trial, and offline tests are listed but never counted.
+
+`reasons` in `acceptance.json` names each problem with its model, case and trial, and what was expected and found. It has no inputs, outputs or error messages of the agent. The reports next to it do.
+
+A provider that names its model in the reply has to name the one that was asked for. One that says nothing is still accepted, and `reportedAs` is then empty: the report shows which model was requested, not which one answered.
+
+### Your own workload
+
+Keep `workload.ts` apart from the suite, and don't generate one from the other. A scenario that is deleted would then vanish from both.
+
+The case IDs and fixture hashes are `id` and `report.fixtureHash` of each case in a JSON report. An ID depends on the test file's place next to `circuit.config.ts` and on `caseId`, and a hash on the whole fixture. When either changes, the check stops and shows the new hash. Look at what changed before you copy it.
+
+### Checking a version before its release
+
+To test a packed version of Circuit, install the archive in the project that has the folder, and commit the new lockfile:
+
+```sh
+npm install --save-dev ./circuit-cli-<version>.tgz
+```
+
+Keep with the result: the commit and checksum of the package, the application's commit, both models as requested and as reported, both exit codes, the counts and the reasons. Say whether a real model or a stand-in answered, because the result can't tell. A failed live run stays a failed run, also when the script itself did everything right. Keep its folder, and use a new one for the next try.
