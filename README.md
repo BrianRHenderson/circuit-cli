@@ -12,8 +12,6 @@ Requires Node.js 22.12+, 24 or 26+.
 npm install --save-dev circuit-cli
 ```
 
-To try the release candidate for 1.0, run `npm install --save-dev circuit-cli@1.0.0-rc.5`.
-
 The package is `circuit-cli` and the command is `circuit`.
 
 **Upgrading?** See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the steps from 0.x, what stays the same during 1.x, and which files each version reads.

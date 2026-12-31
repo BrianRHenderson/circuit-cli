@@ -1,8 +1,13 @@
 # Changelog
 
-## [1.0.0-rc.5](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.5) - Unreleased
+## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - Unreleased
+
+Circuit 1.0 has the same runtime as `1.0.0-rc.5`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the 1.x guarantees and how to upgrade from 0.x.
+
+## [1.0.0-rc.5](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0-rc.5) - 2026-12-30
 
 The fifth release candidate for 1.0. Install it with `npm install --save-dev circuit-cli@1.0.0-rc.5`.
+
 ### Added
 
 - An example that [accepts two models](https://brianrhenderson.github.io/circuit-cli/guide/ci#accepting-two-models) only when each has passed every declared scenario live, on one commit. It names what is missing or doesn't fit, such as a scenario that neither report has. It isn't part of the package.
