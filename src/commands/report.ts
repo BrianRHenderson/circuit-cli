@@ -34,7 +34,10 @@ export const reportCommand = defineCommand({
   details: `Reads reports from circuit test --output json=<path>, and writes one HTML file that works offline.
 One report gives the numbers of every test, and the evidence of each trial that didn't pass.
 Two reports are compared, the earlier one first. A folder gives the history of the reports in it.
-Exits with 0 when the page is written, also when tests in a report failed.`,
+Exits with 0 when the page is written, also when tests in a report failed.
+
+To compare two models, both runs need tests with the same IDs:
+https://brianrhenderson.github.io/circuit-cli/guide/ci#the-same-scenarios-for-another-model`,
   flags: [
     { name: '--out', value: '<path>', help: 'The HTML file. A file that is there is replaced' },
     { name: '--experiment', value: '<names>', help: 'What changed on purpose, such as requestedModel,promptHash' },

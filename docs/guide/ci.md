@@ -261,6 +261,73 @@ npx circuit report before.json after.json --experiment promptHash --out change.h
 
 The pass rate is the mean of the comparable tests, so a test counts once, however many trials it had. A sum such as the cost has no change when another number of trials ran.
 
+### The same scenarios for another model
+
+Tests are paired by their ID, never by a similar title. The ID comes from the file, the `describe` blocks and the title or `caseId`. With `test.each` it's the title as you wrote it, with its placeholders, and the row's `id`. So a title that names the model gives each model tests of its own, and the page has nothing to compare:
+
+```ts [evals/rooms.circuit.test.ts, before]
+import { expect, test } from 'circuit-cli';
+import { planner } from '../src/planner.js';
+import { requests } from '../src/requests.js';
+
+const model = process.env.AGENT_MODEL!;
+
+test(`${model} finds a quiet room`, { mode: 'live' }, async ({ run }) => {
+  const record = await run(planner(model), { input: 'A quiet room for two' });
+  expect(record.output).toBe('Ash');
+});
+
+test.each(requests, { mode: 'live' })(`${model} finds a room for $id`, async ({ request, room }, { run }) => {
+  const record = await run(planner(model), { input: request });
+  expect(record.output).toBe(room);
+});
+```
+
+Name the scenario only, and put the model in `metadata.requestedModel`:
+
+```ts [evals/rooms.circuit.test.ts, after]
+import { expect, test } from 'circuit-cli';
+import { planner } from '../src/planner.js';
+import { requests } from '../src/requests.js';
+
+const model = process.env.AGENT_MODEL!;
+const live = { mode: 'live', metadata: { requestedModel: model } } as const;
+const quiet = 'A quiet room for two';
+
+test('finds a quiet room', { ...live, caseId: 'quiet-room', fixture: quiet }, async ({ run }) => {
+  const record = await run(planner(model), { input: quiet });
+  expect(record.output).toBe('Ash');
+});
+
+test.each(requests, live)('finds a room for $id', async ({ request, room }, { run }) => {
+  const record = await run(planner(model), { input: request });
+  expect(record.output).toBe(room);
+});
+```
+
+With a `caseId` you can reword the title later. Each row needs an `id` that is text, and the row is its own fixture. Then run the suite once for each model, and say that the model is what changed:
+
+```sh
+AGENT_MODEL=gemma4 npx circuit test evals --output json=reports/gemma.json
+AGENT_MODEL=qwen3.5:9b npx circuit test evals --output json=reports/qwen.json
+npx circuit report reports/gemma.json reports/qwen.json --experiment requestedModel --out models.html
+```
+
+In PowerShell, set `$env:AGENT_MODEL = 'gemma4'` on a line of its own before each run. Keep the file, the suites, the rows and the assertions the same for both. Then look at how many tests the page could compare, and not only at the pass rates:
+
+| The page says | Reason |
+| --- | --- |
+| Not in the earlier report, or not in the later one | The test ran for one model only, or its file, suite, title or ID differs |
+| Not comparable: `fixture` changed | The row, or the `fixture` option, isn't the same |
+| Not comparable: `requestedModel` changed | `--experiment requestedModel` is missing |
+
+A scenario that is missing from both reports can't be noticed. For a release, keep a list of the IDs and fixture hashes that have to be there, as the [example for two models](#accepting-two-models) does. They are `id` and `report.fixtureHash` of each case in the JSON report.
+
+The new titles give the tests new IDs, once. Circuit doesn't carry anything over from the old ones:
+
+- **Baselines:** the old tests show as missing and the new ones as added. Save the baseline again with `--save-baseline <name> --update-baseline`. Use one baseline for each model.
+- **`--rerun`** with a report from before the change stops with exit code `2`, because its cases no longer exist. Run the suite once for a new report.
+
 ### Following a folder of runs
 
 Keep the reports in a folder, and name the folder:
