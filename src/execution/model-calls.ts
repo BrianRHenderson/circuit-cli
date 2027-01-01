@@ -5,6 +5,7 @@ import type { OutageDetector } from '../outages.js';
 import { responseSchema, serializeError, snapshot, usageSchema, type ModelResponse, type Usage } from '../records.js';
 import { countedCost, type RunBudget } from '../run-budget.js';
 import type { CallScope } from './calls.js';
+import type { LiveCalls } from './live-calls.js';
 
 type Provider = (signal: AbortSignal) => Promise<ModelReply>;
 
@@ -28,6 +29,7 @@ export class ModelCalls {
   constructor(
     private readonly scope: CallScope,
     private readonly outages: OutageDetector,
+    private readonly live: LiveCalls,
   ) {
     this.ledgers = [...(scope.env.budgets ?? [])];
   }
@@ -85,8 +87,11 @@ export class ModelCalls {
   private async dispatch(prompt: unknown, provider: Provider | undefined, bill: Bill) {
     const { env, signal, faults, mode } = this.scope;
     try {
-      const reply = await this.ask(() =>
-        mode === 'live' && provider ? provider(signal) : env.model.invoke(prompt, signal, mode),
+      // Without a provider, `invoke` refuses a live call, so nothing is sent.
+      const live = mode === 'live' && !!(provider ?? env.model['provider']);
+      const reply = await this.ask(
+        () => (mode === 'live' && provider ? provider(signal) : env.model.invoke(prompt, signal, mode)),
+        live ? this.live : undefined,
       );
       const usage = usageSchema.parse(snapshot(reply.usage ?? {}));
       // SDK adapters defer result parsing until the bill is captured.
@@ -100,11 +105,15 @@ export class ModelCalls {
   }
 
   /** What `send` throws came from the provider, so its HTTP status can be trusted. */
-  private async ask(send: () => ModelReply | Promise<ModelReply>) {
+  private async ask(send: () => ModelReply | Promise<ModelReply>, live?: LiveCalls) {
     try {
-      return await send();
+      live?.send();
+      const reply = await send();
+      live?.reply();
+      return reply;
     } catch (error) {
       this.outages.modelCallFailed(error);
+      live?.fail(error);
       throw error;
     }
   }

@@ -11,6 +11,7 @@ import {
 import type { CallScope } from './execution/calls.js';
 import { explainFailure, type Failure } from './execution/failure.js';
 import { Faults, type FailureOrigin } from './execution/faults.js';
+import { LiveCalls } from './execution/live-calls.js';
 import { ModelCalls } from './execution/model-calls.js';
 import { buildExecution } from './execution/record.js';
 import { EventRecorder } from './execution/recorder.js';
@@ -261,7 +262,8 @@ export async function runAgent<I, O>(
     outages = new OutageDetector(),
     recorder = new EventRecorder(id, startedAt, faults);
   const scope: CallScope = { env, signal, recorder, faults, mode: 'mock' };
-  const models = new ModelCalls(scope, outages);
+  const live = new LiveCalls(id, env);
+  const models = new ModelCalls(scope, outages, live);
   // Defaults for the record of an execution that fails before its options are read.
   const identity = { testId: 'standalone', trialId: randomUUID() as string, trial: 1, turnId: null as string | null };
   let adapterName = 'invalid',
@@ -278,7 +280,12 @@ export async function runAgent<I, O>(
   function markPartial(key: 'tools' | 'models' | 'memory' | 'messages') {
     if (!capabilities[key] || capabilities[key] === 'unavailable') capabilities = { ...capabilities, [key]: 'partial' };
   }
-  const cancel = () => controller.abort(external?.reason);
+  /** Ends the execution. The calls that wait for a reply fail then, so what they did is settled first. */
+  function abort(reason: unknown) {
+    live.settle();
+    controller.abort(reason);
+  }
+  const cancel = () => abort(external?.reason);
   const context: ExecutionContext = {
     signal,
     get history() {
@@ -357,7 +364,7 @@ export async function runAgent<I, O>(
     if (options.timeout !== undefined)
       timer = setTimeout(() => {
         timedOut = true;
-        controller.abort(Error('Execution timed out after ' + options.timeout + 'ms'));
+        abort(Error('Execution timed out after ' + options.timeout + 'ms'));
       }, options.timeout);
     capabilities = declared;
     phase = 'executing';
@@ -389,7 +396,7 @@ export async function runAgent<I, O>(
     recorder.close();
     if (timer) clearTimeout(timer);
     if (external instanceof AbortSignal) external.removeEventListener('abort', cancel);
-    if (!signal.aborted) controller.abort(Error('Execution has ended.'));
+    if (!signal.aborted) abort(Error('Execution has ended.'));
   }
   const durationMs = performance.now() - start;
   const finishedAt = recorder.now();
@@ -431,6 +438,7 @@ export async function runAgent<I, O>(
     );
     // A script or a mock can check what the agent sent.
     passMismatch(failure.cause, error);
+    live.explain(error, failure.cause, failure.status === 'timed_out');
     throw error;
   }
   if (stateFailure)

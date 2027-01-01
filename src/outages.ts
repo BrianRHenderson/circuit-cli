@@ -1,6 +1,6 @@
 // Which failures are an outage, so that Circuit retries them instead of blaming the agent.
 
-const networkCodes = new Set([
+export const networkCodes: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
   'ECONNABORTED',
@@ -17,7 +17,7 @@ const networkCodes = new Set([
 ]);
 // The AI SDK's mark on its `RetryError`. A registered symbol, so it matches any copy of the `ai` package.
 const retryError = Symbol.for('vercel.ai.error.AI_RetryError');
-interface ErrorFields {
+export interface ErrorFields {
   name?: unknown;
   message?: unknown;
   code?: unknown;
@@ -28,7 +28,7 @@ interface ErrorFields {
   [retryError]?: unknown;
 }
 // An SDK error can expose fields through getters. A broken one must not replace the original failure.
-function field(error: ErrorFields, key: keyof ErrorFields) {
+export function field(error: ErrorFields, key: keyof ErrorFields) {
   try {
     return error[key];
   } catch {
@@ -42,7 +42,7 @@ export function causeOf(error: ErrorFields) {
   return field(error, retryError) === true ? field(error, 'lastError') : undefined;
 }
 /** `error` and what caused it, outermost first. Limited, because a chain can loop. */
-function chain(error: unknown): ErrorFields[] {
+export function chain(error: unknown): ErrorFields[] {
   const links: ErrorFields[] = [];
   for (let current = error; current && typeof current === 'object' && links.length < 8;) {
     links.push(current);
@@ -77,12 +77,17 @@ function isNetworkFailure(error: unknown) {
     return typeof code === 'string' && networkCodes.has(code);
   });
 }
+/** The number that an error has as its HTTP status, if any. */
+export function httpStatus(error: ErrorFields) {
+  const statusCode = field(error, 'statusCode');
+  const status = typeof statusCode === 'number' ? statusCode : field(error, 'status');
+  return typeof status === 'number' ? status : undefined;
+}
 /** An HTTP status that says the server is busy or down. Apps use the same statuses for their own errors. */
 function hasOutageStatus(error: unknown) {
   return chain(error).some((e) => {
-    const statusCode = field(e, 'statusCode');
-    const status = typeof statusCode === 'number' ? statusCode : field(e, 'status');
-    return typeof status === 'number' && (status === 429 || (status >= 500 && status < 600));
+    const status = httpStatus(e);
+    return status !== undefined && (status === 429 || (status >= 500 && status < 600));
   });
 }
 /**
