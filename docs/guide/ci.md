@@ -339,6 +339,17 @@ An attempt that ended with a failed Vitest matcher can have `mismatch`, the [fir
 
 `path` has names as text and positions as numbers. A side has one of three fields: `value` is JSON, `missing: true` is a property or an entry that isn't there, and `text` stands for what JSON doesn't have, such as `undefined`, or for a long value, with `cut: true`. Every trial has its own, also when the terminal shows several as one.
 
+An attempt can also say which [live model calls got no reply](/guide/live-mode#when-the-model-doesn-t-reply), from version 1.0.1 on. `failure` is the call that ended the attempt, and `unansweredCalls` has an entry for each execution with a call that got none:
+
+```json
+{
+  "failure": { "stage": "model-call", "kind": "rejected", "status": 404, "replies": 0 },
+  "unansweredCalls": [{ "executionId": "0f9c…", "calls": 1, "replies": 0 }]
+}
+```
+
+`kind` is `rejected`, `connection`, `timeout` or `unknown`. `status` is there for a rejected call, and `code` has a network code such as `ECONNREFUSED`. `replies` counts the other live calls of that execution that got one. In `unansweredCalls`, `calls` counts the live calls that were sent, without the ones that a budget refused, and `executionId` is the `id` of the record. An attempt whose agent handled the error has `unansweredCalls` and no `failure`. Neither has any text from the provider.
+
 `evidence`, on trials and attempts, says whether the agent ran, and if not, why:
 
 | `evidence` | Meaning |
@@ -350,6 +361,26 @@ An attempt that ended with a failed Vitest matcher can have `mismatch`, the [fir
 A case has `disagreements` when one of its verdicts contradicts the rest of it, such as a failed case whose trials all passed. Each has a `path` in the report and a `message`. It isn't listed when the report explains the verdict, such as with a critical criterion or the message of a failed hook. Circuit itself writes one in two cases: a hook that throws an error without a message, and a test that Vitest's `fails` option turns around. Otherwise, look at how the file was changed.
 
 `counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
+
+### Requiring a reply in every trial
+
+A trial in which the model never answered counts as failed, and `minPassRate` can [absorb it](/guide/live-mode#when-the-model-doesn-t-reply). If your evaluation is only complete with an answer in every trial, check that after the run:
+
+```js [every-trial-answered.mjs]
+import { loadReport } from 'circuit-cli/report';
+
+const report = await loadReport('reports/circuit.json');
+const silent = report.cases.flatMap(({ name, trials }) =>
+  trials
+    // The last attempt decides. Earlier ones were outages that Circuit retried.
+    .filter(({ attempts }) => attempts.at(-1).unansweredCalls?.some(({ replies }) => replies === 0))
+    .map(({ trial }) => `${name}, trial ${trial}`),
+);
+if (silent.length) {
+  console.error('No model reply:\n' + silent.join('\n'));
+  process.exitCode = 1;
+}
+```
 
 ## Comparing two reports
 

@@ -24,7 +24,7 @@ try {
 
 `origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error, also when the agent or the AI SDK wrapped the interruption in an error of its own. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
 
-`origin` is `'agent'` when the agent's own code threw or timed out. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
+`origin` is `'agent'` when the agent's own code threw or timed out. That includes a timeout while a model call waits for its reply. The report [says so](/guide/live-mode#when-the-model-doesn-t-reply), and the verdict stays a failure. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
 
 - an `InfrastructureError`
 - a network failure: Node's `fetch failed`, or a code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`
@@ -105,6 +105,8 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `budget.cost 0.5 reached …` or `… exceeded …` (or `testBudget`) | The limit was already spent before a call, or a call went past it | Raise the limit, or make the agent cheaper |
 | `budget.cost 0.5 can't be checked …` | A successful model call reported no cost | Report `usage.cost` from your provider |
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
+| `NOTE no model reply in an execution …` | The live model didn't answer any call of an execution, also when the test passed | See [When the model doesn't reply](/guide/live-mode#when-the-model-doesn-t-reply) |
+| `No reply to a model call: …` | The live call that ended the attempt was rejected, couldn't connect, timed out or failed in another way | Check the server and the model's name. For a timeout, raise `timeout`, or give the server fewer requests at once |
 | `Trial timed out after … ms. …` | Setup, the runs and the judge calls together took longer than the [trial limit](/guide/budgets#trial-limit) | Raise `trialTimeout`, or fix what hangs |
 | `Scripted replies were not used: …` | [`strictScripts`](/guide/scripting-models#unused-replies) is on and the agent made fewer calls than the test scripted | Check why the agent stopped early, or remove the extra replies |
 | `Model request timed out after … ms. …` | The provider of a judge or of a `createStructuredModel` client didn't answer in time | Raise its `timeout`. In a test, `retries` also helps |

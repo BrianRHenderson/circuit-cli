@@ -52,6 +52,31 @@ describe('parseReport', () => {
     expect(stable(one)).toEqual(stable(two));
   });
 
+  it('reads which model calls got no reply, and leaves that out where a report has none', () => {
+    const report = raw();
+    const attempts = parseReport(report).cases.flatMap(({ trials }) => trials.flatMap((trial) => trial.attempts));
+    for (const attempt of attempts) {
+      expect(attempt).not.toHaveProperty('failure');
+      expect(attempt).not.toHaveProperty('unansweredCalls');
+    }
+    const item = report.cases.find(({ name }: { name: string }) => name === 'passes on retry');
+    const [first] = item.report.trials[0].attempts;
+    first.failure = { stage: 'model-call', kind: 'rejected', status: 503, replies: 1, later: 'field' };
+    first.unansweredCalls = [{ executionId: first.records[0].id, calls: 2, replies: 1 }];
+    const read = named(parseReport(report), 'passes on retry').trials[0]!.attempts;
+    expect(read[0]).toMatchObject({
+      failure: { stage: 'model-call', kind: 'rejected', status: 503, replies: 1 },
+      unansweredCalls: [{ executionId: first.records[0].id, calls: 2, replies: 1 }],
+    });
+    expect(read[0]!.failure).not.toHaveProperty('later');
+    expect(read[1]).not.toHaveProperty('failure');
+    // It explains a result and decides none, so one that can't be read costs nothing else.
+    first.failure.stage = 'a later stage';
+    first.unansweredCalls = 'masked';
+    expect(named(parseReport(report), 'passes on retry').trials[0]!.attempts[0]).toMatchObject({ verdict: 'error' });
+    expect(named(parseReport(report), 'passes on retry').trials[0]!.attempts[0]).not.toHaveProperty('failure');
+  });
+
   it.each([1, 2] as const)('counts a retried trial once and keeps both attempts apart, in version %i', (version) => {
     const { counts, trials } = named(parseReport(raw(version)), 'passes on retry');
     expect(counts).toEqual({ planned: 1, passed: 1, failed: 0, errors: 0, inconclusive: 0, missing: 0, blocked: 0 });

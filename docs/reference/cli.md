@@ -165,7 +165,7 @@ npx circuit test --output json=reports/circuit.json --output junit=reports/circu
 
 ### The JSON report
 
-`version` is `2`, `startedAt` is when the run started, in UTC, and `durationMs` is the time of the whole run. With `--watch`, each run has its own. A report of a `--rerun` that was refused has neither. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error`, [`mismatch`](/guide/ci#reading-a-report-in-a-script) and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records) and findings are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
+`version` is `2`, `startedAt` is when the run started, in UTC, and `durationMs` is the time of the whole run. With `--watch`, each run has its own. A report of a `--rerun` that was refused has neither. Each entry of `cases` has the test's `id`, `name`, `location`, `verdict`, `durationMs` and, for a Circuit test, its `report`. In `report.trials`, every trial has its final `verdict`, `error`, [`mismatch`](/guide/ci#reading-a-report-in-a-script) and `artifacts`, and a list of `attempts`. The [records](/guide/execution-records), the findings and the [model calls without a reply](/guide/ci#reading-a-report-in-a-script) are in the attempts. A trial has more than one attempt only after a [retry](/guide/trials#retries), and the last one decides:
 
 ```sh
 npx circuit test --output json=report.json

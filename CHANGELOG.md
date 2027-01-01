@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Reports say [when the live model gave no reply](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#when-the-model-doesn-t-reply), so that a timeout or a refused call isn't read as a wrong answer. The terminal and JUnit name the trial, also when the test passes at its `minPassRate` or the agent answered with a fallback. They say whether the call was rejected, couldn't connect or timed out. The JSON report has it as the optional fields `failure` and `unansweredCalls` of attempts. Its version stays 2. Verdicts, retries, budgets and exit codes are the same.
+
 ### Changed
 
 - The live guide explains [how to run several projects against one model server](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#several-projects-on-one-server). `fileConcurrency` covers one Circuit process, so two terminals still send requests at the same time. A PowerShell script runs the projects one after another and keeps each exit code.
+- Trials that failed with the same text are shown separately when the model replied in one and not in the other.
 
 ## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - Unreleased
 

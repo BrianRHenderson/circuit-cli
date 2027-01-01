@@ -27,7 +27,7 @@ const isCut = (mismatch: Mismatch | undefined) =>
 function failureOf({ verdict, critical, attempts }: TrialOutcome): string | undefined {
   // What came before a retry belongs to its trial.
   if (verdict !== 'fail' || attempts.length !== 1) return undefined;
-  const { error, mismatch, cleanupErrors, findings, records } = attempts[0]!;
+  const { error, mismatch, failure: callFailure, unansweredCalls, cleanupErrors, findings, records } = attempts[0]!;
   const failed = findings.filter((finding) => finding.verdict !== 'pass');
   const isExplained = !!mismatch || failed.some(({ explanation }) => error?.includes(explanation));
   if (!isExplained || isCut(mismatch) || failed.some(({ evaluation }) => evaluation)) return undefined;
@@ -45,6 +45,9 @@ function failureOf({ verdict, critical, attempts }: TrialOutcome): string | unde
       finding.actual,
       countedCalls(finding, records).map(({ name, input }) => [name, input]),
     ]),
+    // Without a reply, the same wrong answer is another failure.
+    callFailure,
+    unanswered: unansweredCalls?.map(({ calls, replies }) => [calls, replies]),
     // A test can ask several models.
     runs: records.map(({ mode, provenance }) => [mode, provenance.adapter, provenance.requestedModel]),
   };

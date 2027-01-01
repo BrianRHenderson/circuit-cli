@@ -280,7 +280,7 @@ For tools that read JSON reports after a run. Importing it doesn't touch Vitest.
 | `disagreements?` | `{ path, message }` for each verdict that nothing in the report explains |
 | `trials` | `{ trial, verdict, critical, evidence, attempts }` for each trial |
 
-An attempt has `trialId`, `verdict`, `critical`, `error?`, `mismatch?`, `evidenceError?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`. `mismatch` is `{ matcher, path, expected, actual }`, the [first difference](/guide/ci#reading-a-report-in-a-script) of a failed Vitest matcher.
+An attempt has `trialId`, `verdict`, `critical`, `error?`, `mismatch?`, `evidenceError?`, `failure?`, `unansweredCalls?`, `cleanupErrors`, `evidence`, `records`, `findings` and `artifacts`. `mismatch` is `{ matcher, path, expected, actual }`, the [first difference](/guide/ci#reading-a-report-in-a-script) of a failed Vitest matcher. `failure` is `{ stage, kind, status?, code?, replies }`, and `unansweredCalls` is a list of `{ executionId, calls, replies }`. They say which [live model calls got no reply](/guide/ci#reading-a-report-in-a-script), and reports from before 1.0.1 don't have them.
 
 `pairReports` returns `{ pairs, summary, conditions }`.
 

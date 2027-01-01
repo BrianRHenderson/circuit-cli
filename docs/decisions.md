@@ -14,6 +14,18 @@ Quick reference to earlier decisions. Read the linked entries before reopening a
 - **Separate calibration reports.** Judge tests use the normal reporting and execution safeguards. [0.26.0](#2026-12-22-calibration-reports-are-removed-0260)
 - **Interactive case labeling and dataset generation.** [`circuit review`, 0.25.0](#2026-12-22-circuit-review-is-removed-0250) and [`circuit generate`, 0.24.0](#2026-12-22-circuit-generate-is-removed-0240) remain retired. [0.40.0](#2026-12-22-review-decisions-must-agree-with-the-case-0400) reversed the rule that `reviewDecision` was ignored. When present on a reviewed case it must agree with `expected`.
 
+## 2027-01-01: A report says when the model gave no reply (1.0.1)
+
+Twelve trials of the Pantry app ended in the app's own 20-second limit and were read as twelve wrong decisions. [#119](https://github.com/BrianRHenderson/circuit-cli/issues/119) and [#120](https://github.com/BrianRHenderson/circuit-cli/issues/120) make the missing reply visible.
+
+- **The score stays as it is.** The maintainer [declined](https://github.com/BrianRHenderson/circuit-cli/issues/121) an error for such a trial, so a timeout is still the [agent's failure](#2026-12-22-decided-results-stand-and-forbidden-tools-stay-forbidden-0210), and 19 of 20 still pass at 0.95. A passing run that names a silent trial isn't a bug. The diagnosis is read by nothing that decides: not by verdicts, retries, budgets or baselines.
+- **Only what Circuit saw is said.** A status, a type and a network code are facts. A message isn't read ([rc.3](#2026-12-28-what-a-missing-result-means-100-rc3)), not even `fetch failed`, which the older outage rule accepts. A timeout has no known cause, and the text says so. What a call was doing is noted before the timeout aborts it, because every call fails after that.
+- **Nothing that the provider wrote is kept.** The error's own message is in the attempt already, redacted. **Rejected:** the names and messages of its causes, as an early draft had them. They are more text that can hide a secret, and the status or code is what people look for.
+- **Calls are counted for each execution.** A test can run several agents, and a later answer must not hide that an earlier one got none. The counts are beside the records and not in them, because [older readers refuse](../KNOWN_ISSUES.md) a record with a new field.
+- **The note is for executions without any reply.** Where some calls got one, the agent may have retried and recovered, which is what it should do. Those are in the JSON and in `--verbose`. **Rejected:** a note for each of them, which a flaky server would put on most passing tests.
+- **Trials with different model calls aren't shown as one.** A fallback that is wrong and a model that is wrong gave the same text and were [grouped](#2026-12-30-a-failed-check-says-what-differs-100-rc5).
+- **The types aren't exported,** as for `mismatch`. New names belong in a minor release ([#123](https://github.com/BrianRHenderson/circuit-cli/issues/123)).
+
 ## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
 
 - **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.

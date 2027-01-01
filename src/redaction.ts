@@ -171,6 +171,8 @@ const reportConstants = new Map<string, readonly string[]>([
   ['idSource', ['stable', ENGINE_ID_SOURCE]],
   ['status', ['overturned', 'upheld', 'skipped']],
   ['reason', ['budget']],
+  ['stage', ['model-call']],
+  ['kind', ['rejected', 'connection', 'timeout', 'unknown']],
 ]);
 
 function childPolicy(policy: Policy, value: object, key: string, child?: unknown): Policy {

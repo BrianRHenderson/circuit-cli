@@ -162,6 +162,36 @@ if (!response.ok) {
 }
 ```
 
+## When the model doesn't reply
+
+An execution that reaches its `timeout` while it waits for the model is the agent's failure, like a wrong answer. It counts against `minPassRate`, and a test can pass although one of its trials never got a reply. The report tells you when that happened:
+
+```text
+PASS books the right room (tests/booking.circuit.test.ts:12)
+  19/20 passed (95.0%), 1 failed
+  NOTE no model reply in an execution of trial 7: 0 of 1 live model call answered
+  Trial 7 fail Agent timed_out: Execution timed out after 20000ms
+    No reply to a model call: timed out, cause unknown. Replies in this execution: 0.
+```
+
+The `NOTE` names each trial with an execution that got no live reply at all. It's there for tests that pass too, and for an agent that handled the error and answered with a fallback. The other line is below the error of an attempt that a model call ended:
+
+| It says | What Circuit saw |
+| --- | --- |
+| `rejected with HTTP 404` | The call's error has that HTTP status |
+| `connection failed (ECONNREFUSED)` | The call's error has a network code |
+| `timed out, cause unknown` | The execution's `timeout` ended while a call waited, or the call's error is a timeout by its type or code. The server may be loading a model, busy or stuck. Circuit can't tell which |
+| `failed, cause unknown` | The call's error has none of these. Its message proves nothing, so Circuit doesn't guess from it |
+
+None of this changes a verdict, a retry or an exit code. With `minPassRate: 0.95`, 19 of 20 trials pass the test, whether the last one was wrong or silent. To require a reply in every trial, [check the JSON report](/guide/ci#requiring-a-reply-in-every-trial).
+
+Two limits:
+
+- Circuit sees the live calls that go through it, as [above](#when-the-provider-is-down). It doesn't see calls that your agent sends itself, and a judge's calls aren't included.
+- A call has its reply once the provider function returns. If that function throws because it can't use what the server sent, the call counts as one without a reply.
+
+`--verbose` also shows attempts before a retry, and executions where only some of the calls got a reply.
+
 ## Running against one local model
 
 `concurrency` limits trials within one test, but Vitest still runs test files in parallel workers. With a single local GPU or a rate-limited provider, those workers queue for the same model, and latency, P95 and baseline checks measure the queue instead of the agent. Run files one at a time:

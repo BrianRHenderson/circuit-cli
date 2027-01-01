@@ -34,6 +34,7 @@ import {
 import { liveCapabilityMessage } from './internal.js';
 import { groupTrials, trialsText } from './alike-trials.js';
 import { mismatchText } from './mismatch.js';
+import { callFailureText } from './unanswered.js';
 import { testLimit, trialLimit } from './trial-limits.js';
 import { budgetSources } from './budget-ledger.js';
 import { hasRunBudgetLimits } from './run-budget.js';
@@ -381,6 +382,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
           const errors = [
             mismatch && mismatchText(mismatch),
             configurationError ? undefined : error,
+            callFailureText(group[0]!.attempts.at(-1)?.failure),
             ...cleanupErrors,
           ].filter(Boolean);
           return errors.length ? trialsText(group) + ' ' + errors.join(' | ') : '';

@@ -9,6 +9,7 @@ import { checkCase, findDisagreements, type Disagreement } from './report-consis
 import { REPORT_VERSIONS } from './report-version.js';
 import { caseMetrics, type CaseMetrics } from './saved-metrics.js';
 import { ENGINE_ID_SOURCE } from './runner/types.js';
+import { savedCallFailure, savedUnansweredCalls, type CallFailure, type UnansweredCalls } from './unanswered.js';
 
 /**
  * What an attempt left to look at. `recorded`: at least one execution, which may still have failed or
@@ -37,6 +38,10 @@ export interface SavedAttempt {
   mismatch?: Mismatch;
   /** Set when the attempt failed because a value couldn't be recorded. */
   evidenceError?: SavedEvidenceError;
+  /** The live model call that ended the attempt without a reply. Absent when nothing shows one, and before 1.0.1. */
+  failure?: CallFailure;
+  /** Executions with a live model call that got no reply. Absent when there is none, and before 1.0.1. */
+  unansweredCalls?: UnansweredCalls;
   cleanupErrors: string[];
   evidence: Evidence;
   records: Execution[];
@@ -153,6 +158,8 @@ const attempt = z.looseObject({
   mismatch: mismatch.optional().catch(undefined),
   // Not loose: only these are known to be free of the rejected value.
   evidenceError: z.object({ code: z.string(), path: z.string(), reason: z.string(), hint: z.string() }).optional(),
+  failure: savedCallFailure,
+  unansweredCalls: savedUnansweredCalls,
   cleanupErrors: z.array(z.string()),
   // Each one is checked with validateExecution, which also checks that its parts agree.
   records: z.array(z.unknown()),
@@ -216,7 +223,7 @@ function readRecord(value: unknown, where: string) {
 function readAttempt(saved: z.infer<typeof attempt>, where: string): SavedAttempt {
   const { trialId, verdict, configurationError, critical, error, evidenceError, cleanupErrors, findings, artifacts } =
     saved;
-  const { mismatch } = saved;
+  const { mismatch, failure, unansweredCalls } = saved;
   const records = saved.records.map((record, index) => readRecord(record, `${where}.records.${index}`));
   return {
     trialId,
@@ -225,6 +232,8 @@ function readAttempt(saved: z.infer<typeof attempt>, where: string): SavedAttemp
     ...(error === undefined ? {} : { error }),
     ...(mismatch && { mismatch }),
     ...(evidenceError && { evidenceError }),
+    ...(failure && { failure }),
+    ...(unansweredCalls && { unansweredCalls }),
     cleanupErrors,
     evidence: configurationError ? 'blocked' : records.length ? 'recorded' : 'missing',
     records,
