@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The live guide explains [how to run several projects against one model server](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#several-projects-on-one-server). `fileConcurrency` covers one Circuit process, so two terminals still send requests at the same time. A PowerShell script runs the projects one after another and keeps each exit code.
+
 ## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - Unreleased
 
 Circuit 1.0 has the same runtime as `1.0.0-rc.5`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the 1.x guarantees and how to upgrade from 0.x.

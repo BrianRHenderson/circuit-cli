@@ -174,6 +174,57 @@ or with `circuit test --file-concurrency 1`.
 
 Do the same for a baseline that has latency checks, and compare it with runs that use the same setting.
 
+### Several projects on one server
+
+`fileConcurrency` covers one Circuit process. Two terminals that each run a project with `--file-concurrency 1` and one trial at a time still send two requests at once, because neither process knows about the other.
+
+| Setting | What it limits |
+| --- | --- |
+| `concurrency` | Trials of one test that run at the same time |
+| `fileConcurrency` | Test files that one Circuit process runs at the same time |
+| `runBudget` | Model calls and cost of one run of one Circuit process |
+| `timeout`, `trialTimeout` | One execution, and one trial. Time that a request waits in the server's queue counts |
+| The server's own limits, such as `OLLAMA_NUM_PARALLEL` | Every client of the server. See the [Ollama FAQ](https://docs.ollama.com/faq) for its settings |
+
+One trial at a time isn't always one request at a time either. An agent can make parallel model calls, and a [judge](/guide/judges) may use the same server.
+
+To keep the projects apart, run them one after another. This PowerShell script runs every project, also after one that failed, and then exits with the code that matters most:
+
+```powershell [test-projects.ps1]
+$projects = 'C:\src\pantry', 'C:\src\roomie'
+$start = Get-Location
+$previousModel = $env:AGENT_MODEL
+
+$results = try {
+  $env:AGENT_MODEL = 'qwen3.5:9b' # read by the projects, not by Circuit
+  foreach ($project in $projects) {
+    $code = 2 # stays 2 when Circuit can't start
+    try {
+      Set-Location $project -ErrorAction Stop
+      ./node_modules/.bin/circuit test --file-concurrency 1 | Out-Host
+      $code = $LASTEXITCODE
+    } catch {
+      Write-Warning "$project did not run: $_"
+    }
+    [pscustomobject]@{ Project = Split-Path $project -Leaf; ExitCode = $code }
+  }
+} finally {
+  Set-Location $start
+  $env:AGENT_MODEL = $previousModel
+}
+
+$results | Format-Table | Out-Host
+$codes = $results.ExitCode
+if ($codes | Where-Object { $_ -notin 0, 1, 3 }) { exit 2 }
+if ($codes -contains 1) { exit 1 }
+if ($codes -contains 3) { exit 3 }
+exit 0
+```
+
+The last lines follow Circuit's [exit codes](/reference/errors#exit-codes), where `2` wins over `1`, `1` over `3`, and `3` over `0`. A code that Circuit doesn't use counts as an error. The script calls the installed command and not `npx`, because `npx` exits with `1` when Circuit isn't installed, and that looks like a failed test.
+
+This only orders the runs that the script starts. Another terminal, or another program, can still use the server at the same time.
+
 ## Loading `.env`
 
 Live tests usually need provider settings such as a model name or API key. Load them from a dotenv file with `--env-file`:
@@ -202,6 +253,7 @@ export default defineConfig({ allowLive: false });
 
 - Put live tests in their own files or Vitest [project](https://vitest.dev/guide/projects) and run them on a schedule, not on every push.
 - Set `fileConcurrency: 1` when every test calls the same local model.
+- Run projects that share a model server [one after another](#several-projects-on-one-server).
 - Always set a `testBudget.cost`.
 - Keep `tools.forbid` on anything destructive, even in live mode.
 - Read keys from environment variables and add them to [`redaction.secrets`](/guide/redaction).
