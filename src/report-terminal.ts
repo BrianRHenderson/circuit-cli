@@ -18,6 +18,8 @@ export interface TerminalOptions {
   durationMs?: number;
   /** Folder that locations are shown relative to. Default `process.cwd()`. */
   cwd?: string;
+  /** Cases that `-t` left out, and nothing else skipped. Compact text only counts them. */
+  leftOut?: ReadonlySet<CaseReport>;
 }
 type Report = NonNullable<CaseReport['report']>;
 
@@ -396,7 +398,12 @@ export function runSummary(run: { cases: readonly Pick<CaseReport, 'verdict'>[] 
 export function terminal(run: RunReport, options: TerminalOptions = {}) {
   const lines = run.errors.map((message) => 'ERROR ' + message);
   if (run.runBudget) lines.push(...runBudgetLines(run.runBudget));
-  for (const c of run.cases) lines.push(...caseLines(c, options));
+  const leftOut = options.verbose ? undefined : options.leftOut;
+  for (const c of run.cases) if (!leftOut?.has(c)) lines.push(...caseLines(c, options));
+  if (leftOut?.size)
+    lines.push(
+      `SKIP ${plural(leftOut.size, 'test')} that -t left out. --verbose lists ${leftOut.size === 1 ? 'it' : 'them'}.`,
+    );
   lines.push(...baselineLines(run, options));
   const summary = runSummary(run, options.durationMs);
   if (summary) lines.push('', summary);

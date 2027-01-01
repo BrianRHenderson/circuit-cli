@@ -39,14 +39,14 @@ Uploading `.circuit/` keeps the files that tests [attached](/guide/execution-rec
 
 ## Rerunning failures
 
-When a CI run fails, rerun only the failed cases from its JSON report instead of the whole suite. This is handy for checking a fix, or for running the failures with more trials to see whether they're flaky.
+When a run fails, rerun only the failed cases from its JSON report instead of the whole suite. This is handy for checking a fix, or for running the failures with more trials to see whether they're flaky.
 
 ```sh
-npx circuit test --reporter json --outputFile reports/first.json
-npx circuit test --rerun reports/first.json --trials 3 --reporter json
+npx circuit test -t "refunds" --output json=failures.json
+npx circuit test --rerun failures.json --trials 3
 ```
 
-The second command runs each case that failed in `first.json`, under the **current** settings: here, three trials each. The report is a selection list, never a source of configuration, so it can't restore old settings or credentials.
+The first command runs the tests whose name matches `refunds`, and keeps a report besides what it prints. Leave out `-t` to run them all. The second command runs each case that failed in `failures.json`, under the **current** settings: here, three trials each. The report is a selection list, never a source of configuration, so it can't restore old settings or credentials.
 
 | Flag | Adds to the selection |
 | --- | --- |
@@ -54,7 +54,9 @@ The second command runs each case that failed in `first.json`, under the **curre
 | `--include-inconclusive` | Inconclusive cases |
 | `--allow-fallback-ids` | Cases recorded with a Vitest fallback ID, matched against the current task ID, with a warning |
 
-Current file, project and `-t` filters still apply. Cases they exclude are reported separately rather than silently dropped.
+A case that ended in an error or stayed inconclusive isn't a failure, so without its flag the rerun leaves it out. Current file, project and `-t` filters still apply. Cases they exclude are reported separately rather than silently dropped.
+
+Once the failures pass, run the whole suite again. A rerun says nothing about the other tests, and a fix for one can break another.
 
 ### Safety checks
 

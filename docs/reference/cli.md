@@ -143,7 +143,7 @@ These apply to `test` and `list`, and `--env-file` and `--circuit-config` also t
 | `--allow-fallback-ids` | | With `--rerun`, match Vitest fallback IDs against current task IDs, with a warning |
 | `--circuit-config <path>` | | Load config from this file instead of `circuit.config.ts` |
 | `--env-file <path>` | | Load environment variables from a dotenv file before the config and tests load. Variables already set win. Node reads this option too: for a file that is missing, it stops with `node: <file>: not found` and exit code `9` before Circuit starts. |
-| `--verbose` | | Terminal reporter: print every count, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line. |
+| `--verbose` | | Terminal reporter: print every count, metrics for one-trial tests and evidence paths for passing trials. Without it, a one-trial pass is one line, and tests that `-t` left out are counted on one line. |
 
 Other Vitest CLI options are passed through to Vitest. Run `circuit test --help --vitest` to list them. It prints the help of the Vitest that Circuit runs, which may not be on your `PATH`.
 
@@ -153,7 +153,7 @@ Circuit prints the names of the options it passes on, such as `Passed to Vitest:
 
 | Reporter | Output |
 | --- | --- |
-| `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test, plus a line for each test setting a CLI flag replaced. Metrics the adapter can't observe are left out; `?` marks one that should have been observable but wasn't. |
+| `terminal` | Verdict, location, pass counts, metrics, failed requirements, relevant events and artifact paths for each test, plus a line for each test setting a CLI flag replaced. Tests that `-t` left out are one line together. A test that the file itself skips keeps its own, and so does one that isn't a Circuit test, because Vitest doesn't say why it was skipped. Metrics the adapter can't observe are left out; `?` marks one that should have been observable but wasn't. |
 | `json` | The full run report: every case, trial and attempt, findings, metrics, a confidence interval, run-budget spending, rerun selection, any baseline comparison, and `cliOverrides` for test settings a CLI flag replaced. On one line; see [the JSON report](#the-json-report) |
 | `junit` | JUnit XML with the time of each test. Inconclusive tests are `<skipped type="inconclusive">`. `<system-out>` has the text that the terminal shows for the test, with the paths of its evidence files. |
 

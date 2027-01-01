@@ -34,6 +34,13 @@ Twelve trials of the Pantry app ended in the app's own 20-second limit and were 
 - **The reply is open in the type and checked when it arrives,** as for `model.respond`. A provider that is a function of its own returns `type: string`, which isn't the literal `'text'`. **Rejected:** `ModelReply`, which would stop working code from compiling in a patch release. A minor release can look at it again.
 - **The check runs on the package.** The source has the right type without the fix, so only `scripts/packed-consumer.mjs` can see this fault. It compiles the block from the guide itself.
 
+## 2027-01-01: Tests that `-t` left out are counted, not listed (1.0.1)
+
+A run of two tests among 41 printed 39 `SKIP` lines ([#126](https://github.com/BrianRHenderson/circuit-cli/issues/126)).
+
+- **Only what is certainly left out by name is counted.** Vitest gives a test that `-t` left out the same state and mode as one with `skip`. So Circuit notes at registration whether anything in the file skips the test, and compares the name itself, before redaction. Skipped tests, unreviewed judge cases and plain Vitest tests keep their lines, because hiding one that nobody meant to skip is worse than a long list.
+- **The reports don't change.** `--verbose`, JSON and JUnit have every test, and exit codes, baselines and reruns read the same cases as before. **Rejected:** a field for it in the JSON report, which nothing needs yet.
+
 ## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
 
 - **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.

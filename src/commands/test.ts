@@ -120,7 +120,13 @@ export const testCommand = defineCommand({
   usage: '[files] [options]',
   summary: 'Run Circuit tests (the default command)',
   flags: testFlags,
-  notes: passedOptions('test'),
+  notes: `Run some of the tests and keep a report, then run only its failures again:
+  npx circuit test -t "refunds" --output json=failures.json
+  npx circuit test --rerun failures.json
+A rerun uses the current settings. Add --include-errors or --include-inconclusive to run those
+cases too. Run the whole suite once they pass.
+
+${passedOptions('test')}`,
   project: true,
   passesFlags: true,
   engineHelp: vitestHelp,

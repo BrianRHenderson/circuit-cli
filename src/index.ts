@@ -1,5 +1,5 @@
 import { connectRunBudget } from './run-budget-ipc.js';
-import { describe, test as base, type TestContext } from 'vitest';
+import { describe, test as base, TestRunner, type TestContext } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { mutableCopy, snapshot } from './plain-json.js';
 import { stableId } from './identity.js';
@@ -162,7 +162,15 @@ function collectCliOverrides(
   return cliOverrides;
 }
 
-function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTest {
+/** False inside a `describe.skip` or `describe.todo`, at any depth. */
+function suiteRuns() {
+  for (let suite = TestRunner.getCurrentSuite()?.suite; suite; suite = suite.suite)
+    if (suite.mode === 'skip' || suite.mode === 'todo') return false;
+  return true;
+}
+
+/** `skips` says that `register` is `skip`. Vitest makes a new function each time, so it can't be compared. */
+function configured(suite: CircuitConfig, register: typeof base.skip, skips = false): CircuitTest {
   /** Judge tests pin one trial, even when the CLI sets a different count. */
   function prepare<T>(
     options: CircuitTestOptions,
@@ -397,7 +405,12 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
       error.name = report.verdict === 'fail' ? 'CircuitFailure' : 'CircuitError';
       throw error;
     }
-    const registration = { caseId, fixtureHash, ...(judgeCase?.fixtureError && { judgeRecordUnavailable: true }) };
+    const registration = {
+      caseId,
+      fixtureHash,
+      runnable: !skips && suiteRuns(),
+      ...(judgeCase?.fixtureError && { judgeRecordUnavailable: true }),
+    };
     return { timeout, execute, registration, rowValue };
   }
   const api = (name: string, second: CircuitTestOptions | Callback, third?: Callback | number) => {
@@ -476,7 +489,7 @@ export type TestRegistration = CircuitTest & {
 export function suiteTest(options: CircuitConfig = {}): TestRegistration {
   const api = configured(options, base);
   const registration = Object.assign(api, {
-    skip: configured(options, base.skip),
+    skip: configured(options, base.skip, true),
     only: configured(options, base.only),
     concurrent: configured(options, base.concurrent),
     todo: base.todo,
