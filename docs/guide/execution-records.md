@@ -62,6 +62,13 @@ Inputs, outputs and tool payloads must be plain JSON data. Circuit rejects:
 
 This guarantees a record means the same thing after a round-trip through disk.
 
+Circuit never runs an accessor to see what it returns, because that could do anything. So a value with a hidden one is refused, although it looks like plain data when you print it. A JSON Schema from Zod is an example: `z.toJSONSchema` adds a hidden `~standard`, and recording it gives `hidden property or accessor ~standard`. Copy its visible properties:
+
+```ts
+const schema = { ...z.toJSONSchema(Decision) };
+await context.callModel({ question, schema });
+```
+
 ::: details Edge cases
 - An agent that returns nothing completes with `outputAvailable: false`.
 - Invalid input produces a failed record with `inputAvailable: false`.

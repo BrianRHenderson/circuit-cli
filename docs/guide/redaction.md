@@ -84,6 +84,32 @@ The [first difference](/guide/assertions#what-a-failed-check-shows) of a failed 
 
 `safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
 
+## Looking into a run
+
+`console.log` in a test or an agent prints nothing, in passing and failing tests alike, and `--verbose` and `--silent=false` don't change that. What a program writes there is often a whole request, with its key, and Circuit can't redact it. Use what is redacted instead:
+
+| To see | Use |
+| --- | --- |
+| What the agent did in a failed trial | The evidence file that the terminal names: `npx circuit inspect .circuit/runs/<id>.json` |
+| The same for trials that passed | [`artifacts: 'always'`](/guide/execution-records#artifacts-on-disk) in the config |
+| Every count, and the events of each trial that didn't pass | `--verbose` |
+| A value of your own | Return it from the agent or a tool, read it with [`state`](/guide/fixtures#checking-the-record-not-just-the-trace), or record it with [`context.observe`](/guide/running-agents#the-execution-context) |
+
+These go around redaction, so treat what they show as you would the secret itself:
+
+- `process.stdout.write` and `process.stderr.write` are printed as they are. On stdout they also end up in front of a report that `--reporter json` prints, which then isn't valid JSON. Use `--output json=<path>` for a report that a script reads.
+- A file that a test [attaches](/guide/execution-records#attaching-files) is copied without a change, and so is a log that your application writes itself.
+
+## Sharing a report
+
+A report has paths of the computer that wrote it. Redaction leaves them alone, because you need them to find a failure:
+
+- `location` of each test, which is also in JUnit and on the HTML page, has the whole path of the file
+- the `stack` of an error, in reports and records, has the paths of your code and its packages
+- `artifacts` has the paths of the evidence files
+
+They can name you, your employer or a project. Before you send a report to someone, make a copy and read it. Search it for your user name, the folder of the project and anything from your test data, and change that in the copy. Keep the original, which you need to open the evidence files.
+
 ## Limits
 
 ::: warning Review before sharing
