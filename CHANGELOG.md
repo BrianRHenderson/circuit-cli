@@ -11,6 +11,10 @@
 - The live guide explains [how to run several projects against one model server](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#several-projects-on-one-server). `fileConcurrency` covers one Circuit process, so two terminals still send requests at the same time. A PowerShell script runs the projects one after another and keeps each exit code.
 - Trials that failed with the same text are shown separately when the model replied in one and not in the other.
 
+### Fixed
+
+- The callback of `model.connect` has its types again in an installed package. With `strict`, TypeScript reported `Parameter 'input' implicitly has an 'any' type` for the guide's example, and accepted a provider that isn't a function. A provider can still name a narrower input. One that TypeScript can't see a `result` in, such as a function that returns `Promise<unknown>`, needs a return type now.
+
 ## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - Unreleased
 
 Circuit 1.0 has the same runtime as `1.0.0-rc.5`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the 1.x guarantees and how to upgrade from 0.x.

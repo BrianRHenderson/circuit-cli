@@ -138,11 +138,20 @@ export interface ModelReply {
   usage?: Usage;
 }
 type ModelHandler<T> = (input: unknown, signal: AbortSignal) => MaybePromise<T>;
+/**
+ * What `connect` accepts. It's written as a method, because only the parameters of a method can be narrower:
+ * a provider may name the input that its own agent sends. The reply is open, as for `respond`, because a
+ * function of its own returns `type: string`. It's checked when it arrives.
+ */
+type LiveProvider = {
+  call(input: unknown, signal: AbortSignal): MaybePromise<{ result: unknown; usage?: unknown }>;
+}['call'];
 export class ModelController {
   private queue: ModelHandler<ModelReply>[] = [];
   private provider?: ModelHandler<ModelReply>;
-  connect(provider: NonNullable<ModelController['provider']>) {
-    this.provider = provider;
+  // Not the type of the private field: declarations leave that out, which made this parameter `any`.
+  connect(provider: LiveProvider) {
+    this.provider = provider as ModelHandler<ModelReply>;
     return this;
   }
   /** Scripts one reply. A function builds it from the call's input, and also answers one call. */

@@ -26,6 +26,14 @@ Twelve trials of the Pantry app ended in the app's own 20-second limit and were 
 - **Trials with different model calls aren't shown as one.** A fallback that is wrong and a model that is wrong gave the same text and were [grouped](#2026-12-30-a-failed-check-says-what-differs-100-rc5).
 - **The types aren't exported,** as for `mismatch`. New names belong in a minor release ([#123](https://github.com/BrianRHenderson/circuit-cli/issues/123)).
 
+## 2027-01-01: What `model.connect` accepts (1.0.1)
+
+`connect` took its type from a private field. A declaration file leaves out the type of a private field, so the installed package had `any` there ([#124](https://github.com/BrianRHenderson/circuit-cli/issues/124)). Strict projects got an error for the guide's own example, and `connect('text')` compiled.
+
+- **A provider may name the input that its agent sends.** Code written against `any` does that, and it works. So the type is that of a method, whose parameters can be narrower. **Rejected:** the type that scripted replies use, which refuses such a provider.
+- **The reply is open in the type and checked when it arrives,** as for `model.respond`. A provider that is a function of its own returns `type: string`, which isn't the literal `'text'`. **Rejected:** `ModelReply`, which would stop working code from compiling in a patch release. A minor release can look at it again.
+- **The check runs on the package.** The source has the right type without the fix, so only `scripts/packed-consumer.mjs` can see this fault. It compiles the block from the guide itself.
+
 ## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
 
 - **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.

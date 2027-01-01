@@ -40,6 +40,53 @@ console.log(JSON.stringify(names));`,
   for (const { entry, values } of entries) assert.deepEqual(found[entry], values.sort(), entry);
 }
 
+/** Compiles calls of `model.connect` against the declarations in the package. The source's own types hide what these lack. */
+async function liveProviders(dir, tsc) {
+  const guide = (await readFile(join(root, 'docs/guide/live-mode.md'), 'utf8')).replaceAll('\r\n', '\n');
+  const [example] = guide.match(/^model\.connect\(async \(input, signal\) => \{\n[\s\S]*?^\}\);$/m);
+  const files = {
+    'guide.ts': `import { createEnvironment } from '${packageName}';
+const { model } = createEnvironment();
+declare function callMyLLM(
+  input: unknown,
+  options: { signal: AbortSignal },
+): Promise<{ text: string; usage: { total: number }; cost: number }>;
+${example}
+`,
+    'providers.ts': `import { createEnvironment, type ModelReply } from '${packageName}';
+const { model } = createEnvironment();
+model.connect((input, signal) => {
+  const inferred: AbortSignal = signal;
+  // @ts-expect-error the input is unknown until the provider checks it
+  input.messages;
+  return { result: { type: 'text', text: String(inferred.aborted) } };
+});
+// A provider may name what its own agent sends, and a function of its own has a wider reply.
+interface Choice { messages: { content: string }[] }
+model.connect(async (input: Choice) => ({ result: { type: 'text', text: input.messages[0]!.content } }));
+const choose = (name: string) => async (input: Choice, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  return { result: { type: 'text', text: name + input.messages.length }, usage: { tokens: 3, source: 'provider' } };
+};
+model.connect(choose('local'));
+model.connect((): ModelReply => ({ result: { type: 'text', text: 'ok' } }));
+// @ts-expect-error a provider is a function
+model.connect('provider');
+// @ts-expect-error a number is no reply
+model.connect(async () => 42);
+`,
+  };
+  // The example that wraps a client gets its types from another entry point, so it has a check of its own.
+  for (const name of ['ollama.ts', 'roomie.ts'])
+    files[name] = await readFile(join(root, 'examples/model-acceptance', name), 'utf8');
+  files['node.d.ts'] = 'declare const process: { env: Record<string, string | undefined> };';
+  for (const [name, source] of Object.entries(files)) await writeFile(join(dir, name), source);
+  for (const include of [['guide.ts'], ['providers.ts'], ['roomie.ts', 'node.d.ts']]) {
+    await writeFile(join(dir, 'tsconfig.live.json'), JSON.stringify({ extends: './tsconfig.json', include }));
+    run(tsc, ['-p', 'tsconfig.live.json'], dir);
+  }
+}
+
 await withFolder('consumer', async (dir) => {
   await writeFile(
     join(dir, 'package.json'),
@@ -137,6 +184,8 @@ test('trial override', async ({run}) => {
   );
   const tsc = join(dir, 'node_modules', 'typescript', 'bin', 'tsc');
   run(tsc, ['-p', 'tsconfig.json'], dir);
+  await liveProviders(dir, tsc);
+  console.log("The guide's live provider, narrowed ones and the wrapped client compiled, and wrong ones did not.");
   const passed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package passes'], dir);
   if (!passed.includes('installed package passes') && !passed.includes('1 passed'))
     throw new Error(`Passing test was not reported:\n${passed}`);
