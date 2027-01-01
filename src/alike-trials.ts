@@ -30,7 +30,9 @@ function failureOf({ verdict, critical, attempts }: TrialOutcome): string | unde
   const { error, mismatch, failure: callFailure, unansweredCalls, cleanupErrors, findings, records } = attempts[0]!;
   const failed = findings.filter((finding) => finding.verdict !== 'pass');
   const isExplained = !!mismatch || failed.some(({ explanation }) => error?.includes(explanation));
-  if (!isExplained || isCut(mismatch) || failed.some(({ evaluation }) => evaluation)) return undefined;
+  // A finding of the same matcher has the whole values.
+  const isWhole = !isCut(mismatch) || failed.some(({ matcher }) => matcher === mismatch?.matcher);
+  if (!isExplained || !isWhole || failed.some(({ evaluation }) => evaluation)) return undefined;
   const failure = {
     critical,
     error,

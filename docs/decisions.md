@@ -41,6 +41,14 @@ A run of two tests among 41 printed 39 `SKIP` lines ([#126](https://github.com/B
 - **Only what is certainly left out by name is counted.** Vitest gives a test that `-t` left out the same state and mode as one with `skip`. So Circuit notes at registration whether anything in the file skips the test, and compares the name itself, before redaction. Skipped tests, unreviewed judge cases and plain Vitest tests keep their lines, because hiding one that nobody meant to skip is worse than a long list.
 - **The reports don't change.** `--verbose`, JSON and JUnit have every test, and exit codes, baselines and reruns read the same cases as before. **Rejected:** a field for it in the JSON report, which nothing needs yet.
 
+## 2027-01-01: `toHaveState` says where the state differs (1.0.1)
+
+One changed hour in a week of seven blocks was buried in two long JSON values ([#127](https://github.com/BrianRHenderson/circuit-cli/issues/127)). This adds one matcher to [A failed check says what differs](#2026-12-30-a-failed-check-says-what-differs-100-rc5), whose rules hold: the matcher decides what a difference is, redaction comes first, and no difference is better than a wrong one.
+
+- **It uses the same search and the same `mismatch` field,** with the matcher's own rule for a partial match. The place starts with the name of the state, so a rule for that name masks it. **Rejected:** a second search for Circuit's matchers, which could disagree with the matcher.
+- **Only `toHaveState`.** `toHaveToolResult` and `toHaveCalledToolWith` look for one call that fits among several, so no single value differs.
+- **A difference that is cut doesn't keep trials apart here.** The finding next to it has both values in full, and that is what the comparison of trials reads.
+
 ## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
 
 - **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.

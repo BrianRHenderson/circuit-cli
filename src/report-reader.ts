@@ -34,7 +34,7 @@ export interface SavedAttempt {
   critical: boolean;
   /** Absent for a pass. For a blocked attempt, the reason is in the case's `configurationErrors`. */
   error?: string;
-  /** Where a failed Vitest matcher saw the first difference. Absent when it can't say, and before 1.0.0-rc.5. */
+  /** Where a failed matcher saw the first difference. Absent when it can't say, and before 1.0.0-rc.5. */
   mismatch?: Mismatch;
   /** Set when the attempt failed because a value couldn't be recorded. */
   evidenceError?: SavedEvidenceError;
