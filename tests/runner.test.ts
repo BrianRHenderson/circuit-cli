@@ -42,11 +42,14 @@ test('builds a run report from runner cases', () => {
   expect(report.exitCode).toBe(1);
 });
 
-test('reports collection errors and empty runs as errors', () => {
-  expect(collectReport({ cases: [], errors: ['boom'] }).errors).toEqual([
-    'boom',
-    expect.stringMatching(/^No tests discovered\. .*\*\*\/\*\.circuit\.test\.\{ts,mts,cts,js,mjs,cjs\}\.$/),
-  ]);
+test('an empty run is an error, and says where tests come from unless something else went wrong', () => {
+  const advice = /^No tests discovered\. .*\*\*\/\*\.circuit\.test\.\{ts,mts,cts,js,mjs,cjs\}\.$/;
+  expect(collectReport({ cases: [], errors: [] })).toMatchObject({
+    errors: [expect.stringMatching(advice)],
+    exitCode: 2,
+  });
+  // The files were found, so advice about finding them would lead away from the cause.
+  expect(collectReport({ cases: [], errors: ['boom'] })).toMatchObject({ errors: ['boom'], exitCode: 2 });
 });
 
 test('selects rerun cases by stable ID', () => {

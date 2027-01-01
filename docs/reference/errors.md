@@ -112,7 +112,9 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Model request timed out after … ms. …` | The provider of a judge or of a `createStructuredModel` client didn't answer in time | Raise its `timeout`. In a test, `retries` also helps |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `toMeetCriterion was not awaited, …` (or a custom matcher, or `soft`) | The test function returned while the check was still running | Write `await expect(record).toMeetCriterion(…)`. If it has its `await`, look at the function around it: `soft` and `critical` need one too, and `forEach` never waits, so use a `for` loop |
+| `No tests discovered. …` | No file matches `include`, or the files on the command line | Check `include` in `circuit.config.ts`, and the file names. If a file was found but couldn't be loaded, the report has that error instead |
 | `No tests selected.` | No test name matches `-t`. Capitals count | Correct the pattern |
+| `All selected tests were skipped.` | Every test that was found has `skip` or `todo` | Remove the `skip`, or select other tests |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |
 | `Option … was given twice, or with a value it does not take.` | A repeated option, or a value on a switch such as `--verbose=true` | Give it once. Only `--output` can be repeated |
@@ -134,7 +136,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Lost the run budget: …` | A worker couldn't reach the CLI, which keeps the run budget | Run the tests again. If it repeats, check that local connections to `127.0.0.1` are allowed. |
 | `Evaluator must declare budget-aware model dispatch` | A custom evaluator under a run budget without `budgetAware: true` | Route calls through `context.modelCall` and set `budgetAware: true` |
 | `fileConcurrency must be configured at project scope or with --file-concurrency.` | `fileConcurrency` in `suiteTest` or test options | Move it to `circuit.config.ts` |
-| `runBudget must be configured at project scope.`, or the same for `include`, `exclude`, `reporters`, `baselineChecks` or `state` | That setting in `suiteTest` or test options | Move it to `circuit.config.ts` |
+| `runBudget must be configured at project scope. …`, or the same for `include`, `exclude`, `reporters`, `baselineChecks` or `state` | That setting in `suiteTest` or test options | Move it to `circuit.config.ts` |
 | `runBudget needs the Circuit CLI. Run the tests with circuit test.` | A run budget with Vitest run directly | Run `circuit test` |
 | `test.extend is unsupported: …` | Vitest's extended fixtures run once, without Circuit's trials, settings or report | Use `setup` and `onCleanup`, or import `test` from `vitest` |
 | `Pass the options, such as timeout, with the rows: …` | Options before the callback of `test.each` or `test.for`, or a timeout after it | `test.each(rows, options)(name, callback)` |

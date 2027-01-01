@@ -125,6 +125,28 @@ test('an error outside a test names its file in the report', { timeout: 60000 },
   ]);
 });
 
+test('a run without a test says why, in four different ways', { timeout: 60000 }, () => {
+  const write = (name: string, text: string) => writeFileSync(join(sandbox!.dir, name), text);
+  const withTest = (code: string) => `import { test } from './dist/index.js';\n${code}`;
+  write(
+    'misplaced.test.js',
+    withTest("test('x', { baselineChecks: { minSamples: 1, maxPassRateDrop: 0 } }, () => {});"),
+  );
+  write('skipped.test.js', withTest("test.skip('x', () => {});"));
+  const errors = (...args: string[]) => {
+    const { status, stdout } = run('test', ...args, '--reporter', 'json');
+    return { status, errors: (JSON.parse(stdout) as { errors: string[] }).errors };
+  };
+  const misplaced =
+    '<dir>/misplaced.test.js: baselineChecks must be configured at project scope. Move it to circuit.config.ts.';
+  expect(errors('misplaced.test.js')).toEqual({ status: 2, errors: [misplaced] });
+  const shown = run('test', 'misplaced.test.js');
+  expect([shown.status, shown.stdout.trim()]).toEqual([2, 'ERROR ' + misplaced]);
+  expect(errors('no-such-file')).toEqual({ status: 2, errors: [expect.stringMatching(/^No tests discovered\. /)] });
+  expect(errors('valid.test.js', '-t', 'nothing')).toEqual({ status: 2, errors: ['No tests selected.'] });
+  expect(errors('skipped.test.js')).toEqual({ status: 2, errors: ['All selected tests were skipped.'] });
+});
+
 test('a check that nobody awaits is an error, whatever its result would be', { timeout: 60000 }, () => {
   const { status, stdout } = run('test', 'awaiting.test.js', '--reporter', 'json');
   expect(status).toBe(2);

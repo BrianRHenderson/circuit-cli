@@ -79,7 +79,8 @@ export function collectReport(run: RunnerResult, options?: Redaction): RunReport
         ...(report ? { report } : {}),
       };
     });
-  if (!cases.length)
+  // With another error, the files were found, and that error is the reason.
+  if (!cases.length && !errors.length)
     errors.push(
       "No tests discovered. Circuit runs the files that include in circuit.config.ts matches, such as the starter config's " +
         circuitInclude +
