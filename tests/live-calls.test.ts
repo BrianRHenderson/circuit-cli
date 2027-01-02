@@ -6,7 +6,15 @@ import { generateText } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import OpenAI from 'openai';
 import { wrapAiAgent } from '../src/ai.js';
-import { defineAdapter, runAgent, runTrials, type Adapter, type ExecutionContext } from '../src/index.js';
+import {
+  createEnvironment,
+  defineAdapter,
+  runAgent,
+  runTrials,
+  type Adapter,
+  type ExecutionContext,
+} from '../src/index.js';
+import { LiveCalls } from '../src/execution/live-calls.js';
 import { ModelInterruptedError } from '../src/internal.js';
 import { wrapOpenAI } from '../src/openai.js';
 import type { Attempt, TrialEnvironment, TrialOptions } from '../src/trials.js';
@@ -235,6 +243,94 @@ describe('what ended the attempt', () => {
   });
 });
 
+// 1.0.0 had no observer, and an adapter's rule was the first to read a status. The expected results are those of 1.0.0.
+describe('an error with getters is judged as without the observer', () => {
+  /** A value that only the first read gets. */
+  function once(key: string, value: unknown) {
+    let reads = 0;
+    return Object.defineProperty(Error('down'), key, { get: () => (reads++ ? undefined : value) });
+  }
+  const outcome = ({ trials }: Awaited<ReturnType<typeof runTrials>>) =>
+    trials[0]!.attempts.map(({ verdict, records }) => [verdict, records[0]!.metrics.modelCalls]);
+  /** The first live call fails with `error`, and every later one gets a reply. */
+  async function recovering(error: unknown, more: Partial<Agent> = {}) {
+    let sent = 0;
+    const origins: unknown[] = [];
+    const target = agent(
+      (ctx) =>
+        ctx.callModel(null, async () => {
+          if (!sent++) throw error;
+          return { result: { type: 'text', text: 'right' }, usage: { cost: 2, source: 'provider' } };
+        }),
+      more,
+    );
+    const report = await runTrials(
+      (env) =>
+        recorded(target, env).then(
+          () => {},
+          (thrown) => {
+            origins.push(thrown.origin);
+            throw thrown;
+          },
+        ),
+      { trials: 1, retries: 1 },
+    );
+    return { report, sent, origins };
+  }
+
+  test.each<[string, unknown]>([
+    ['status', 503],
+    ['statusCode', 503],
+    ['code', 'ECONNREFUSED'],
+  ])('a %s that can be read once is still an outage', async (key, value) => {
+    const { report, sent, origins } = await recovering(once(key, value));
+    expect([outcome(report), sent, origins]).toEqual([
+      [
+        ['error', 1],
+        ['pass', 1],
+      ],
+      2,
+      ['infrastructure'],
+    ]);
+    const { verdict, passed, conclusiveSuccessInterval, metrics } = report;
+    expect({ verdict, passed, total: conclusiveSuccessInterval?.total, known: metrics.partialCost }).toEqual({
+      verdict: 'pass',
+      passed: 1,
+      total: 1,
+      known: 2,
+    });
+    // It can't say more than that, and it still counts the call.
+    expect(report.trials[0]!.attempts.map(evidence)).toEqual([
+      { verdict: 'error', ...noReply({ kind: 'unknown' }) },
+      { verdict: 'pass', ...nothing },
+    ]);
+  });
+
+  test("the adapter's rule reads it first, and decides", async () => {
+    const seen: unknown[] = [];
+    const isInfrastructure = (error: unknown) => {
+      seen.push((error as { status: unknown }).status);
+      return false;
+    };
+    const { report, sent, origins } = await recovering(once('status', 503), { isInfrastructure });
+    expect([outcome(report), sent, origins, seen]).toEqual([[['fail', 1]], 1, ['agent'], [503]]);
+    expect(report.verdict).toBe('fail');
+  });
+
+  test('the observer runs no getter', () => {
+    const read: string[] = [];
+    const error = Error('down');
+    for (const key of ['name', 'message', 'status', 'statusCode', 'code', 'cause', 'lastError', 'stack'])
+      Object.defineProperty(error, key, { get: () => void read.push(key) });
+    const live = new LiveCalls('run', createEnvironment());
+    live.send();
+    live.fail(error);
+    live.explain(Error('Agent failed'), error, false);
+    expect(live.unanswered).toEqual({ executionId: 'run', calls: 1, replies: 0 });
+    expect(read).toEqual([]);
+  });
+});
+
 describe('nothing to report', () => {
   const interrupted = {
     chat: {
@@ -384,6 +480,25 @@ describe('calls and executions stay apart', () => {
           env,
         )),
       { trials: 1, timeout: 60 },
+    );
+    expect(report.trials[0]!.attempts.map(evidence)).toEqual([
+      { verdict: 'error', failure: undefined, unanswered: [[1, 0]] },
+    ]);
+  });
+
+  test('a cancellation from outside keeps what the call was doing, and blames no reply', async () => {
+    const cancelled = new AbortController();
+    const report = await runTrials(
+      async (env) => {
+        const hanging = agent((ctx) =>
+          ctx.callModel(null, () => {
+            setTimeout(() => cancelled.abort(Error('stop')));
+            return new Promise(() => {});
+          }),
+        );
+        await runAgent(hanging, { input: null, mode: 'live', signal: cancelled.signal }, env);
+      },
+      { trials: 1, retries: 1 },
     );
     expect(report.trials[0]!.attempts.map(evidence)).toEqual([
       { verdict: 'error', failure: undefined, unanswered: [[1, 0]] },

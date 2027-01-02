@@ -35,18 +35,20 @@ export function field(error: ErrorFields, key: keyof ErrorFields) {
     return undefined;
   }
 }
+/** How a field of an error is read. Only what decides may use `field`, because a getter can change its answer. */
+type Read = typeof field;
 /** What led to `error`. A `RetryError` has no `cause`: the provider's error is its `lastError`. */
-export function causeOf(error: ErrorFields) {
-  const cause = field(error, 'cause');
+export function causeOf(error: ErrorFields, read: Read = field) {
+  const cause = read(error, 'cause');
   if (cause !== undefined) return cause;
-  return field(error, retryError) === true ? field(error, 'lastError') : undefined;
+  return read(error, retryError) === true ? read(error, 'lastError') : undefined;
 }
 /** `error` and what caused it, outermost first. Limited, because a chain can loop. */
-export function chain(error: unknown): ErrorFields[] {
+export function chain(error: unknown, read?: Read): ErrorFields[] {
   const links: ErrorFields[] = [];
   for (let current = error; current && typeof current === 'object' && links.length < 8;) {
     links.push(current);
-    current = causeOf(current as ErrorFields);
+    current = causeOf(current as ErrorFields, read);
   }
   return links;
 }
@@ -78,9 +80,9 @@ function isNetworkFailure(error: unknown) {
   });
 }
 /** The number that an error has as its HTTP status, if any. */
-export function httpStatus(error: ErrorFields) {
-  const statusCode = field(error, 'statusCode');
-  const status = typeof statusCode === 'number' ? statusCode : field(error, 'status');
+export function httpStatus(error: ErrorFields, read: Read = field) {
+  const statusCode = read(error, 'statusCode');
+  const status = typeof statusCode === 'number' ? statusCode : read(error, 'status');
   return typeof status === 'number' ? status : undefined;
 }
 /** An HTTP status that says the server is busy or down. Apps use the same statuses for their own errors. */

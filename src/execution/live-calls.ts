@@ -1,9 +1,9 @@
 // Watches the live model calls of one execution, so that a report can tell a missing reply from a wrong answer.
 // It decides nothing: verdicts, retries and budgets don't read it.
 import type { Environment, ModelController } from '../controllers.js';
-import { errorInChain, ModelInterruptedError } from '../internal.js';
-import { chain, field, httpStatus, networkCodes, type ErrorFields } from '../outages.js';
-import { evidenceErrorOf } from '../records.js';
+import { ModelInterruptedError } from '../internal.js';
+import { chain, httpStatus, networkCodes, type ErrorFields } from '../outages.js';
+import { EvidenceError } from '../records.js';
 import type { CallFailure, UnansweredCalls } from '../unanswered.js';
 
 type Cause = Pick<CallFailure, 'kind' | 'status' | 'code'>;
@@ -11,13 +11,33 @@ type Cause = Pick<CallFailure, 'kind' | 'status' | 'code'>;
 // The server had the request by then. The other network codes are about the connection.
 const timeoutCodes = ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'];
 
+/**
+ * A field that the error holds as a value. A getter isn't asked: it can answer only once, or change what it says,
+ * and then Circuit would judge the error by what is left. Without this field there is less to say, and that's all.
+ */
+function stored(error: object, key: PropertyKey): unknown {
+  try {
+    for (let owner: object | null = error, depth = 0; owner && depth < 8; depth++) {
+      const found = Object.getOwnPropertyDescriptor(owner, key);
+      // The platform's own getter, which has the name of the error from AbortSignal.timeout.
+      if (found) return owner === DOMException.prototype ? found.get?.call(error) : found.value;
+      owner = Object.getPrototypeOf(owner) as object | null;
+    }
+  } catch {
+    // An error that can't be read shows nothing.
+  }
+  return undefined;
+}
+
 /** By `name` or by class, because the OpenAI and Anthropic SDKs leave the name of their errors at "Error". */
 function isOfType(error: ErrorFields, ...types: string[]) {
+  const isListed = (name: unknown) => types.includes(name as string);
+  if (isListed(stored(error, 'name'))) return true;
   try {
-    if (types.includes(String(field(error, 'name')))) return true;
-    for (let type = Object.getPrototypeOf(error), depth = 0; type && depth < 8; depth++) {
-      if (types.includes(type.constructor?.name)) return true;
-      type = Object.getPrototypeOf(type);
+    for (let type = Object.getPrototypeOf(error) as object | null, depth = 0; type && depth < 8; depth++) {
+      const made = stored(type, 'constructor');
+      if (typeof made === 'function' && isListed(stored(made, 'name'))) return true;
+      type = Object.getPrototypeOf(type) as object | null;
     }
   } catch {
     // An error that can't be read shows nothing.
@@ -27,11 +47,13 @@ function isOfType(error: ErrorFields, ...types: string[]) {
 
 /** What the error of a live call shows by its status, type or code. Its message proves nothing, so it isn't read. */
 function causeOfFailure(error: unknown): Cause {
-  const links = chain(error);
-  const status = links.map(httpStatus).find((value) => value !== undefined && value >= 400 && value < 600);
+  const links = chain(error, stored);
+  const status = links
+    .map((link) => httpStatus(link, stored))
+    .find((value) => value !== undefined && value >= 400 && value < 600);
   if (status !== undefined) return { kind: 'rejected', status };
   const code = links
-    .map((link) => field(link, 'code'))
+    .map((link) => stored(link, 'code'))
     .find((value): value is string => typeof value === 'string' && networkCodes.has(value));
   const known = code === undefined ? {} : { code };
   const timedOut = links.some((link) => isOfType(link, 'TimeoutError', 'APIConnectionTimeoutError'));
@@ -77,7 +99,8 @@ export class LiveCalls {
 
   /** The provider threw. An interrupted reply, or one that can't be recorded, is a reply, and says so itself. */
   fail(error: unknown) {
-    if (errorInChain(error, ModelInterruptedError) || evidenceErrorOf(error)) return this.reply();
+    const isReply = (link: object) => link instanceof ModelInterruptedError || link instanceof EvidenceError;
+    if (chain(error, stored).some(isReply)) return this.reply();
     if (this.settled) return;
     this.waiting--;
     if (error && typeof error === 'object') this.causes.set(error, causeOfFailure(error));
@@ -95,7 +118,7 @@ export class LiveCalls {
   explain(error: object, cause: unknown, timedOut: boolean) {
     const found = timedOut
       ? this.waiting > 0 && { kind: 'timeout' as const }
-      : chain(cause)
+      : chain(cause, stored)
           .map((link) => this.causes.get(link))
           .find((known) => known !== undefined);
     if (found) failures.set(error, { stage: 'model-call', ...found, replies: this.replies });
