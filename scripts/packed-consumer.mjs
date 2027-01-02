@@ -91,6 +91,8 @@ model.connect(async () => {});
 // A helper has to say that its reply has a result, because an open type could be a number.
 // @ts-expect-error
 export const open = <T,>(call: () => Promise<T>) => model.connect(call);
+// @ts-expect-error T could be undefined alone
+export const maybeUndefined = <T extends ModelReply | undefined>(call: () => Promise<T>) => model.connect(call);
 export const bounded = <T extends { result: unknown }>(call: () => Promise<T>) => model.connect(call);
 `,
     // Each of these compiled with 1.0.0 and works, so it stays without errors.
