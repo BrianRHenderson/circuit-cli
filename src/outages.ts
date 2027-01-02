@@ -28,7 +28,7 @@ export interface ErrorFields {
   [retryError]?: unknown;
 }
 // An SDK error can expose fields through getters. A broken one must not replace the original failure.
-export function field(error: ErrorFields, key: keyof ErrorFields) {
+function field(error: ErrorFields, key: keyof ErrorFields) {
   try {
     return error[key];
   } catch {
