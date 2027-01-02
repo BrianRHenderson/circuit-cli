@@ -112,6 +112,8 @@ A report has paths of the computer that wrote it. Redaction leaves them alone, b
 
 They can name you, your employer or a project. Before you send a report to someone, make a copy and read it. Search it for your user name, the folder of the project and anything from your test data, and change that in the copy. Keep the original, which you need to open the evidence files.
 
+The terminal shows the path of a test relative to the folder that you start Circuit in, so its text names less. A test outside that folder has its whole path. So has every test when you start from a short Windows name of the folder, such as `C:\Users\RUNNER~1`, because Circuit knows the files by the full one.
+
 ## Limits
 
 ::: warning Review before sharing

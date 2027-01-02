@@ -95,6 +95,8 @@ describe('terminal reporter', () => {
     expect(displayLocation('C:\\proj\\..cache\\a.test.ts', 'C:\\proj', win32)).toBe('..cache/a.test.ts');
     expect(displayLocation('D:\\other\\a.test.ts:3', 'C:\\proj', win32)).toBe('D:\\other\\a.test.ts:3');
     expect(displayLocation('tests\\a.test.ts', 'C:\\proj', win32)).toBe('tests/a.test.ts');
+    // A short name isn't recognized as the same folder. The redaction guide says so.
+    expect(displayLocation('C:\\project\\a.test.ts:3', 'C:\\PROJEC~1', win32)).toBe('C:\\project\\a.test.ts:3');
   });
 
   test('an inconclusive finding prints its claim, the fix and the values on separate lines', async () => {

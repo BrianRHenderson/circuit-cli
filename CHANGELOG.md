@@ -4,7 +4,7 @@
 
 ### Added
 
-- Reports say [when the live model gave no reply](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#when-the-model-doesn-t-reply), so that a timeout or a refused call isn't read as a wrong answer. The terminal and JUnit name the trial, also when the test passes at its `minPassRate` or the agent answered with a fallback. They say whether the call was rejected, couldn't connect or timed out. The JSON report has it as the optional fields `failure` and `unansweredCalls` of attempts. Its version stays 2. Verdicts, retries, budgets and exit codes are the same.
+- Reports say [when the live model gave no reply](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#when-the-model-doesn-t-reply), so that a timeout or a refused call isn't read as a wrong answer. This is about calls that go through Circuit. The terminal and JUnit name each trial with an execution that got no reply at all, also when the test passes at its `minPassRate` or the agent answered with a fallback. They say whether the call was rejected, couldn't connect or timed out. The JSON report has it as the optional fields `failure` and `unansweredCalls` of attempts. Its version stays 2. None of this changes a verdict, a retry, a budget or an exit code.
 
 ### Changed
 
@@ -14,7 +14,7 @@
 
 ### Fixed
 
-- A name in `redaction.keys` that a report uses for a failure's first difference, such as `path`, `expected` or `mismatch`, hides the difference and nothing else. After a failed `toEqual` or another matcher that shows one, the run ended with exit code 2 and a `TypeError` in place of its reports.
+- A name in `redaction.keys` that a report uses for a failure's first difference, such as `path`, `expected` or `mismatch`, hides the difference and nothing else. Such a run has its own exit code again. After a failed `toEqual` or another matcher that shows one, the run ended with exit code 2 and a `TypeError` in place of its reports.
 - A run in which every matching test is skipped says so, also when the name has a redacted secret. It said `No tests selected.`
 - When a file can't be loaded, such as for a `baselineChecks` in a test's options, the report no longer adds advice about file patterns. The error names the file, and for a setting that belongs to the project it names `circuit.config.ts`.
 - The callback of `model.connect` has its types again in an installed package. With `strict`, TypeScript reported `Parameter 'input' implicitly has an 'any' type` for the guide's example, and accepted a provider that isn't a function. A provider can still name a narrower input, and return a type that doesn't show its `result`, such as `Promise<unknown>`, or that calls it optional. A type that can't have a `result`, such as a number or `{ text: string }`, is an error now. So is a provider whose reply is a type parameter that could be such a type, such as `() => Promise<T>` in a generic helper of your own: write `T extends { result: unknown }` there.
