@@ -1,6 +1,6 @@
 // What the redaction guide says about looking into a run and sharing its report.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
@@ -71,13 +71,14 @@ test('a report has whole paths where the guide says, and the terminal does not',
   const reports = ['--output', 'json=paths.json', '--output', 'junit=paths.xml', '--reporter', 'terminal'];
   const { stdout } = run('test', '-t', 'fails', ...reports);
   const slashes = (text: string) => text.replaceAll('\\\\', '/').replaceAll('\\', '/');
-  const folder = slashes(sandbox.dir);
+  // A report has the name that Vite gives the folder, where Windows can have a short one too, such as `RUNNER~1`.
+  const folder = slashes(realpathSync.native(sandbox.dir));
   const report = JSON.parse(readFileSync(join(sandbox.dir, 'paths.json'), 'utf8')) as RunReport;
   const item = report.cases.find(({ name }) => name === 'fails')!;
   expect(slashes(item.location)).toContain(folder + '/talk.circuit.test.js:');
   expect(slashes(item.report!.trials[0]!.attempts[0]!.records[0]!.error!.stack!)).toContain(folder);
   expect(slashes(readFileSync(join(sandbox.dir, 'paths.xml'), 'utf8'))).toContain(`classname="${folder}/`);
-  expect(slashes(stdout)).not.toContain(folder);
+  for (const name of [folder, slashes(sandbox.dir)]) expect(slashes(stdout)).not.toContain(name);
 });
 
 test('a hidden accessor is refused without running it, and a copy of the visible properties is accepted', async () => {
