@@ -1,5 +1,9 @@
 // What a failed toHaveState says differs. tests/assertion-mismatch.test.ts covers Vitest's own matchers.
-import { describe, expect, test } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { assertionScope } from '../src/assertion-scope.js';
 import { conversations } from '../src/conversation.js';
 import {
@@ -14,12 +18,11 @@ import {
 } from '../src/index.js';
 import type { Redaction } from '../src/redaction.js';
 import { redactRecord } from '../src/redaction.js';
-import { parseReport } from '../src/report-reader.js';
+import { loadReport, parseReport } from '../src/report-reader.js';
 import { junit, terminal, type RunReport } from '../src/run-report.js';
 import type { TrialOptions } from '../src/trials.js';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { runReports, type CliReports } from './support/cli-reports.js';
+import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 /** Seven blocks of a week, where `hours` can change one. */
 const week = (hours: Record<number, number> = {}) => ({
@@ -195,4 +198,70 @@ test('outside a trial nothing is looked for', async () => {
   const counting = { asymmetricMatch: () => (asked++, false), toString: () => 'Counting' };
   expect(() => circuitExpect(record).toHaveState('row', { n: counting })).toThrow('Expected state row');
   expect(asked).toBe(1);
+});
+
+// A rule for keys also finds the fields of the report itself. `expect(…).toEqual` has the same difference.
+describe('the command, when the redaction masks a part of the difference', () => {
+  const secret = 'sentinel-6021';
+  const keys = ['', 'path', 'mismatch', 'expected', 'actual'];
+  let sandbox: CliSandbox;
+  let runs: { key: string; verbose: boolean; output: CliReports }[];
+  beforeAll(async () => {
+    sandbox = createCliSandbox('circuit-masked-');
+    for (const key of keys) {
+      const folder = join(sandbox.dir, 'key' + key);
+      mkdirSync(folder);
+      const redaction = { keys: key ? [key] : [], secrets: [secret] };
+      writeFileSync(join(folder, 'circuit.config.ts'), `export default ${JSON.stringify({ redaction })};`);
+      writeFileSync(
+        join(folder, 'state.circuit.test.ts'),
+        `import { test, expect } from 'circuit-cli';
+test('state', { trials: 2 }, async ({ run }) => {
+  const state = () => ({ week: { owner: '${secret}', hour: 15 } });
+  expect(await run(() => 'ok', { input: null, state })).toHaveState('week', { hour: 12 });
+});
+test('value', () => { expect({ hour: 15 }).toEqual({ hour: 12 }); });
+`,
+      );
+    }
+    runs = await Promise.all(
+      keys
+        .flatMap((key) => [false, true].map((verbose) => ({ key, verbose })))
+        .map(async ({ key, verbose }) => ({
+          key,
+          verbose,
+          output: await runReports(sandbox, 'state', { folder: 'key' + key, flags: verbose ? ['--verbose'] : [] }),
+        })),
+    );
+  }, 60_000);
+  afterAll(() => sandbox?.remove());
+
+  test.each(keys.flatMap((key) => [false, true].map((verbose) => [key || 'nothing', verbose, key] as const)))(
+    'with %s masked and --verbose %s, the assertion is still what failed',
+    async (_, verbose, key) => {
+      const { output } = runs.find((run) => run.key === key && run.verbose === verbose)!;
+      expect(output.code).toBe(1);
+      expect(output.text).not.toMatch(/Unhandled|TypeError/);
+      const saved = await loadReport(output.path);
+      expect(saved.cases.map(({ name, verdict, counts }) => [name, verdict, counts.failed])).toEqual([
+        ['state', 'fail', 2],
+        ['value', 'fail', 1],
+      ]);
+      const [state] = saved.cases[0]!.trials[0]!.attempts;
+      expect(state!.error).toMatch(/^Expected state week Expected /);
+      for (const text of [output.text, output.xml]) {
+        expect(text).toContain('toHaveState state week expected');
+        // The place is there with both values or not at all.
+        for (const line of ['Property  week.hour', 'Expected  12', 'Actual    15'])
+          expect(text.includes(line)).toBe(!key);
+      }
+      expect(state!.mismatch).toEqual(
+        key
+          ? undefined
+          : { matcher: 'toHaveState', path: ['week', 'hour'], expected: { value: 12 }, actual: { value: 15 } },
+      );
+      for (const text of [output.text, output.xml, output.json, JSON.stringify(saved)])
+        expect(text).not.toContain(secret);
+    },
+  );
 });

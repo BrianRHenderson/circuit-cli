@@ -1,10 +1,11 @@
 // Which trials of one test failed alike, so that the text for people says it once. It changes no result, and
 // the report keeps every trial.
 import type { Finding } from './matchers.js';
-import type { Mismatch } from './mismatch.js';
+import { readableMismatch, type Mismatch } from './mismatch.js';
 import type { Execution } from './records.js';
 import { hasMask } from './redaction.js';
 import type { TrialOutcome } from './trials.js';
+import { savedUnansweredCalls } from './unanswered.js';
 
 const counting = ['toHaveCalledToolTimes', 'toHaveToolCallsAtMost'];
 /** The calls that a failed count is about, by the events that it cites. It doesn't say which one is wrong. */
@@ -29,9 +30,11 @@ function failureOf({ verdict, critical, attempts }: TrialOutcome): string | unde
   if (verdict !== 'fail' || attempts.length !== 1) return undefined;
   const { error, mismatch, failure: callFailure, unansweredCalls, cleanupErrors, findings, records } = attempts[0]!;
   const failed = findings.filter((finding) => finding.verdict !== 'pass');
-  const isExplained = !!mismatch || failed.some(({ explanation }) => error?.includes(explanation));
+  // A mask can take the place of a part that is read here. The comparison has the field as it is, so it sees the mask.
+  const difference = readableMismatch(mismatch);
+  const isExplained = !!difference || failed.some(({ explanation }) => error?.includes(explanation));
   // A finding of the same matcher has the whole values.
-  const isWhole = !isCut(mismatch) || failed.some(({ matcher }) => matcher === mismatch?.matcher);
+  const isWhole = !isCut(difference) || failed.some(({ matcher }) => matcher === difference?.matcher);
   if (!isExplained || !isWhole || failed.some(({ evaluation }) => evaluation)) return undefined;
   const failure = {
     critical,
@@ -49,7 +52,8 @@ function failureOf({ verdict, critical, attempts }: TrialOutcome): string | unde
     ]),
     // Without a reply, the same wrong answer is another failure.
     callFailure,
-    unanswered: unansweredCalls?.map(({ calls, replies }) => [calls, replies]),
+    unanswered:
+      savedUnansweredCalls.parse(unansweredCalls)?.map(({ calls, replies }) => [calls, replies]) ?? unansweredCalls,
     // A test can ask several models.
     runs: records.map(({ mode, provenance }) => [mode, provenance.adapter, provenance.requestedModel]),
   };

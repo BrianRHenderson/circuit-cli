@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- A name in `redaction.keys` that a report uses for a failure's first difference, such as `path`, `expected` or `mismatch`, hides the difference and nothing else. After a failed `toEqual` or another matcher that shows one, the run ended with exit code 2 and a `TypeError` in place of its reports.
 - A run in which every matching test is skipped says so, also when the name has a redacted secret. It said `No tests selected.`
 - When a file can't be loaded, such as for a `baselineChecks` in a test's options, the report no longer adds advice about file patterns. The error names the file, and for a setting that belongs to the project it names `circuit.config.ts`.
 - The callback of `model.connect` has its types again in an installed package. With `strict`, TypeScript reported `Parameter 'input' implicitly has an 'any' type` for the guide's example, and accepted a provider that isn't a function. A provider can still name a narrower input. One that TypeScript can't see a `result` in, such as a function that returns `Promise<unknown>`, needs a return type now.

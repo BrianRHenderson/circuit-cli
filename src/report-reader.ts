@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Finding, Verdict } from './matchers.js';
-import type { Mismatch } from './mismatch.js';
+import { savedMismatch, type Mismatch } from './mismatch.js';
 import { errorMessage, validateExecution, type Execution } from './records.js';
 import { checkCase, findDisagreements, type Disagreement } from './report-consistency.js';
 import { REPORT_VERSIONS } from './report-version.js';
@@ -136,18 +136,6 @@ const finding = z.looseObject({
   durationMs: z.number(),
   evaluation: evaluation.optional(),
 });
-const side = z.union([
-  z.object({ missing: z.literal(true) }),
-  z.object({ text: z.string(), cut: z.literal(true).optional() }),
-  // Last, because an object without a value is one of the others.
-  z.object({ value: z.json() }),
-]);
-const mismatch = z.object({
-  matcher: z.string(),
-  path: z.array(z.union([z.string(), z.number()])),
-  expected: side,
-  actual: side,
-});
 const attempt = z.looseObject({
   trialId: z.string(),
   verdict,
@@ -155,7 +143,7 @@ const attempt = z.looseObject({
   critical: z.boolean(),
   error: z.string().optional(),
   // Only for people. A project's redaction can mask one of these names, and the report is still good.
-  mismatch: mismatch.optional().catch(undefined),
+  mismatch: savedMismatch,
   // Not loose: only these are known to be free of the rejected value.
   evidenceError: z.object({ code: z.string(), path: z.string(), reason: z.string(), hint: z.string() }).optional(),
   failure: savedCallFailure,

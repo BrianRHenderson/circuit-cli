@@ -82,6 +82,8 @@ In other text, such as the message of a failed assertion, Circuit finds a proper
 
 The [first difference](/guide/assertions#what-a-failed-check-shows) of a failed check is redacted before it is shown or compared with other trials. A rule for a property needs its name, so Circuit applies it to the whole path. It shows where the property is, and `[REDACTED]` for both values. Names below a masked property aren't shown.
 
+A rule for keys also finds the fields of the report that explain a failure, such as `path`, `expected` or `unansweredCalls`. Circuit then leaves that explanation out. The verdict, the message and the exit code stay the same.
+
 `safeEvidence` re-validates the redacted record and sets `provenance.redacted: true` when anything changed. Structural names and fixed values, such as event types like `model.responded`, are preserved so the record stays valid.
 
 ## Looking into a run

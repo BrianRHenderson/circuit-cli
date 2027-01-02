@@ -215,7 +215,7 @@ function groupLines(group: readonly TrialOutcome[]): string[] {
   const isSameRun = runs.every((run) => run.join('\n') === runs[0]!.join('\n'));
   return [
     ...`${trialsText(group)} ${verdict} ${repeated ? '' : error}`.trimEnd().split('\n'),
-    ...[...(mismatch ? mismatchLines(mismatch) : []), callFailureText(failure) ?? []].flat().map((line) => '  ' + line),
+    ...[...mismatchLines(mismatch), callFailureText(failure) ?? []].flat().map((line) => '  ' + line),
     ...failed.flatMap((f) => [...findingLines(f), ...callLines(f, records)]).map((line) => '  ' + line),
     ...(isSameRun ? runs[0]! : []).map((line) => '    ' + line),
     ...attempts.flatMap((a, index) => [
@@ -258,9 +258,11 @@ function trialLines(report: Report, verbose: boolean): string[] {
             ? ''
             : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
         const indent = label ? '  ' : '';
+        const difference = mismatchLines(a.mismatch);
         // Vitest's message can have a second line. With the difference below it, all of it has to line up.
-        if (label || cause) lines.push(...(a.mismatch ? (label + cause).split('\n') : [(label + cause).trimEnd()]));
-        if (a.mismatch) lines.push(...mismatchLines(a.mismatch).map((line) => indent + line));
+        if (label || cause)
+          lines.push(...(difference.length ? (label + cause).split('\n') : [(label + cause).trimEnd()]));
+        lines.push(...difference.map((line) => indent + line));
         const unanswered = callFailureText(a.failure);
         if (unanswered) lines.push(indent + unanswered + attemptText(index, t));
         for (const f of findings)

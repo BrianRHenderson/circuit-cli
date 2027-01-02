@@ -389,7 +389,7 @@ function configured(suite: CircuitConfig, register: typeof base.skip, skips = fa
         ...groupTrials(redacted.trials.filter((t) => t.verdict !== 'pass')).map((group) => {
           const { configurationError, error, mismatch, cleanupErrors } = group[0]!;
           const errors = [
-            mismatch && mismatchText(mismatch),
+            mismatchText(mismatch),
             configurationError ? undefined : error,
             callFailureText(group[0]!.attempts.at(-1)?.failure),
             ...cleanupErrors,

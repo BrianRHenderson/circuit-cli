@@ -1,14 +1,14 @@
 // How reports show a live model call that got no reply. tests/live-calls.test.ts covers what an attempt keeps.
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { defineModelCall, runAgent, runTrials, type TrialEnvironment } from '../src/index.js';
 import type { Redaction } from '../src/redaction.js';
 import { redactRecord } from '../src/redaction.js';
-import { parseReport } from '../src/report-reader.js';
+import { loadReport, parseReport } from '../src/report-reader.js';
 import { junit, terminal, type RunReport } from '../src/run-report.js';
 import type { TrialOptions } from '../src/trials.js';
+import { runReports, type CliReports } from './support/cli-reports.js';
 import { createCliSandbox, type CliSandbox } from './support/cli-sandbox.js';
 
 const http = (status: number) => Object.assign(Error('refused'), { status });
@@ -212,6 +212,26 @@ describe('redaction', () => {
     expect(attempt!.failure).toMatchObject({ kind: 'rejected', replies: 0 });
   });
 
+  // Only a failed check is compared with other trials, so a rejection that ends the attempt doesn't get there.
+  test.each<[string, string[]]>([
+    ['unansweredCalls', ['Trial 1', 'Trial 2', 'Trial 3']],
+    ['calls', ['Trial 1', 'Trial 2', 'Trial 3']],
+    // It isn't part of the comparison.
+    ['executionId', ['Trials 1, 2, 3']],
+  ])('with a masked %s, trials with a wrong fallback are still shown', async (key, groups) => {
+    const wrong = async (redaction: Redaction) =>
+      runOf(
+        async (ask) => void expect(await ask(http(404)).catch(() => 'fallback')).toBe('right'),
+        { trials: 3 },
+        redaction,
+      );
+    const shown = (run: RunReport) => linesOf(run).flatMap((line) => line.match(/^(Trials? [\d, ]+) fail/)?.[1] ?? []);
+    expect(shown(await wrong({}))).toEqual(['Trials 1, 2, 3']);
+    const run = await wrong({ keys: [key] });
+    expect(shown(run)).toEqual(groups);
+    for (const text of [terminal(run, { verbose: true }), junit(run)]) expect(text).toContain("'fallback'");
+  });
+
   test.each(['failure', 'kind', 'replies', 'unansweredCalls', 'executionId'])(
     'a masked %s can be shown and read',
     async (key) => {
@@ -230,39 +250,14 @@ describe('the command', () => {
   let sandbox: CliSandbox;
   const outer = 'outer-sentinel-4417';
   const nested = 'nested-sentinel-9923';
-  interface Result {
-    code: number | null;
-    text: string;
-    xml: string;
-    json: string;
-    report: RunReport;
-  }
-  let passing: Result;
-  let failing: Result;
-  const run = (name: string) =>
-    new Promise<Result>((resolve, reject) => {
-      const [json, xml] = [join(sandbox.dir, name + '.json'), join(sandbox.dir, name + '.xml')];
-      const args = ['test', name + '.circuit.test.ts', '--output', 'json=' + json, '--output', 'junit=' + xml];
-      const child = spawn(process.execPath, [sandbox.cli, ...args], {
-        cwd: sandbox.dir,
-        env: { ...process.env, NO_COLOR: '1' },
-        windowsHide: true,
-      });
-      let text = '';
-      for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (text += chunk));
-      child.on('error', reject);
-      child.on('close', (code) => {
-        try {
-          const saved = readFileSync(json, 'utf8');
-          resolve({ code, text, json: saved, xml: readFileSync(xml, 'utf8'), report: JSON.parse(saved) as RunReport });
-        } catch (error) {
-          reject(Error(`exit ${code}\n${text}`, { cause: error }));
-        }
-      });
-    });
-  const caseOf = ({ report }: Result, name: string) => report.cases.find((item) => item.name === name)!;
+  let passing: CliReports;
+  let failing: CliReports;
+  let unmasked: CliReports;
+  let masked: CliReports[];
+  const run = (name: string) => runReports(sandbox, name);
+  const caseOf = ({ report }: CliReports, name: string) => report.cases.find((item) => item.name === name)!;
   /** The lines of one test in the terminal. */
-  const block = ({ text }: Result, name: string) => {
+  const block = ({ text }: CliReports, name: string) => {
     const lines = text.split(/\r?\n/);
     const start = lines.findIndex((line) => /^(PASS|FAIL|ERROR) /.test(line) && line.includes(name));
     const length = lines.slice(start + 1).findIndex((line) => !line.startsWith('  '));
@@ -332,7 +327,34 @@ import { model } from './server.ts';
 test('rejected', async ({ run }) => { await run(model, { input: '/404' }); });
 `,
     );
-    [passing, failing] = await Promise.all([run('passing'), run('failing')]);
+    // A handled rejection with a wrong fallback, and a rejection that nobody handles, with and without a mask.
+    for (const keys of [[], ['unansweredCalls']]) {
+      const folder = join(sandbox.dir, keys[0] ?? 'unmasked');
+      mkdirSync(folder);
+      writeFileSync(
+        join(folder, 'circuit.config.ts'),
+        `export default { mode: 'live', redaction: { keys: ${JSON.stringify(keys)}, secrets: ['${outer}', '${nested}'] } };`,
+      );
+      writeFileSync(
+        join(folder, 'handled.circuit.test.ts'),
+        `import { test, expect } from 'circuit-cli';
+import { model } from '../server.ts';
+const agent = { ...model, execute: (input: string, ctx) => model.execute(input, ctx).catch(() => 'fallback') };
+test('wrong fallback', { trials: 3 }, async ({ run }) => {
+  expect((await run(agent, { input: '/404' })).output).toBe('right');
+});
+test('rejected', { trials: 3 }, async ({ run }) => { await run(model, { input: '/404' }); });
+`,
+      );
+    }
+    const inFolder = (folder: string, ...flags: string[]) => runReports(sandbox, 'handled', { folder, flags });
+    [passing, failing, unmasked, ...masked] = await Promise.all([
+      run('passing'),
+      run('failing'),
+      inFolder('unmasked'),
+      inFolder('unansweredCalls'),
+      inFolder('unansweredCalls', '--verbose'),
+    ]);
   }, 60_000);
   afterAll(() => sandbox?.remove());
 
@@ -405,5 +427,30 @@ test('rejected', async ({ run }) => { await run(model, { input: '/404' }); });
         status: 404,
         replies: 0,
       });
+  });
+
+  test('a wrong fallback fails as before when its evidence is masked', async () => {
+    const note = 'NOTE no model reply in an execution of trials 1, 2, 3: 0 of 1 live model call answered';
+    expect(block(unmasked, 'wrong fallback')).toContain(note);
+    expect(block(unmasked, 'wrong fallback').filter((line) => /^Trials? [\d, ]+ fail/.test(line))).toHaveLength(1);
+    for (const output of [unmasked, ...masked]) {
+      expect(output.code).toBe(1);
+      expect(output.text).not.toMatch(/Unhandled|TypeError/);
+      const saved = await loadReport(output.path);
+      expect(saved.cases.map(({ name, verdict, counts }) => [name, verdict, counts.failed])).toEqual([
+        ['wrong fallback', 'fail', 3],
+        ['rejected', 'fail', 3],
+      ]);
+      for (const text of [output.text, output.xml]) {
+        expect(text).toMatch(/Expected +("|&quot;)right/);
+        // What ended an attempt is another field, which this mask leaves alone.
+        expect(text).toContain(noReply('rejected with HTTP 404'));
+      }
+      for (const text of [output.text, output.xml, output.json, JSON.stringify(saved)])
+        expect(text).not.toMatch(new RegExp(outer + '|' + nested));
+      for (const { unansweredCalls } of saved.cases.flatMap(({ trials }) => trials.flatMap(({ attempts }) => attempts)))
+        expect(unansweredCalls?.length).toBe(output === unmasked ? 1 : undefined);
+    }
+    for (const { text, xml } of masked) expect(text + xml).not.toContain('NOTE');
   });
 });
