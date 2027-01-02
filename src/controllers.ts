@@ -143,18 +143,24 @@ type ModelHandler<T> = (input: unknown, signal: AbortSignal) => MaybePromise<T>;
  * a provider may name the input that its own agent sends.
  */
 type LiveProvider<R> = { call(input: unknown, signal: AbortSignal): R }['call'];
-/** The reply is open, as for `respond`, because a function of its own returns `type: string`. It's checked when it arrives. */
-type LiveReply = { result: unknown; usage?: unknown };
 /**
- * Whether a declared type leaves room for a reply. `unknown`, `object` or `ModelReply | undefined` does, and so
- * does a provider that always throws. A number or `{ text: string }` doesn't.
+ * The reply is open, as for `respond`, because a function of its own returns `type: string`. It's checked when it
+ * arrives. The second one is for a `result` that the type calls optional. It has no `usage`, which alone is no reply.
+ */
+type Reply = { result: unknown; usage?: unknown } | { result?: unknown };
+type LiveReply = Reply | PromiseLike<Reply>;
+/**
+ * Whether a declared type leaves room for a reply: it has a `result`, whatever else it requires, or it says so
+ * little that one fits, as `unknown` and `object` do. A provider that always throws is fine too. A number or
+ * `{ text: string }` has no such room.
  */
 type CanReply<R> = [R] extends [never]
   ? true
-  : R extends { result: unknown }
-    ? true
-    : R extends PromiseLike<infer T>
-      ? CanReply<T>
+  : // First, because it looks at each part of a union, and `keyof` has only what all parts share.
+    R extends PromiseLike<infer T>
+    ? CanReply<T>
+    : 'result' extends keyof R
+      ? true
       : { result: any; usage?: any } extends R
         ? true
         : false;
@@ -164,11 +170,11 @@ export class ModelController {
   private queue: ModelHandler<ModelReply>[] = [];
   private provider?: ModelHandler<ModelReply>;
   // Not the type of the private field: declarations leave that out, which made this parameter `any`.
-  connect(provider: LiveProvider<MaybePromise<LiveReply>>): this;
+  connect(provider: LiveProvider<LiveReply>): this;
   /** For a provider whose type says less than what it returns, such as `Promise<unknown>`. */
   connect<R>(provider: LiveProvider<R> & IfReply<R>): this;
   /** For one that names parameters of its own, such as the `AbortSignal` of a package. */
-  connect<R>(provider: ((...args: any[]) => R) & IfReply<R>): this;
+  connect<R>(provider: ((...args: any[]) => LiveReply) | (((...args: any[]) => R) & IfReply<R>)): this;
   connect(provider: LiveProvider<unknown>) {
     this.provider = provider as ModelHandler<ModelReply>;
     return this;

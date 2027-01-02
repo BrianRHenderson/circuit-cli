@@ -84,6 +84,10 @@ model.connect('provider');
 model.connect(async () => 42);
 // @ts-expect-error neither is an object that can't have a result
 model.connect(async () => ({ text: 'ok' }));
+// @ts-expect-error nor is one with only the usage
+model.connect(async () => ({ usage: { tokens: 3 } }));
+// @ts-expect-error nor is nothing
+model.connect(async () => {});
 // A helper has to say that its reply has a result, because an open type could be a number.
 // @ts-expect-error
 export const open = <T,>(call: () => Promise<T>) => model.connect(call);
@@ -93,6 +97,10 @@ export const bounded = <T extends { result: unknown }>(call: () => Promise<T>) =
     'compatible.ts': `import { createEnvironment, type ModelReply } from '${packageName}';
 const { model } = createEnvironment();
 interface Choice { messages: string[] }
+// The result can be missing, and something else can't.
+interface Answer { result?: ModelReply['result']; requestId: string }
+// Like the AbortSignal of a package, which isn't the one of the platform.
+interface OwnSignal { aborted: boolean; dispatchEvent(event: { own: true }): boolean }
 declare const replies: {
   opaque(): Promise<unknown>;
   narrowed(input: Choice, signal?: AbortSignal | null): Promise<unknown>;
@@ -100,11 +108,18 @@ declare const replies: {
   record(): Promise<Record<string, unknown>>;
   perhaps(): Promise<ModelReply | undefined>;
   optional(): Promise<{ result?: ModelReply['result'] }>;
+  counted(): Promise<{ result?: ModelReply['result']; usage: { tokens: number } }>;
+  named(): Promise<Answer>;
+  namedAtOnce(): Answer;
+  namedPerhaps(): Promise<Answer | undefined>;
+  namedThenable(): PromiseLike<Readonly<Answer>>;
+  indexed(): Promise<{ [name: string]: unknown; requestId: string }>;
+  outcome(): Promise<{ ok: true; result: ModelReply['result'] } | { ok: false; reason: string }>;
   thenable(): PromiseLike<ModelReply>;
   untyped(): any;
   throws(): never;
-  // Like the AbortSignal of a package, which isn't the one of the platform.
-  signal(input: unknown, signal: { aborted: boolean; dispatchEvent(event: { own: true }): boolean }): Promise<ModelReply>;
+  signal(input: unknown, signal: OwnSignal): Promise<ModelReply>;
+  namedSignal(input: unknown, signal: OwnSignal): Promise<Answer>;
 };
 for (const again of [
   model.connect(replies.opaque),
@@ -113,11 +128,26 @@ for (const again of [
   model.connect(replies.record),
   model.connect(replies.perhaps),
   model.connect(replies.optional),
+  model.connect(replies.counted),
+  model.connect(replies.named),
+  model.connect(replies.namedAtOnce),
+  model.connect(replies.namedPerhaps),
+  model.connect(replies.namedThenable),
+  model.connect(replies.indexed),
+  model.connect(replies.outcome),
   model.connect(replies.thenable),
   model.connect(replies.untyped),
   model.connect(replies.throws),
   model.connect(replies.signal),
+  model.connect(replies.namedSignal),
 ]) again.respondWithText('ok');
+// A helper whose reply is bounded by a type that can have a result.
+export const helpers = {
+  bounded: <T extends Answer>(call: () => Promise<T>) => model.connect(call),
+  thenable: <T extends Answer>(call: () => PromiseLike<T>) => model.connect(call),
+  signal: <T extends Answer>(call: (input: unknown, signal: OwnSignal) => Promise<T>) => model.connect(call),
+  object: <T extends object>(call: () => Promise<T>) => model.connect(call),
+};
 const stored: Parameters<typeof model.connect>[0] = replies.opaque;
 model.connect(stored);
 `,
@@ -172,7 +202,7 @@ await withFolder('consumer', async (dir) => {
   );
   await writeFile(
     join(dir, 'consumer.circuit.test.ts'),
-    `import { test, expect, defineAdapter, InfrastructureError, type Evaluator } from '${packageName}';
+    `import { test, expect, defineAdapter, InfrastructureError, type Evaluator, type ModelReply } from '${packageName}';
 import { pairReports, type SavedReport } from '${packageName}/report';
 import { checkAdapterConformance } from '${packageName}/testing';
 const adapter = defineAdapter<number, { value: number }>({ name: 'typed', capabilities: { tools: 'unavailable', models: 'unavailable' }, execute: value => ({ value }) });
@@ -211,15 +241,32 @@ test('deprecated criterion', async ({ run }) => {
   };
   await expect(await run(() => 'yes', { input: null })).toSatisfy('Answers', evaluator);
 });
+const asking = defineAdapter<null, unknown>({
+  name: 'asking',
+  capabilities: { tools: 'unavailable', models: 'complete', live: true },
+  execute: (_, context) => context.callModel('hi'),
+});
+const answer = { type: 'text' as const, text: 'ok' };
 test('opaque live provider', { mode: 'live' }, async ({ run, model }) => {
-  const provider = async (): Promise<unknown> => ({ result: { type: 'text', text: 'ok' } });
+  const provider = async (): Promise<unknown> => ({ result: answer });
   model.connect(provider);
-  const agent = defineAdapter<null, unknown>({
-    name: 'opaque',
-    capabilities: { tools: 'unavailable', models: 'complete', live: true },
-    execute: (_, context) => context.callModel('hi'),
-  });
-  expect((await run(agent, { input: null })).output).toEqual({ type: 'text', text: 'ok' });
+  expect((await run(asking, { input: null })).output).toEqual(answer);
+});
+test('counted live provider', { mode: 'live' }, async ({ run, model }) => {
+  const provider = async (): Promise<{ result?: ModelReply['result']; usage: { tokens: number } }> =>
+    ({ result: answer, usage: { tokens: 3 } });
+  model.connect(provider);
+  const record = await run(asking, { input: null });
+  expect([record.output, record.metrics.tokens]).toEqual([answer, 3]);
+});
+test('named live provider', { mode: 'live' }, async ({ run, model }) => {
+  const provider = async (): Promise<{ result?: ModelReply['result']; requestId: string }> =>
+    ({ result: answer, requestId: 'local-request' });
+  model.connect(provider);
+  const record = await run(asking, { input: null });
+  // Only the result and the usage of a reply are read.
+  expect([record.output, record.metrics.tokens]).toEqual([answer, null]);
+  expect(JSON.stringify(record)).not.toContain('local-request');
 });
 test('installed package fails', () => { expect(1).toBe(2); });
 test('insufficient coverage', async ({run}) => { expect(await run(()=>'yes',{input:null})).not.toHaveCalledTool('missing'); });
@@ -250,10 +297,8 @@ test('trial override', async ({run}) => {
   const failed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package fails'], dir, 1);
   if (!failed.includes('installed package fails')) throw new Error(`Failing assertion was not reported:\n${failed}`);
   run(npx, ['--no-install', 'circuit', 'test', '-t', 'deprecated criterion'], dir);
-  assert.match(
-    run(npx, ['--no-install', 'circuit', 'test', '-t', 'opaque live provider'], dir),
-    /PASS opaque live provider/,
-  );
+  const providers = run(npx, ['--no-install', 'circuit', 'test', '-t', 'live provider'], dir);
+  for (const name of ['opaque', 'counted', 'named']) assert.match(providers, new RegExp(`PASS ${name} live provider`));
   const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
   const invoke = (args, code = 0) => run(cli, args, dir, code);
   const invokeJson = (args, code = 0) => parseStdout(spawnNode(cli, args, dir, code));
