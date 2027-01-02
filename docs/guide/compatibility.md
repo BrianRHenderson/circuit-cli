@@ -71,7 +71,7 @@ The commands `circuit compare`, `circuit generate` and `circuit review` were [re
 ## Upgrading
 
 1. Read "Breaking changes" in the changelog for each version since yours. The tables below sum them up for 0.8.0 and 0.42.0, the versions that most people installed from npm before 1.0. They have the changes that you are most likely to notice.
-2. Check your Node version, then install Circuit 1.0 with `npm install --save-dev circuit-cli@1.0.0`.
+2. Check your Node version, then install Circuit 1.0 with `npm install --save-dev circuit-cli@1.0.1`.
 3. Run `npx circuit test`. A setting that no longer exists stops it, with its name. A matcher that no longer exists makes its test an error, with `Invalid Chai property`.
 4. Save your baselines again, as shown above.
 
