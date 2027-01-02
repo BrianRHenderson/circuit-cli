@@ -213,24 +213,23 @@ describe('redaction', () => {
   });
 
   // Only a failed check is compared with other trials, so a rejection that ends the attempt doesn't get there.
-  test.each<[string, string[]]>([
-    ['unansweredCalls', ['Trial 1', 'Trial 2', 'Trial 3']],
-    ['calls', ['Trial 1', 'Trial 2', 'Trial 3']],
-    // It isn't part of the comparison.
-    ['executionId', ['Trials 1, 2, 3']],
-  ])('with a masked %s, trials with a wrong fallback are still shown', async (key, groups) => {
-    const wrong = async (redaction: Redaction) =>
-      runOf(
-        async (ask) => void expect(await ask(http(404)).catch(() => 'fallback')).toBe('right'),
-        { trials: 3 },
-        redaction,
-      );
-    const shown = (run: RunReport) => linesOf(run).flatMap((line) => line.match(/^(Trials? [\d, ]+) fail/)?.[1] ?? []);
-    expect(shown(await wrong({}))).toEqual(['Trials 1, 2, 3']);
-    const run = await wrong({ keys: [key] });
-    expect(shown(run)).toEqual(groups);
-    for (const text of [terminal(run, { verbose: true }), junit(run)]) expect(text).toContain("'fallback'");
-  });
+  test.each(['unansweredCalls', 'calls', 'executionId'])(
+    'with a masked %s, trials with a wrong fallback are shown one by one',
+    async (key) => {
+      const wrong = (redaction: Redaction) =>
+        runOf(
+          async (ask) => void expect(await ask(http(404)).catch(() => 'fallback')).toBe('right'),
+          { trials: 3 },
+          redaction,
+        );
+      const shown = (run: RunReport) =>
+        linesOf(run).flatMap((line) => line.match(/^(Trials? [\d, ]+) fail/)?.[1] ?? []);
+      expect(shown(await wrong({}))).toEqual(['Trials 1, 2, 3']);
+      const run = await wrong({ keys: [key] });
+      expect(shown(run)).toEqual(['Trial 1', 'Trial 2', 'Trial 3']);
+      for (const text of [terminal(run, { verbose: true }), junit(run)]) expect(text).toContain("'fallback'");
+    },
+  );
 
   test.each(['failure', 'kind', 'replies', 'unansweredCalls', 'executionId'])(
     'a masked %s can be shown and read',

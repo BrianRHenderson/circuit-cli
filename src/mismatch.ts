@@ -37,7 +37,7 @@ export const savedMismatch = z
   .optional()
   .catch(undefined);
 /** The difference when it can be read. Itself, because parsing returns a copy without a property named `__proto__`. */
-export const readableMismatch = (mismatch: unknown) => savedMismatch.parse(mismatch) && (mismatch as Mismatch);
+const readableMismatch = (mismatch: unknown) => savedMismatch.parse(mismatch) && (mismatch as Mismatch);
 
 // On the error, because only that gets from the matcher to the trial. A registered symbol, so two copies of
 // Circuit in one worker agree on it. Not enumerable, so Vitest doesn't print or send it.
