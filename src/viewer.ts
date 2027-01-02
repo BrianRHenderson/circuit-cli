@@ -3,6 +3,7 @@
 import type { Finding, Verdict } from './matchers.js';
 import { citedIn, type AgentEvent, type Execution, type SerializedError } from './records.js';
 import { pathText, sideText } from './mismatch.js';
+import { callFailureText } from './unanswered.js';
 import type { SavedAttempt, SavedCase, SavedReport, SavedTrial, TrialCounts } from './report-reader.js';
 import type { CaseMetrics } from './saved-metrics.js';
 import { plural, readable, runSummary } from './report-terminal.js';
@@ -315,6 +316,7 @@ const evidenceText = {
 
 export function renderAttempt(attempt: SavedAttempt, index: number, all: readonly SavedAttempt[]): Part {
   const { verdict, error, mismatch, evidenceError, cleanupErrors, evidence, findings, records, artifacts } = attempt;
+  const unanswered = callFailureText(attempt.failure);
   return [
     all.length > 1 ? markup`<h4>Attempt ${index + 1} of ${all.length}: ${badge(verdict)}</h4>` : undefined,
     error === undefined ? undefined : markup`<p class="text">${error}</p>`,
@@ -323,6 +325,7 @@ export function renderAttempt(attempt: SavedAttempt, index: number, all: readonl
       labeled('Expected', markup`<pre>${sideText(mismatch.expected)}</pre>`),
       labeled('Actual', markup`<pre>${sideText(mismatch.actual)}</pre>`),
     ],
+    unanswered && markup`<p class="text">${unanswered}</p>`,
     evidenceError &&
       markup`<p class="text">A value could not be recorded, at ${evidenceError.path}: ${evidenceError.reason}. ${evidenceError.hint}</p>`,
     cleanupErrors.map((message) => markup`<p class="text">Cleanup failed: ${message}</p>`),

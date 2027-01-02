@@ -34,6 +34,7 @@ import {
 import { liveCapabilityMessage } from './internal.js';
 import { groupTrials, trialsText } from './alike-trials.js';
 import { mismatchText } from './mismatch.js';
+import { callFailureText } from './unanswered.js';
 import { testLimit, trialLimit } from './trial-limits.js';
 import { budgetSources } from './budget-ledger.js';
 import { hasRunBudgetLimits } from './run-budget.js';
@@ -173,7 +174,8 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
     const { project, cli, root, metadata: projectMeta, runBudgetEndpoint } = workerSettings();
     // The CLI reads these from the project config only, so here they would do nothing.
     for (const setting of ['include', 'exclude', 'reporters', 'runBudget', 'baselineChecks', 'state'] as const)
-      if (suite[setting] || local[setting]) throw Error(setting + ' must be configured at project scope.');
+      if (suite[setting] || local[setting])
+        throw Error(setting + ' must be configured at project scope. Move it to circuit.config.ts.');
     if (suite.fileConcurrency !== undefined || local.fileConcurrency !== undefined)
       throw Error('fileConcurrency must be configured at project scope or with --file-concurrency.');
     const config = { ...resolveConfig(project ?? {}, suite, local, cli ?? {}), ...pinned };
@@ -379,8 +381,9 @@ function configured(suite: CircuitConfig, register: typeof base.skip): CircuitTe
         ...groupTrials(redacted.trials.filter((t) => t.verdict !== 'pass')).map((group) => {
           const { configurationError, error, mismatch, cleanupErrors } = group[0]!;
           const errors = [
-            mismatch && mismatchText(mismatch),
+            mismatchText(mismatch),
             configurationError ? undefined : error,
+            callFailureText(group[0]!.attempts.at(-1)?.failure),
             ...cleanupErrors,
           ].filter(Boolean);
           return errors.length ? trialsText(group) + ' ' + errors.join(' | ') : '';

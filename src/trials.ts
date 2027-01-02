@@ -4,6 +4,8 @@ import { createEnvironment, type Environment, type MaybePromise } from './contro
 import { modelUsage, evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
 import { mismatchOf, trialScope, type Mismatch } from './mismatch.js';
 import { InfrastructureError, hasDeclaredOutage } from './outages.js';
+import { AttemptCalls, callFailureOf, observeAttempt } from './execution/live-calls.js';
+import type { CallFailure, UnansweredCalls } from './unanswered.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
 import { unusedScripts, unusedScriptsFailure, type UnusedScripts } from './unused-scripts.js';
@@ -50,6 +52,13 @@ export interface Attempt {
    */
   mismatch?: Mismatch;
   evidenceError?: EvidenceError['diagnostic'];
+  /** The live model call that ended the attempt without a reply. Absent when nothing shows one. */
+  failure?: CallFailure;
+  /**
+   * Executions with a live model call that got no reply, also in an attempt that passed because its agent
+   * handled that. Absent when every live call got one.
+   */
+  unansweredCalls?: UnansweredCalls;
   cleanupErrors: string[];
   /** Scripted replies left over at the end. Not reported for an attempt with a live run. */
   unusedScripts?: UnusedScripts;
@@ -57,8 +66,8 @@ export interface Attempt {
   findings: Finding[];
   artifacts: string[];
 }
-/** How a trial ended: its last attempt's outcome. Records and findings are in `attempts`. */
-export interface TrialOutcome extends Omit<Attempt, 'records' | 'findings'> {
+/** How a trial ended: its last attempt's outcome. Records, findings and model calls are in `attempts`. */
+export interface TrialOutcome extends Omit<Attempt, 'records' | 'findings' | 'failure' | 'unansweredCalls'> {
   trial: number;
   /** Every try of the trial, in order. Only outages are retried, so there is usually one. */
   attempts: Attempt[];
@@ -229,7 +238,13 @@ function forbiddenAttempt({ tools }: Environment) {
   );
 }
 function trialOutcome(trial: number, attempts: Attempt[]): TrialOutcome {
-  const { records: _records, findings: _findings, ...outcome } = attempts.at(-1)!;
+  const {
+    records: _records,
+    findings: _findings,
+    failure: _failure,
+    unansweredCalls: _unansweredCalls,
+    ...outcome
+  } = attempts.at(-1)!;
   return { ...outcome, trial, attempts };
 }
 export function aggregate(outcomes: TrialOutcome[], planned: number, minPassRate = 1) {
@@ -308,6 +323,7 @@ export async function runTrials(
         findings: [],
         artifacts: [],
       };
+      const liveCalls = new AttemptCalls();
       let pendingCritical = 0;
       // First fault of this attempt, even when the callback catches it.
       let fault: unknown;
@@ -369,11 +385,13 @@ export async function runTrials(
             options.timeout,
           );
         await raceAbort(
-          trialScope.run(true, async () => {
-            await options.setup?.(env);
-            signal.throwIfAborted();
-            await callback(env, trial);
-          }),
+          observeAttempt(env, liveCalls, () =>
+            trialScope.run(true, async () => {
+              await options.setup?.(env);
+              signal.throwIfAborted();
+              await callback(env, trial);
+            }),
+          ),
           signal,
         );
         if (fault !== undefined) throw fault;
@@ -401,9 +419,13 @@ export async function runTrials(
         if (mismatch) result.mismatch = mismatch;
         const evidence = error instanceof ExecutionError ? error.evidenceError : evidenceErrorOf(error)?.diagnostic;
         if (evidence) result.evidenceError = evidence;
+        const failure = callFailureOf(error);
+        if (failure) result.failure = failure;
         retryable = isInfrastructureError(error) && !result.critical && !forbidden;
       } finally {
         clearTimeout(timer);
+        const unanswered = liveCalls.end();
+        if (unanswered) result.unansweredCalls = unanswered;
         abort.abort();
         for (const cleanup of cleanups.reverse())
           try {

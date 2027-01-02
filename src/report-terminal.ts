@@ -8,6 +8,7 @@ import { mismatchLines } from './mismatch.js';
 import type { Execution, StateEntry } from './records.js';
 import type { CaseReport, Comparison, RunReport } from './run-report.js';
 import type { summarizeAppeals, TrialOutcome } from './trials.js';
+import { callFailureText, savedUnansweredCalls } from './unanswered.js';
 import { describeUnused } from './unused-scripts.js';
 
 export interface TerminalOptions {
@@ -155,6 +156,37 @@ function unusedScriptLines(report: Report): string[] {
       text,
   );
 }
+/** Which attempt of a trial, when it had several. */
+const attemptText = (index: number, { attempts }: TrialOutcome) =>
+  attempts.length > 1 ? ` (attempt ${index + 1} of ${attempts.length})` : '';
+/**
+ * Executions without any reply from the live model in the attempts that decided, which a pass would hide. One
+ * line per count. Verbose has earlier attempts too, and executions where only some of the calls got a reply.
+ */
+function unansweredLines(report: Report, verbose: boolean): string[] {
+  const single = report.planned === 1;
+  const notes = new Map<string, { what: string; trials: Set<string> }>();
+  for (const trial of report.trials)
+    for (const [index, { unansweredCalls, failure }] of trial.attempts.entries()) {
+      const decided = index === trial.attempts.length - 1;
+      // With one trial, the line below its error already says so.
+      if (!verbose && (!decided || (single && callFailureText(failure)))) continue;
+      for (const { calls, replies } of savedUnansweredCalls.parse(unansweredCalls) ?? []) {
+        if (replies && !verbose) continue;
+        const count = `${replies} of ${plural(calls, 'live model call')} answered`;
+        const note = notes.get(count) ?? {
+          what: replies ? 'a model call got no reply' : 'no model reply',
+          trials: new Set(),
+        };
+        notes.set(count, note);
+        note.trials.add((single ? '' : trial.trial) + attemptText(index, trial));
+      }
+    }
+  return Array.from(notes, ([count, { what, trials }]) => {
+    const where = (single ? '' : trials.size === 1 ? ' of trial ' : ' of trials ') + [...trials].join(', ');
+    return `NOTE ${what} in an execution${where}: ${count}`;
+  });
+}
 const MAX_CALLS = 10;
 /** The calls behind a failed count. The number alone doesn't show what the agent asked for. */
 function callLines(f: Finding, records: readonly Execution[]): string[] {
@@ -174,14 +206,14 @@ function recordLines(records: readonly Execution[], verbose: boolean): string[] 
 /** A failure that several trials share, once, and then what each of them left. */
 function groupLines(group: readonly TrialOutcome[]): string[] {
   const attempts = group.map((t) => ({ trial: t.trial, ...t.attempts[0]! }));
-  const { verdict, error = '', mismatch, findings, records } = attempts[0]!;
+  const { verdict, error = '', mismatch, failure, findings, records } = attempts[0]!;
   const failed = findings.filter((f) => f.verdict !== 'pass');
   const repeated = failed.some((f) => error.includes(f.explanation));
   const runs = attempts.map((a) => recordLines(a.records, false));
   const isSameRun = runs.every((run) => run.join('\n') === runs[0]!.join('\n'));
   return [
     ...`${trialsText(group)} ${verdict} ${repeated ? '' : error}`.trimEnd().split('\n'),
-    ...(mismatch ? mismatchLines(mismatch) : []).map((line) => '  ' + line),
+    ...[...mismatchLines(mismatch), callFailureText(failure) ?? []].flat().map((line) => '  ' + line),
     ...failed.flatMap((f) => [...findingLines(f), ...callLines(f, records)]).map((line) => '  ' + line),
     ...(isSameRun ? runs[0]! : []).map((line) => '    ' + line),
     ...attempts.flatMap((a, index) => [
@@ -202,7 +234,7 @@ function trialLines(report: Report, verbose: boolean): string[] {
       continue;
     }
     const t = group[0]!;
-    for (const a of t.attempts) {
+    for (const [index, a] of t.attempts.entries()) {
       // A configuration error is printed once, grouped, above the trials. A trial blocked before it
       // collected anything has nothing more to show; one blocked part way through keeps the
       // executions, findings and evidence files it collected first.
@@ -224,9 +256,13 @@ function trialLines(report: Report, verbose: boolean): string[] {
             ? ''
             : 'Trial ' + t.trial + ' ' + a.verdict + ' ';
         const indent = label ? '  ' : '';
+        const difference = mismatchLines(a.mismatch);
         // Vitest's message can have a second line. With the difference below it, all of it has to line up.
-        if (label || cause) lines.push(...(a.mismatch ? (label + cause).split('\n') : [(label + cause).trimEnd()]));
-        if (a.mismatch) lines.push(...mismatchLines(a.mismatch).map((line) => indent + line));
+        if (label || cause)
+          lines.push(...(difference.length ? (label + cause).split('\n') : [(label + cause).trimEnd()]));
+        lines.push(...difference.map((line) => indent + line));
+        const unanswered = callFailureText(a.failure);
+        if (unanswered) lines.push(indent + unanswered + attemptText(index, t));
         for (const f of findings)
           lines.push(...[...findingLines(f), ...callLines(f, a.records)].map((line) => indent + line));
         lines.push(...recordLines(a.records, verbose).map((line) => indent + '  ' + line));
@@ -271,7 +307,7 @@ export function caseLines(c: CaseReport, options: TerminalOptions = {}): string[
         (diagnostic.blockedTrials === 1 ? 'trial' : 'trials') +
         ')',
     );
-  body.push(...unusedScriptLines(report), ...trialLines(report, verbose));
+  body.push(...unansweredLines(report, verbose), ...unusedScriptLines(report), ...trialLines(report, verbose));
   return [...lines, ...body.map((line) => '  ' + line)];
 }
 /** What moved between a baseline's case and this run's, on one line. */

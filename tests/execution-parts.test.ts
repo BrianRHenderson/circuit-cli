@@ -5,6 +5,7 @@ import { createEnvironment } from '../src/controllers.js';
 import type { CallScope } from '../src/execution/calls.js';
 import { explainFailure, type FailureContext } from '../src/execution/failure.js';
 import { Faults } from '../src/execution/faults.js';
+import { LiveCalls } from '../src/execution/live-calls.js';
 import { ModelCalls } from '../src/execution/model-calls.js';
 import { buildExecution } from '../src/execution/record.js';
 import { EventRecorder } from '../src/execution/recorder.js';
@@ -18,7 +19,14 @@ function setup() {
   const recorder = new EventRecorder('run', new Date().toISOString(), faults);
   const scope: CallScope = { env: createEnvironment(), signal: controller.signal, recorder, faults, mode: 'mock' };
   const outages = new OutageDetector();
-  return { controller, faults, recorder, scope, outages, models: new ModelCalls(scope, outages) };
+  return {
+    controller,
+    faults,
+    recorder,
+    scope,
+    outages,
+    models: new ModelCalls(scope, outages, new LiveCalls('run', scope.env)),
+  };
 }
 /** The error of a value that isn't plain JSON. */
 function evidenceError() {

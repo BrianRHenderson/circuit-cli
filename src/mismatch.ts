@@ -1,6 +1,7 @@
 // The first difference that made an assertion fail, as reports keep and show it. The saved report reader
 // uses this too, so nothing here may load Vitest. assertion-mismatch.ts finds the difference.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { z } from 'zod';
 
 /**
  * One side of a difference: the value as JSON, or its text where JSON has no such value or it's too long.
@@ -15,6 +16,28 @@ export interface Mismatch {
   expected: MismatchSide;
   actual: MismatchSide;
 }
+
+const savedSide = z.union([
+  z.object({ missing: z.literal(true) }),
+  z.object({ text: z.string(), cut: z.literal(true).optional() }),
+  // Last, because an object without a value is one of the others.
+  z.object({ value: z.json() }),
+]);
+/**
+ * The difference as a report has it, where the project's own redaction can have masked a name, such as `path`.
+ * It explains a result and decides none, so one that can't be read is left out.
+ */
+export const savedMismatch = z
+  .object({
+    matcher: z.string(),
+    path: z.array(z.union([z.string(), z.number()])),
+    expected: savedSide,
+    actual: savedSide,
+  })
+  .optional()
+  .catch(undefined);
+/** The difference when it can be read. Itself, because parsing returns a copy without a property named `__proto__`. */
+const readableMismatch = (mismatch: unknown) => savedMismatch.parse(mismatch) && (mismatch as Mismatch);
 
 // On the error, because only that gets from the matcher to the trial. A registered symbol, so two copies of
 // Circuit in one worker agree on it. Not enumerable, so Vitest doesn't print or send it.
@@ -50,11 +73,21 @@ export function sideText(side: MismatchSide) {
   if ('text' in side) return side.text;
   return side.value === '[REDACTED]' ? side.value : JSON.stringify(side.value);
 }
-export const mismatchLines = ({ path, expected, actual }: Mismatch) => [
-  ...(path.length ? ['Property  ' + pathText(path)] : []),
-  'Expected  ' + sideText(expected),
-  'Actual    ' + sideText(actual),
-];
-/** On one line, for a message. */
-export const mismatchText = ({ path, expected, actual }: Mismatch) =>
-  `${path.length ? pathText(path) + ': ' : ''}expected ${sideText(expected)}, actual ${sideText(actual)}`;
+/** For people. Empty when there is no difference, or none that can be read. */
+export function mismatchLines(mismatch: unknown): string[] {
+  const read = readableMismatch(mismatch);
+  if (!read) return [];
+  const { path, expected, actual } = read;
+  return [
+    ...(path.length ? ['Property  ' + pathText(path)] : []),
+    'Expected  ' + sideText(expected),
+    'Actual    ' + sideText(actual),
+  ];
+}
+/** The same on one line, for a message. */
+export function mismatchText(mismatch: unknown) {
+  const read = readableMismatch(mismatch);
+  if (!read) return undefined;
+  const { path, expected, actual } = read;
+  return `${path.length ? pathText(path) + ': ' : ''}expected ${sideText(expected)}, actual ${sideText(actual)}`;
+}

@@ -339,6 +339,17 @@ An attempt that ended with a failed Vitest matcher can have `mismatch`, the [fir
 
 `path` has names as text and positions as numbers. A side has one of three fields: `value` is JSON, `missing: true` is a property or an entry that isn't there, and `text` stands for what JSON doesn't have, such as `undefined`, or for a long value, with `cut: true`. Every trial has its own, also when the terminal shows several as one.
 
+An attempt can also say which [live model calls got no reply](/guide/live-mode#when-the-model-doesn-t-reply), from version 1.0.1 on. `failure` is the call that ended the attempt, and `unansweredCalls` has an entry for each execution with a call that got none:
+
+```json
+{
+  "failure": { "stage": "model-call", "kind": "rejected", "status": 404, "replies": 0 },
+  "unansweredCalls": [{ "executionId": "0f9c…", "calls": 1, "replies": 0 }]
+}
+```
+
+`kind` is `rejected`, `connection`, `timeout` or `unknown`. `status` is there for a rejected call, and `code` has a network code such as `ECONNREFUSED`. `replies` counts the other live calls of that execution that got one. In `unansweredCalls`, `calls` counts the live calls that were sent, without the ones that a budget refused, and `executionId` is the `id` of the record. An attempt whose agent handled the error has `unansweredCalls` and no `failure`. Neither has any text from the provider.
+
 `evidence`, on trials and attempts, says whether the agent ran, and if not, why:
 
 | `evidence` | Meaning |
@@ -350,6 +361,48 @@ An attempt that ended with a failed Vitest matcher can have `mismatch`, the [fir
 A case has `disagreements` when one of its verdicts contradicts the rest of it, such as a failed case whose trials all passed. Each has a `path` in the report and a `message`. It isn't listed when the report explains the verdict, such as with a critical criterion or the message of a failed hook. Circuit itself writes one in two cases: a hook that throws an error without a message, and a test that Vitest's `fails` option turns around. Otherwise, look at how the file was changed.
 
 `counts.missing` is something else: planned trials that never got an outcome. A skipped test, a plain Vitest test and a test that failed before its first trial, such as in a `beforeEach` hook, have no trials at all, so check the case's `verdict` too. Faults outside any test, such as a file that failed to load, are in `report.errors`. See the [API](/reference/api#circuit-cli-report) for every field.
+
+### Requiring a reply in every trial
+
+A trial in which the model never answered counts as failed, and `minPassRate` can [absorb it](/guide/live-mode#when-the-model-doesn-t-reply). A trial can also pass without the model, with a fallback of your agent. If your evaluation is only complete with an answer in every trial, check that after the run:
+
+```js [every-trial-answered.mjs]
+import { loadReport } from 'circuit-cli/report';
+
+// A live run has this event only after a model call that returned a reply.
+const isAnswered = ({ mode, events }) => mode === 'live' && events.some(({ type }) => type === 'model.responded');
+
+const report = await loadReport('reports/circuit.json');
+const cases = report.cases.filter(({ verdict }) => verdict !== 'skip');
+const unproven = cases.flatMap(({ id, name, trials, counts }) => [
+  ...trials
+    .filter(({ attempts }) => {
+      // The last attempt decides. Earlier ones were outages that Circuit retried.
+      const { trialId, records, failure, unansweredCalls = [] } = attempts.at(-1);
+      // A test can add the record of another test, for reference. That one has other IDs.
+      const isOwn = (record) => record.testId === id && record.trialId === trialId;
+      // A run that isn't in the records can still have left a call without any reply.
+      const isSilent = [failure, ...unansweredCalls].some((call) => call?.replies === 0);
+      return isSilent || !records.some(isOwn) || !records.every(isAnswered);
+    })
+    .map(({ trial }) => `${name}, trial ${trial}`),
+  ...(trials.length && !counts.missing ? [] : [`${name}, not every trial ran`]),
+]);
+if (!cases.length) unproven.push('no test ran');
+if (unproven.length) {
+  console.error('No proof of a model reply:\n' + unproven.join('\n'));
+  process.exitCode = 1;
+}
+```
+
+It looks for a reply in the [records](/guide/execution-records), and doesn't take a missing `unansweredCalls` for one. That field is also missing when the agent sent no call, when a budget refused it, when your redaction masks the name and in reports from before 1.0.1. What it accepts:
+
+- The last attempt has a run of its own with a reply. A record that the test added, from another test or from `runAgent`, doesn't count as one.
+- Each run in the attempt has at least one reply, also the added ones. A run that got an error first and then an answer has it. One answered run doesn't make up for a silent one.
+
+It can't see a run that left nothing in the report. What you start with `runAgent` in place of `run` isn't in the records, and only `unansweredCalls` and `failure` show that its call got no reply. Without them, such as in a report from before 1.0.1 or when your redaction masks them, or when that run sent no call at all, the check doesn't notice it. Use `run`, or add the record to `records`.
+
+The check is stricter than Circuit's verdict and doesn't change it, so keep the exit code of `circuit test` too. Give it a report of live evaluations only. It also names a test that runs no agent, or runs one in mock mode, and an agent whose calls [don't go through Circuit](/guide/live-mode#when-the-model-doesn-t-reply). It can't tell where the provider function got its text. If yours returns a fallback itself, that counts as a reply.
 
 ## Comparing two reports
 

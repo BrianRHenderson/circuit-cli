@@ -162,6 +162,36 @@ if (!response.ok) {
 }
 ```
 
+## When the model doesn't reply
+
+An execution that reaches its `timeout` while it waits for the model is the agent's failure, like a wrong answer. It counts against `minPassRate`, and a test can pass although one of its trials never got a reply. The report tells you when that happened:
+
+```text
+PASS books the right room (tests/booking.circuit.test.ts:12)
+  19/20 passed (95.0%), 1 failed
+  NOTE no model reply in an execution of trial 7: 0 of 1 live model call answered
+  Trial 7 fail Agent timed_out: Execution timed out after 20000ms
+    No reply to a model call: timed out, cause unknown. Replies in this execution: 0.
+```
+
+The `NOTE` names each trial with an execution that got no live reply at all. It's there for tests that pass too, and for an agent that handled the error and answered with a fallback. The other line is below the error of an attempt that a model call ended:
+
+| It says | What Circuit saw |
+| --- | --- |
+| `rejected with HTTP 404` | The call's error has that HTTP status |
+| `connection failed (ECONNREFUSED)` | The call's error has a network code |
+| `timed out, cause unknown` | The execution's `timeout` ended while a call waited, or the call's error is a timeout by its type or code. The server may be loading a model, busy or stuck. Circuit can't tell which |
+| `failed, cause unknown` | The call's error has none of these. Its message proves nothing, so Circuit doesn't guess from it |
+
+None of this changes a verdict, a retry or an exit code. With `minPassRate: 0.95`, 19 of 20 trials pass the test, whether the last one was wrong or silent. To require a reply in every trial, [look for one in the records](/guide/ci#requiring-a-reply-in-every-trial). A report without a `NOTE` doesn't prove it, because an agent that sent no call has none.
+
+Two limits:
+
+- Circuit sees the live calls that go through it, as [above](#when-the-provider-is-down). It doesn't see calls that your agent sends itself, and a judge's calls aren't included.
+- A call has its reply once the provider function returns. If that function throws because it can't use what the server sent, the call counts as one without a reply. If it returns a text of its own, that counts as a reply.
+
+`--verbose` also shows attempts before a retry, and executions where only some of the calls got a reply.
+
 ## Running against one local model
 
 `concurrency` limits trials within one test, but Vitest still runs test files in parallel workers. With a single local GPU or a rate-limited provider, those workers queue for the same model, and latency, P95 and baseline checks measure the queue instead of the agent. Run files one at a time:
@@ -173,6 +203,57 @@ export default defineConfig({ fileConcurrency: 1 });
 or with `circuit test --file-concurrency 1`.
 
 Do the same for a baseline that has latency checks, and compare it with runs that use the same setting.
+
+### Several projects on one server
+
+`fileConcurrency` covers one Circuit process. Two terminals that each run a project with `--file-concurrency 1` and one trial at a time still send two requests at once, because neither process knows about the other.
+
+| Setting | What it limits |
+| --- | --- |
+| `concurrency` | Trials of one test that run at the same time |
+| `fileConcurrency` | Test files that one Circuit process runs at the same time |
+| `runBudget` | Model calls and cost of one run of one Circuit process |
+| `timeout`, `trialTimeout` | One execution, and one trial. Time that a request waits in the server's queue counts |
+| The server's own limits, such as `OLLAMA_NUM_PARALLEL` | Every client of the server. See the [Ollama FAQ](https://docs.ollama.com/faq) for its settings |
+
+One trial at a time isn't always one request at a time either. An agent can make parallel model calls, and a [judge](/guide/judges) may use the same server.
+
+To keep the projects apart, run them one after another. This PowerShell script runs every project, also after one that failed, and then exits with the code that matters most:
+
+```powershell [test-projects.ps1]
+$projects = 'C:\src\pantry', 'C:\src\roomie'
+$start = Get-Location
+$previousModel = $env:AGENT_MODEL
+
+$results = try {
+  $env:AGENT_MODEL = 'qwen3.5:9b' # read by the projects, not by Circuit
+  foreach ($project in $projects) {
+    $code = 2 # stays 2 when Circuit can't start
+    try {
+      Set-Location $project -ErrorAction Stop
+      ./node_modules/.bin/circuit test --file-concurrency 1 | Out-Host
+      $code = $LASTEXITCODE
+    } catch {
+      Write-Warning "$project did not run: $_"
+    }
+    [pscustomobject]@{ Project = Split-Path $project -Leaf; ExitCode = $code }
+  }
+} finally {
+  Set-Location $start
+  $env:AGENT_MODEL = $previousModel
+}
+
+$results | Format-Table | Out-Host
+$codes = $results.ExitCode
+if ($codes | Where-Object { $_ -notin 0, 1, 3 }) { exit 2 }
+if ($codes -contains 1) { exit 1 }
+if ($codes -contains 3) { exit 3 }
+exit 0
+```
+
+The last lines follow Circuit's [exit codes](/reference/errors#exit-codes), where `2` wins over `1`, `1` over `3`, and `3` over `0`. A code that Circuit doesn't use counts as an error. The script calls the installed command and not `npx`, because `npx` exits with `1` when Circuit isn't installed, and that looks like a failed test.
+
+This only orders the runs that the script starts. Another terminal, or another program, can still use the server at the same time.
 
 ## Loading `.env`
 
@@ -202,6 +283,7 @@ export default defineConfig({ allowLive: false });
 
 - Put live tests in their own files or Vitest [project](https://vitest.dev/guide/projects) and run them on a schedule, not on every push.
 - Set `fileConcurrency: 1` when every test calls the same local model.
+- Run projects that share a model server [one after another](#several-projects-on-one-server).
 - Always set a `testBudget.cost`.
 - Keep `tools.forbid` on anything destructive, even in live mode.
 - Read keys from environment variables and add them to [`redaction.secrets`](/guide/redaction).

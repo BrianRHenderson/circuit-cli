@@ -626,6 +626,11 @@ test('leaks nothing', { trials: 2, redaction: { secrets: ['sentinel-literal'] } 
     guest: { apiKey: 'sentinel-other' },
   });
 });
+for (const key of ['path', 'mismatch', 'expected', 'actual'])
+  test('masks ' + key, { trials: 2, redaction: { keys: [key], secrets: ['sentinel-owner'] } }, () => {
+    const owner = 'sentinel-owner';
+    expect({ owner, hour: 15 }).toEqual({ owner, hour: 12 });
+  });
 `;
 
 let sandbox: CliSandbox, stdout: string, junit: string, saved: any, reportPath: string;
@@ -633,18 +638,21 @@ beforeAll(async () => {
   sandbox = createCliSandbox('circuit-differs-');
   writeFileSync(join(sandbox.dir, 'rooms.circuit.test.ts'), suite);
   const args = ['test', '--output', 'json=run.json', '--output', 'junit=run.xml'];
+  let errors = '';
   const code = await new Promise((done) =>
     execFile(
       process.execPath,
       [sandbox.cli, ...args],
       { cwd: sandbox.dir, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } },
-      (error, out) => {
+      (error, out, err) => {
         stdout = out;
+        errors = err;
         done(error ? error.code : 0);
       },
     ),
   );
-  expect(code).toBe(1);
+  // A report that can't be written ends the run with 2, and says why.
+  expect(code, stdout + errors).toBe(1);
   reportPath = join(sandbox.dir, 'run.json');
   junit = readFileSync(join(sandbox.dir, 'run.xml'), 'utf8');
   saved = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -783,6 +791,28 @@ describe('a run of the command', () => {
     for (const output of [stdout, junit, JSON.stringify(saved), renderReport('run.json', parseReport(saved))])
       expect(output).not.toContain('sentinel');
   });
+
+  // A rule for keys also finds the fields of the report itself.
+  test.each(['path', 'mismatch', 'expected', 'actual'])(
+    'leaves out a difference whose %s is masked, and keeps the failure',
+    async (key) => {
+      const name = 'masks ' + key;
+      const item = (await loadReport(reportPath)).cases.find((item) => item.name === name)!;
+      expect([item.verdict, item.counts.failed]).toEqual(['fail', 2]);
+      for (const { attempts } of item.trials) {
+        expect(attempts[0]).not.toHaveProperty('mismatch');
+        expect(attempts[0]!.error).toMatch(/^expected \{.*hour: 15 \} to deeply equal \{.*hour: 12 \}$/);
+      }
+      const verbose = terminal({ ...saved, cases: [savedCase(name)] }, { verbose: true });
+      const inXml = junit.split('<testcase ').find((part) => part.includes(`name="${name}"`))!;
+      for (const text of [shownFor(name).join('\n'), verbose, inXml]) {
+        // Nothing says that the two failed alike.
+        expect(text).toContain('Trial 2 fail');
+        expect(text).toMatch(/hour: 15 \} to deeply equal \{.*hour: 12 \}/);
+        expect(text).not.toMatch(/Property|Expected|Actual/);
+      }
+    },
+  );
 
   test('changes nothing for a comparison, and reads a report without the field', () => {
     const older = structuredClone(saved);

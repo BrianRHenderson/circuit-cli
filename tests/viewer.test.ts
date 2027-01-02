@@ -53,6 +53,16 @@ describe('renderReport', () => {
     expect(page).not.toMatch(/<(script|link|img|iframe|form|base)\b|\bsrc=|url\(|@import|https?:/);
   });
 
+  it('says when a model call that got no reply ended an attempt', async () => {
+    const report = run([await savedCase(['bad', 'bad'])]);
+    const [silent] = report.cases[0].report.trials[1].attempts;
+    silent.failure = { stage: 'model-call', kind: 'rejected', status: 404, replies: 0 };
+    const text = 'No reply to a model call: rejected with HTTP 404. Replies in this execution: 0.';
+    const [, first, second] = render(report).split(/<summary>Trial \d+/);
+    expect(first).not.toContain('No reply');
+    expect(second).toContain(`<p class="text">${text}</p>`);
+  });
+
   it('describes only the trials that did not pass, and counts the others', async () => {
     const payloads = Array.from({ length: 5 }, (_, index) => `payload-${index}-` + 'x'.repeat(5000));
     const passing = render(run([await savedCase(payloads)], { exitCode: 0 }));

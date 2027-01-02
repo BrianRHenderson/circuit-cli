@@ -63,7 +63,7 @@ Circuit applies these rules in order:
 
 When the agent itself throws, times out or exhausts its budget, `run` rejects with an `ExecutionError` and the trial **fails**, just like an assertion. For LLM code that's the most common real failure (the model returned something the app's own validation rejects), so it counts against `minPassRate` instead of overriding it. An `InfrastructureError` inside the agent, or an outage such as a refused connection or an HTTP 429 or 5xx from a model call, still makes the trial an error, and is retried. See [`ExecutionError`](/reference/errors#executionerror) for the exact rules.
 
-The denominator is always the planned count. With `trials: 20, minPassRate: 0.95`, you need 19 passes out of 20.
+The denominator is always the planned count. With `trials: 20, minPassRate: 0.95`, you need 19 passes out of 20. The one that failed may have had a wrong answer, or [no answer from the model at all](/guide/live-mode#when-the-model-doesn-t-reply). The report says which.
 
 ## Critical checks
 

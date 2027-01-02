@@ -98,7 +98,9 @@ export class RunReporter implements RunListener {
     if (this.selection) Object.assign(report, { rerun: this.selection });
     const pattern = runner.namePattern;
     if (report.cases.length && report.cases.every((c) => c.verdict === 'skip')) {
-      const unmatched = pattern && !report.cases.some((c) => new RegExp(pattern).test(c.name));
+      // By the runner's own names, because redaction can change the ones in the report.
+      const selected = pattern && new RegExp(pattern);
+      const unmatched = selected && !result.cases.some((test) => selected.test(test.fullName));
       report.errors.push(unmatched ? 'No tests selected.' : 'All selected tests were skipped.');
     }
     return report;

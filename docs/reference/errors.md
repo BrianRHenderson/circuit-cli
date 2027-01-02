@@ -24,7 +24,7 @@ try {
 
 `origin` is `'interruption'` when a wrapped model reports an interrupted generation, such as an output limit. This is a trial error, also when the agent or the AI SDK wrapped the interruption in an error of its own. Circuit excludes it from the Wilson interval and does not automatically retry it. The `model.failed` event keeps available usage.
 
-`origin` is `'agent'` when the agent's own code threw or timed out. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
+`origin` is `'agent'` when the agent's own code threw or timed out. That includes a timeout while a model call waits for its reply. The report [says so](/guide/live-mode#when-the-model-doesn-t-reply), and the verdict stays a failure. It's `'budget'` when a `budget` or `testBudget` stopped it, and `'infrastructure'` when the error, or any error in its `cause` chain, is one of these:
 
 - an `InfrastructureError`
 - a network failure: Node's `fetch failed`, or a code such as `ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` or `ENOTFOUND`
@@ -105,12 +105,16 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `budget.cost 0.5 reached …` or `… exceeded …` (or `testBudget`) | The limit was already spent before a call, or a call went past it | Raise the limit, or make the agent cheaper |
 | `budget.cost 0.5 can't be checked …` | A successful model call reported no cost | Report `usage.cost` from your provider |
 | `Live dependencies are disabled by configuration.` | `mode: 'live'` with `allowLive: false`. A `ConfigurationError`: in `run`, the trial is an error and the remaining trials are blocked | Intended in locked-down environments |
+| `NOTE no model reply in an execution …` | The live model didn't answer any call of an execution, also when the test passed | See [When the model doesn't reply](/guide/live-mode#when-the-model-doesn-t-reply) |
+| `No reply to a model call: …` | The live call that ended the attempt was rejected, couldn't connect, timed out or failed in another way | Check the server and the model's name. For a timeout, raise `timeout`, or give the server fewer requests at once |
 | `Trial timed out after … ms. …` | Setup, the runs and the judge calls together took longer than the [trial limit](/guide/budgets#trial-limit) | Raise `trialTimeout`, or fix what hangs |
 | `Scripted replies were not used: …` | [`strictScripts`](/guide/scripting-models#unused-replies) is on and the agent made fewer calls than the test scripted | Check why the agent stopped early, or remove the extra replies |
 | `Model request timed out after … ms. …` | The provider of a judge or of a `createStructuredModel` client didn't answer in time | Raise its `timeout`. In a test, `retries` also helps |
 | `Evaluation is disabled.` | `toMeetCriterion` with `evaluation: false` | Intended in locked-down environments |
 | `toMeetCriterion was not awaited, …` (or a custom matcher, or `soft`) | The test function returned while the check was still running | Write `await expect(record).toMeetCriterion(…)`. If it has its `await`, look at the function around it: `soft` and `critical` need one too, and `forEach` never waits, so use a `for` loop |
+| `No tests discovered. …` | No file matches `include`, or the files on the command line | Check `include` in `circuit.config.ts`, and the file names. If a file was found but couldn't be loaded, the report has that error instead |
 | `No tests selected.` | No test name matches `-t`. Capitals count | Correct the pattern |
+| `All selected tests were skipped.` | Every test that was found has `skip` or `todo` | Remove the `skip`, or select other tests |
 | `An explicit evaluator is required.` | `toMeetCriterion` with no evaluator | Pass one, or set the test's `evaluator` option |
 | `Unknown option --trails. Did you mean --trials?` | An option one or two edits away from a Circuit option, where swapping two adjacent letters is one edit | Correct the spelling |
 | `Option … was given twice, or with a value it does not take.` | A repeated option, or a value on a switch such as `--verbose=true` | Give it once. Only `--output` can be repeated |
@@ -132,7 +136,7 @@ If a test *expects* the agent to fail, catch the `ExecutionError` and assert on 
 | `Lost the run budget: …` | A worker couldn't reach the CLI, which keeps the run budget | Run the tests again. If it repeats, check that local connections to `127.0.0.1` are allowed. |
 | `Evaluator must declare budget-aware model dispatch` | A custom evaluator under a run budget without `budgetAware: true` | Route calls through `context.modelCall` and set `budgetAware: true` |
 | `fileConcurrency must be configured at project scope or with --file-concurrency.` | `fileConcurrency` in `suiteTest` or test options | Move it to `circuit.config.ts` |
-| `runBudget must be configured at project scope.`, or the same for `include`, `exclude`, `reporters`, `baselineChecks` or `state` | That setting in `suiteTest` or test options | Move it to `circuit.config.ts` |
+| `runBudget must be configured at project scope. …`, or the same for `include`, `exclude`, `reporters`, `baselineChecks` or `state` | That setting in `suiteTest` or test options | Move it to `circuit.config.ts` |
 | `runBudget needs the Circuit CLI. Run the tests with circuit test.` | A run budget with Vitest run directly | Run `circuit test` |
 | `test.extend is unsupported: …` | Vitest's extended fixtures run once, without Circuit's trials, settings or report | Use `setup` and `onCleanup`, or import `test` from `vitest` |
 | `Pass the options, such as timeout, with the rows: …` | Options before the callback of `test.each` or `test.for`, or a timeout after it | `test.each(rows, options)(name, callback)` |

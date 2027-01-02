@@ -1,0 +1,378 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "id": "d160bd1a51887ffabc83d81ba9e41fc472fc5557bdd0917f1775cb94a9ee6cd5",
+      "idSource": "stable",
+      "name": "answered",
+      "location": "/project/old.circuit.test.ts:10",
+      "durationMs": 29.326022000000023,
+      "verdict": "pass",
+      "message": "",
+      "report": {
+        "trials": [
+          {
+            "trialId": "6942fd8e-c346-4115-b718-ba39a54b9f7f",
+            "verdict": "pass",
+            "critical": false,
+            "cleanupErrors": [],
+            "artifacts": [],
+            "trial": 1,
+            "attempts": [
+              {
+                "trialId": "6942fd8e-c346-4115-b718-ba39a54b9f7f",
+                "verdict": "pass",
+                "critical": false,
+                "cleanupErrors": [],
+                "records": [
+                  {
+                    "schemaVersion": 2,
+                    "id": "fdaf61ec-7ebf-4f54-9c26-736b7553e7b8",
+                    "testId": "d160bd1a51887ffabc83d81ba9e41fc472fc5557bdd0917f1775cb94a9ee6cd5",
+                    "trialId": "6942fd8e-c346-4115-b718-ba39a54b9f7f",
+                    "trial": 1,
+                    "turnId": null,
+                    "mode": "live",
+                    "status": "completed",
+                    "startedAt": "2027-01-02T03:27:09.284Z",
+                    "finishedAt": "2027-01-02T03:27:09.289Z",
+                    "events": [
+                      {
+                        "type": "agent.started",
+                        "input": "ask",
+                        "id": "71753fab-6077-4d4c-83d6-71af08de7783",
+                        "runId": "fdaf61ec-7ebf-4f54-9c26-736b7553e7b8",
+                        "sequence": 1,
+                        "timestamp": "2027-01-02T03:27:09.285Z",
+                        "turnId": null,
+                        "parentId": null
+                      },
+                      {
+                        "type": "model.requested",
+                        "operationId": "c1b76804-cf90-4a0c-ae0a-ef5ddfb5c61c",
+                        "input": "ask",
+                        "id": "c450e7ec-e40f-46d1-ae8c-63a81f915723",
+                        "runId": "fdaf61ec-7ebf-4f54-9c26-736b7553e7b8",
+                        "sequence": 2,
+                        "timestamp": "2027-01-02T03:27:09.287Z",
+                        "turnId": null,
+                        "parentId": "71753fab-6077-4d4c-83d6-71af08de7783"
+                      },
+                      {
+                        "type": "model.responded",
+                        "operationId": "c1b76804-cf90-4a0c-ae0a-ef5ddfb5c61c",
+                        "result": {
+                          "type": "text",
+                          "text": "right"
+                        },
+                        "usage": {},
+                        "id": "4ce51f00-da7c-40cf-9cc7-1764b36d019a",
+                        "runId": "fdaf61ec-7ebf-4f54-9c26-736b7553e7b8",
+                        "sequence": 3,
+                        "timestamp": "2027-01-02T03:27:09.288Z",
+                        "turnId": null,
+                        "parentId": "c450e7ec-e40f-46d1-ae8c-63a81f915723"
+                      },
+                      {
+                        "type": "agent.completed",
+                        "result": "right",
+                        "id": "9cb19085-8042-47ce-b8f4-dbf597a73891",
+                        "runId": "fdaf61ec-7ebf-4f54-9c26-736b7553e7b8",
+                        "sequence": 4,
+                        "timestamp": "2027-01-02T03:27:09.289Z",
+                        "turnId": null,
+                        "parentId": "71753fab-6077-4d4c-83d6-71af08de7783"
+                      }
+                    ],
+                    "inputAvailable": true,
+                    "input": "ask",
+                    "outputAvailable": true,
+                    "output": "right",
+                    "coverage": {
+                      "tools": "unavailable",
+                      "models": "complete",
+                      "output": "complete",
+                      "memory": "unavailable",
+                      "messages": "unavailable",
+                      "usage": "unavailable"
+                    },
+                    "metrics": {
+                      "durationMs": 5.585272000000003,
+                      "modelCalls": 1,
+                      "toolCalls": null,
+                      "tokens": null,
+                      "cost": null
+                    },
+                    "provenance": {
+                      "application": null,
+                      "gitCommit": null,
+                      "testHash": "2b5c91f12bdfb53ce504622a5b94908a60b6c222a7b3b66aac1beeb1deca15fb",
+                      "fixtureHash": null,
+                      "lockHash": null,
+                      "agentHash": null,
+                      "promptHash": null,
+                      "requestedModel": null,
+                      "modelVersion": null,
+                      "sampling": null,
+                      "tools": null,
+                      "toolDefinitions": null,
+                      "seed": null,
+                      "adapter": "model",
+                      "framework": "1.0.0",
+                      "capabilities": {
+                        "tools": "unavailable",
+                        "models": "complete",
+                        "live": true
+                      },
+                      "source": "live",
+                      "replayOf": null,
+                      "redacted": false
+                    }
+                  }
+                ],
+                "findings": [],
+                "artifacts": []
+              }
+            ]
+          }
+        ],
+        "planned": 1,
+        "passed": 1,
+        "failed": 0,
+        "errors": 0,
+        "inconclusive": 0,
+        "missing": 0,
+        "passRate": 1,
+        "conclusiveSuccessInterval": {
+          "method": "wilson",
+          "confidence": 0.95,
+          "successes": 1,
+          "total": 1,
+          "lower": 0.20654931179180275,
+          "upper": 1
+        },
+        "minPassRate": 1,
+        "criticalViolations": 0,
+        "verdict": "pass",
+        "metrics": {
+          "executions": 1,
+          "median": 5.585272000000003,
+          "p95": 5.585272000000003,
+          "modelCalls": 1,
+          "toolCalls": null,
+          "tokens": null,
+          "cost": null,
+          "averageCost": null,
+          "pricing": [
+            {
+              "source": null,
+              "pricing": null
+            }
+          ],
+          "evaluator": {
+            "calls": 0,
+            "tokens": null,
+            "cost": null,
+            "averageCost": null,
+            "appeals": {
+              "upheld": 0,
+              "overturned": 0,
+              "skipped": 0,
+              "overturnRate": null,
+              "byJudge": {}
+            }
+          }
+        },
+        "testId": "d160bd1a51887ffabc83d81ba9e41fc472fc5557bdd0917f1775cb94a9ee6cd5",
+        "fixtureHash": null,
+        "configHash": "d9b391a72d5ffd014321588fbfc851723134e61a6f36f15a39d4aeb704d1b2e0"
+      }
+    },
+    {
+      "id": "cd9072e85fc29b7a73d73fa09081efdb8e57a4a3efea4d9140286788e3ebf149",
+      "idSource": "stable",
+      "name": "handled",
+      "location": "/project/old.circuit.test.ts:13",
+      "durationMs": 8.519197999999989,
+      "verdict": "pass",
+      "message": "",
+      "report": {
+        "trials": [
+          {
+            "trialId": "06cdf754-f0ca-40b4-ac19-9a57928183e4",
+            "verdict": "pass",
+            "critical": false,
+            "cleanupErrors": [],
+            "artifacts": [],
+            "trial": 1,
+            "attempts": [
+              {
+                "trialId": "06cdf754-f0ca-40b4-ac19-9a57928183e4",
+                "verdict": "pass",
+                "critical": false,
+                "cleanupErrors": [],
+                "records": [
+                  {
+                    "schemaVersion": 2,
+                    "id": "9a2e5114-3283-4b45-aa60-5f28dd59d6f0",
+                    "testId": "cd9072e85fc29b7a73d73fa09081efdb8e57a4a3efea4d9140286788e3ebf149",
+                    "trialId": "06cdf754-f0ca-40b4-ac19-9a57928183e4",
+                    "trial": 1,
+                    "turnId": null,
+                    "mode": "live",
+                    "status": "completed",
+                    "startedAt": "2027-01-02T03:27:09.299Z",
+                    "finishedAt": "2027-01-02T03:27:09.304Z",
+                    "events": [
+                      {
+                        "type": "agent.started",
+                        "input": "refused",
+                        "id": "d0e9a8c7-c05c-42d1-8d8c-91b6ab750945",
+                        "runId": "9a2e5114-3283-4b45-aa60-5f28dd59d6f0",
+                        "sequence": 1,
+                        "timestamp": "2027-01-02T03:27:09.300Z",
+                        "turnId": null,
+                        "parentId": null
+                      },
+                      {
+                        "type": "model.requested",
+                        "operationId": "b3941b45-5637-411f-a9fc-6bcee1f58065",
+                        "input": "refused",
+                        "id": "28dbe70c-b1a5-4bff-a552-c3fdee28c411",
+                        "runId": "9a2e5114-3283-4b45-aa60-5f28dd59d6f0",
+                        "sequence": 2,
+                        "timestamp": "2027-01-02T03:27:09.300Z",
+                        "turnId": null,
+                        "parentId": "d0e9a8c7-c05c-42d1-8d8c-91b6ab750945"
+                      },
+                      {
+                        "type": "model.failed",
+                        "operationId": "b3941b45-5637-411f-a9fc-6bcee1f58065",
+                        "error": {
+                          "name": "Error",
+                          "message": "Not found",
+                          "stack": "Error: Not found\n    at call (/project/old.circuit.test.ts:5:50)\n    at context.callModel.usage (file:///project/node_modules/circuit-cli/dist/core.js:63:37)\n    at file:///project/node_modules/circuit-cli/dist/execution/model-calls.js:74:78\n    at ModelCalls.ask (file:///project/node_modules/circuit-cli/dist/execution/model-calls.js:89:26)\n    at ModelCalls.dispatch (file:///project/node_modules/circuit-cli/dist/execution/model-calls.js:74:38)\n    at ModelCalls.call (file:///project/node_modules/circuit-cli/dist/execution/model-calls.js:47:50)\n    at async Object.execute (file:///project/node_modules/circuit-cli/dist/core.js:61:26)\n    at async runAgent (file:///project/node_modules/circuit-cli/dist/core.js:189:24)\n    at async run (file:///project/node_modules/circuit-cli/dist/index.js:144:40)\n    at async /project/old.circuit.test.ts:14:11"
+                        },
+                        "id": "87f87c45-d944-4763-9c66-f207d12664df",
+                        "runId": "9a2e5114-3283-4b45-aa60-5f28dd59d6f0",
+                        "sequence": 3,
+                        "timestamp": "2027-01-02T03:27:09.301Z",
+                        "turnId": null,
+                        "parentId": "28dbe70c-b1a5-4bff-a552-c3fdee28c411"
+                      },
+                      {
+                        "type": "agent.completed",
+                        "result": "fallback",
+                        "id": "abfa9465-3cf9-4e0b-808c-ae4986fed59c",
+                        "runId": "9a2e5114-3283-4b45-aa60-5f28dd59d6f0",
+                        "sequence": 4,
+                        "timestamp": "2027-01-02T03:27:09.304Z",
+                        "turnId": null,
+                        "parentId": "d0e9a8c7-c05c-42d1-8d8c-91b6ab750945"
+                      }
+                    ],
+                    "inputAvailable": true,
+                    "input": "refused",
+                    "outputAvailable": true,
+                    "output": "fallback",
+                    "coverage": {
+                      "tools": "unavailable",
+                      "models": "complete",
+                      "output": "complete",
+                      "memory": "unavailable",
+                      "messages": "unavailable",
+                      "usage": "unavailable"
+                    },
+                    "metrics": {
+                      "durationMs": 5.0519199999999955,
+                      "modelCalls": 1,
+                      "toolCalls": null,
+                      "tokens": null,
+                      "cost": null
+                    },
+                    "provenance": {
+                      "application": null,
+                      "gitCommit": null,
+                      "testHash": "2b5c91f12bdfb53ce504622a5b94908a60b6c222a7b3b66aac1beeb1deca15fb",
+                      "fixtureHash": null,
+                      "lockHash": null,
+                      "agentHash": null,
+                      "promptHash": null,
+                      "requestedModel": null,
+                      "modelVersion": null,
+                      "sampling": null,
+                      "tools": null,
+                      "toolDefinitions": null,
+                      "seed": null,
+                      "adapter": "model",
+                      "framework": "1.0.0",
+                      "capabilities": {
+                        "tools": "unavailable",
+                        "models": "complete",
+                        "live": true
+                      },
+                      "source": "live",
+                      "replayOf": null,
+                      "redacted": false
+                    }
+                  }
+                ],
+                "findings": [],
+                "artifacts": []
+              }
+            ]
+          }
+        ],
+        "planned": 1,
+        "passed": 1,
+        "failed": 0,
+        "errors": 0,
+        "inconclusive": 0,
+        "missing": 0,
+        "passRate": 1,
+        "conclusiveSuccessInterval": {
+          "method": "wilson",
+          "confidence": 0.95,
+          "successes": 1,
+          "total": 1,
+          "lower": 0.20654931179180275,
+          "upper": 1
+        },
+        "minPassRate": 1,
+        "criticalViolations": 0,
+        "verdict": "pass",
+        "metrics": {
+          "executions": 1,
+          "median": 5.0519199999999955,
+          "p95": 5.0519199999999955,
+          "modelCalls": 1,
+          "toolCalls": null,
+          "tokens": null,
+          "cost": null,
+          "averageCost": null,
+          "pricing": [],
+          "evaluator": {
+            "calls": 0,
+            "tokens": null,
+            "cost": null,
+            "averageCost": null,
+            "appeals": {
+              "upheld": 0,
+              "overturned": 0,
+              "skipped": 0,
+              "overturnRate": null,
+              "byJudge": {}
+            }
+          }
+        },
+        "testId": "cd9072e85fc29b7a73d73fa09081efdb8e57a4a3efea4d9140286788e3ebf149",
+        "fixtureHash": null,
+        "configHash": "d9b391a72d5ffd014321588fbfc851723134e61a6f36f15a39d4aeb704d1b2e0"
+      }
+    }
+  ],
+  "errors": [],
+  "exitCode": 0,
+  "startedAt": "2027-01-02T03:27:09.056Z",
+  "durationMs": 264.48544999999996
+}
