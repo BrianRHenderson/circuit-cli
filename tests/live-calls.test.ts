@@ -12,6 +12,7 @@ import {
   runAgent,
   runTrials,
   type Adapter,
+  type Environment,
   type ExecutionContext,
 } from '../src/index.js';
 import { LiveCalls } from '../src/execution/live-calls.js';
@@ -535,5 +536,94 @@ describe('calls and executions stay apart', () => {
       if (sent.size === answered.size) expect(unansweredCalls).toBeUndefined();
       else expect(unansweredCalls).toEqual([{ executionId: id, calls: sent.size, replies: answered.size }]);
     }
+  });
+
+  describe('with a model controller that is used again', () => {
+    const connected = () => {
+      const shared = createEnvironment();
+      let sent = 0;
+      shared.model.connect(async (path) => {
+        if (path === 'refused' || !sent++) throw Object.assign(Error('busy'), { status: 503 });
+        return { result: { type: 'text', text: 'right' } };
+      });
+      return shared;
+    };
+    const asking = (path = '') => agent((ctx) => ctx.callModel(path));
+
+    test.each<[string, (env: TrialEnvironment, shared: Environment) => Environment]>([
+      ['in the place of its own', (env, { model }) => Object.assign(env, { model })],
+      ['in a copy of its environment', (env, { model }) => ({ ...env, model })],
+      ['in a copy with both controllers', (env, shared) => ({ ...env, ...shared })],
+      ['in an environment of its own', (_, shared) => shared],
+    ])('each attempt and trial has its own calls, %s', async (_, environment) => {
+      const shared = connected();
+      const report = await runTrials(
+        async (env) => {
+          const given = environment(env, shared);
+          await recorded(asking(), Object.assign(given, { records: env.records }) as TrialEnvironment);
+        },
+        { trials: 3, retries: 1 },
+      );
+      const attempts = report.trials.flatMap(({ attempts }) => attempts);
+      expect(attempts.map(evidence)).toEqual([
+        { verdict: 'error', ...noReply({ kind: 'rejected', status: 503 }) },
+        ...[1, 2, 3].map(() => ({ verdict: 'pass', ...nothing })),
+      ]);
+      expect(attempts[0]!.unansweredCalls![0]!.executionId).toBe(attempts[0]!.records[0]!.id);
+    });
+
+    test('concurrent trials keep theirs, also when one runs the agent of the other', async () => {
+      const { model } = connected();
+      // Like a queue: what a trial puts in runs inside of whichever trial is next.
+      const queue: (() => void)[] = [];
+      const report = await runTrials(
+        async (env) => {
+          const path = env.trial === 1 ? 'refused' : '';
+          const run = () => recorded(asking(path), { ...env, model }).catch(() => {});
+          const done = new Promise((resolve) => queue.push(() => resolve(run())));
+          if (queue.length === 2) for (const start of queue) start();
+          await done;
+          if (env.trial === 2) await run();
+        },
+        { trials: 2, concurrency: 2 },
+      );
+      // The first call of the second trial gets no reply, and its second one does.
+      for (const { attempts } of report.trials) {
+        const { records, unansweredCalls } = attempts[0]!;
+        expect(unansweredCalls).toEqual([{ executionId: records[0]!.id, calls: 1, replies: 0 }]);
+      }
+      expect(report.trials.map(({ attempts }) => attempts[0]!.records.length)).toEqual([1, 2]);
+    });
+
+    test('finished executions are not kept', async () => {
+      const shared = connected();
+      await runAgent(asking(), { input: null, mode: 'live' }, shared).catch(() => {});
+      // Whatever list or set the observers go into, this sees it.
+      const kept = new Set<Iterable<unknown>>();
+      const { push } = Array.prototype;
+      const { add } = Set.prototype;
+      const many = async (env?: Environment) => {
+        for (let count = 0; count < 50; count++) await runAgent(asking(), { input: null, mode: 'live' }, env);
+        return [...kept].flatMap((container) => [...container]).filter((item) => item instanceof LiveCalls).length;
+      };
+      Array.prototype.push = function (...items: unknown[]) {
+        if (items[0] instanceof LiveCalls) add.call(kept, this);
+        return push.apply(this, items);
+      };
+      Set.prototype.add = function (item: unknown) {
+        if (item instanceof LiveCalls) add.call(kept, this);
+        return add.call(this, item);
+      };
+      const inTrial: number[] = [];
+      let alone: number;
+      try {
+        alone = await many(shared);
+        await runTrials(async (env) => void inTrial.push(await many({ ...env, model: shared.model })), { trials: 1 });
+      } finally {
+        Array.prototype.push = push;
+        Set.prototype.add = add;
+      }
+      expect({ alone, inTrial }).toEqual({ alone: 0, inTrial: [0] });
+    });
   });
 });

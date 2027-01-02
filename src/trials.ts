@@ -4,7 +4,7 @@ import { createEnvironment, type Environment, type MaybePromise } from './contro
 import { modelUsage, evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
 import { mismatchOf, trialScope, type Mismatch } from './mismatch.js';
 import { InfrastructureError, hasDeclaredOutage } from './outages.js';
-import { callFailureOf, unansweredCallsOf } from './execution/live-calls.js';
+import { callFailureOf, observeAttempt, unansweredCallsOf, type AttemptCalls } from './execution/live-calls.js';
 import type { CallFailure, UnansweredCalls } from './unanswered.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
@@ -323,6 +323,7 @@ export async function runTrials(
         findings: [],
         artifacts: [],
       };
+      const liveCalls: AttemptCalls = new Set();
       let pendingCritical = 0;
       // First fault of this attempt, even when the callback catches it.
       let fault: unknown;
@@ -384,11 +385,13 @@ export async function runTrials(
             options.timeout,
           );
         await raceAbort(
-          trialScope.run(true, async () => {
-            await options.setup?.(env);
-            signal.throwIfAborted();
-            await callback(env, trial);
-          }),
+          observeAttempt(env, liveCalls, () =>
+            trialScope.run(true, async () => {
+              await options.setup?.(env);
+              signal.throwIfAborted();
+              await callback(env, trial);
+            }),
+          ),
           signal,
         );
         if (fault !== undefined) throw fault;
@@ -421,7 +424,7 @@ export async function runTrials(
         retryable = isInfrastructureError(error) && !result.critical && !forbidden;
       } finally {
         clearTimeout(timer);
-        const unanswered = unansweredCallsOf(env);
+        const unanswered = unansweredCallsOf(liveCalls);
         if (unanswered) result.unansweredCalls = unanswered;
         abort.abort();
         for (const cleanup of cleanups.reverse())

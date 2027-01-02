@@ -1,6 +1,7 @@
 // Watches the live model calls of one execution, so that a report can tell a missing reply from a wrong answer.
 // It decides nothing: verdicts, retries and budgets don't read it.
-import type { Environment, ModelController } from '../controllers.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Environment } from '../controllers.js';
 import { ModelInterruptedError } from '../internal.js';
 import { chain, httpStatus, networkCodes, type ErrorFields } from '../outages.js';
 import { EvidenceError } from '../records.js';
@@ -62,8 +63,12 @@ function causeOfFailure(error: unknown): Cause {
   return { kind: 'unknown' };
 }
 
-/** The executions of an attempt that sent a live call. By model controller, as each run has its own environment object. */
-const byAttempt = new WeakMap<ModelController, LiveCalls[]>();
+/** The executions of one attempt that sent a live call: those that still run, and those that got no reply to one. */
+export type AttemptCalls = Set<LiveCalls>;
+/** On the environment of an attempt, so that every copy of it has this too, whatever controllers the copy has. */
+const attemptCalls = Symbol('circuit-cli.attempt');
+/** For an execution that wasn't given a copy. What a queue runs can be inside of another trial, so a copy comes first. */
+const currentAttempt = new AsyncLocalStorage<AttemptCalls>();
 const failures = new WeakMap<object, CallFailure>();
 
 export class LiveCalls {
@@ -72,20 +77,19 @@ export class LiveCalls {
   private waiting = 0;
   private settled = false;
   private readonly causes = new WeakMap<object, Cause>();
+  private readonly attempt?: AttemptCalls;
 
   constructor(
     private readonly executionId: string,
-    private readonly env: Environment,
-  ) {}
+    env: Environment & { [attemptCalls]?: AttemptCalls },
+  ) {
+    this.attempt = env[attemptCalls] ?? currentAttempt.getStore();
+  }
 
   /** A call is on its way to the provider. */
   send() {
     if (this.settled) return;
-    if (!this.sent) {
-      const executions = byAttempt.get(this.env.model);
-      if (executions) executions.push(this);
-      else byAttempt.set(this.env.model, [this]);
-    }
+    this.attempt?.add(this);
     this.sent++;
     this.waiting++;
   }
@@ -109,6 +113,7 @@ export class LiveCalls {
   /** Keeps what is known now. Call it before an abort, which makes the calls that still wait fail. */
   settle() {
     this.settled = true;
+    if (!this.unanswered) this.attempt?.delete(this);
   }
 
   /**
@@ -133,8 +138,14 @@ export class LiveCalls {
 /** The live call behind an `ExecutionError`, or undefined when nothing shows one. */
 export const callFailureOf = (error: unknown) => (error && typeof error === 'object' ? failures.get(error) : undefined);
 
+/** Runs an attempt with the environment that it gives to its executions, and keeps their live calls in `calls`. */
+export function observeAttempt<T>(env: Environment, calls: AttemptCalls, run: () => T): T {
+  Object.assign(env, { [attemptCalls]: calls });
+  return currentAttempt.run(calls, run);
+}
+
 /** The executions of an attempt with a live call that got no reply, or undefined when there is none. */
-export function unansweredCallsOf({ model }: Environment): UnansweredCalls | undefined {
-  const found = (byAttempt.get(model) ?? []).flatMap(({ unanswered }) => unanswered ?? []);
+export function unansweredCallsOf(calls: AttemptCalls): UnansweredCalls | undefined {
+  const found = [...calls].flatMap(({ unanswered }) => unanswered ?? []);
   return found.length ? found : undefined;
 }
