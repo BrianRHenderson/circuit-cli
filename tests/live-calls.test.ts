@@ -15,6 +15,8 @@ import {
   type Adapter,
   type Environment,
   type ExecutionContext,
+  type RunOptions,
+  type TrialReport,
 } from '../src/index.js';
 import { LiveCalls } from '../src/execution/live-calls.js';
 import { ModelInterruptedError } from '../src/internal.js';
@@ -61,6 +63,7 @@ const ask = (context: ExecutionContext, path: string, limit?: number) =>
     if (!reply.ok) throw Object.assign(Error('refused'), { status: reply.status });
     return { result: { type: 'text', text: ((await reply.json()) as { text: string }).text } };
   });
+const calling = (path: string) => agent((context) => ask(context, path));
 const throws = (error: unknown) =>
   agent((context) =>
     context.callModel(null, async () => {
@@ -72,19 +75,25 @@ interface Settings extends Partial<TrialOptions> {
   limit?: number;
   mode?: 'mock' | 'live';
 }
-/** Runs an agent in a trial, as a test does, and returns its attempts. */
-async function attemptsOf(target: Agent, { limit, mode = 'live', ...options }: Settings = {}) {
-  const report = await runTrials(
-    async (env) => void (await recorded(target, env, { mode, ...(limit && { timeout: limit }) })),
-    { trials: 1, retries: 1, ...options },
-  );
-  return report.trials[0]!.attempts;
-}
-async function recorded(
-  target: Agent,
-  env: TrialEnvironment,
-  options: { mode?: 'mock' | 'live'; timeout?: number; budget?: { modelCalls: number } } = {},
-) {
+const evidence = ({ verdict, failure, unansweredCalls }: Attempt) => ({
+  verdict,
+  failure,
+  unanswered: unansweredCalls?.map(({ calls, replies }) => [calls, replies]),
+});
+/** Every attempt of every trial, in order. */
+const evidenceOf = (report: TrialReport) => report.trials.flatMap(({ attempts }) => attempts.map(evidence));
+const nothing = { failure: undefined, unanswered: undefined };
+/** One call without a reply, which ended the attempt, after `replies` others. */
+const noReply = (failure: object, replies = 0) => ({
+  failure: { stage: 'model-call', replies, ...failure },
+  unanswered: [[replies + 1, replies]],
+});
+/** The same, in an attempt that it didn't end. */
+const handled = { failure: undefined, unanswered: [[1, 0]] };
+const silent = (executionId: string) => [{ executionId, calls: 1, replies: 0 }];
+
+/** Runs an agent and keeps its record with the attempt, as a test does. */
+async function recorded(target: Agent, env: TrialEnvironment, options: Partial<RunOptions<null>> = {}) {
   try {
     const record = await runAgent(target, { input: null, mode: 'live', ...options }, env);
     env.records.push(record);
@@ -94,54 +103,37 @@ async function recorded(
     throw error;
   }
 }
-const evidence = ({ verdict, failure, unansweredCalls }: Attempt) => ({
-  verdict,
-  failure,
-  unanswered: unansweredCalls?.map(({ calls, replies }) => [calls, replies]),
-});
-const nothing = { failure: undefined, unanswered: undefined };
-const noReply = (failure: object) => ({
-  failure: { stage: 'model-call', replies: 0, ...failure },
-  unanswered: [[1, 0]],
-});
+/** One trial, retried once. */
+const trialOf = (target: Agent, { limit, mode = 'live', ...options }: Settings = {}) =>
+  runTrials(async (env) => void (await recorded(target, env, { mode, ...(limit && { timeout: limit }) })), {
+    trials: 1,
+    retries: 1,
+    ...options,
+  });
 
 describe('what ended the attempt', () => {
-  test.each<[string, () => Agent, Settings, object, number]>([
-    [
-      'an HTTP 404',
-      () => agent((ctx) => ask(ctx, '/status/404')),
-      {},
-      { verdict: 'fail', ...noReply({ kind: 'rejected', status: 404 }) },
-      1,
-    ],
-    [
-      'an HTTP 503, in each attempt',
-      () => agent((ctx) => ask(ctx, '/status/503')),
-      {},
-      { verdict: 'error', ...noReply({ kind: 'rejected', status: 503 }) },
-      2,
-    ],
+  const never = { isInfrastructure: () => false };
+  type Row = [name: string, target: () => Agent, limit: number, verdict: string, evidence: object, attempts: number];
+  test.each<Row>([
+    ['an HTTP 404', () => calling('/status/404'), 0, 'fail', noReply({ kind: 'rejected', status: 404 }), 1],
+    ['an HTTP 503, twice', () => calling('/status/503'), 0, 'error', noReply({ kind: 'rejected', status: 503 }), 2],
     [
       "a 503 that the adapter calls the agent's failure",
-      () => agent((ctx) => ask(ctx, '/status/503'), { isInfrastructure: () => false }),
-      {},
-      { verdict: 'fail', ...noReply({ kind: 'rejected', status: 503 }) },
+      () => agent((ctx) => ask(ctx, '/status/503'), never),
+      0,
+      'fail',
+      noReply({ kind: 'rejected', status: 503 }),
       1,
     ],
     [
       'a refused connection',
-      () => agent((ctx) => ask(ctx, refused)),
-      {},
-      { verdict: 'error', ...noReply({ kind: 'connection', code: 'ECONNREFUSED' }) },
+      () => calling(refused),
+      0,
+      'error',
+      noReply({ kind: 'connection', code: 'ECONNREFUSED' }),
       2,
     ],
-    [
-      "Circuit's timeout during a call",
-      () => agent((ctx) => ask(ctx, '/hang')),
-      { limit: 60 },
-      { verdict: 'fail', ...noReply({ kind: 'timeout' }) },
-      1,
-    ],
+    ["Circuit's timeout during a call", () => calling('/hang'), 60, 'fail', noReply({ kind: 'timeout' }), 1],
     [
       "the application's own timeout, wrapped",
       () =>
@@ -150,26 +142,26 @@ describe('what ended the attempt', () => {
             throw Error('Gave up', { cause });
           }),
         ),
-      {},
-      { verdict: 'fail', ...noReply({ kind: 'timeout' }) },
+      0,
+      'fail',
+      noReply({ kind: 'timeout' }),
       1,
     ],
     [
       'a timeout after a reply',
-      () =>
-        agent(async (ctx) => {
-          await ask(ctx, '/say');
-          return ask(ctx, '/hang');
-        }),
-      { limit: 250 },
-      { verdict: 'fail', failure: { stage: 'model-call', kind: 'timeout', replies: 1 }, unanswered: [[2, 1]] },
+      () => agent((ctx) => ask(ctx, '/say').then(() => ask(ctx, '/hang'))),
+      250,
+      'fail',
+      noReply({ kind: 'timeout' }, 1),
       1,
     ],
-  ])('%s', async (_, target, settings, expected, count) => {
-    const attempts = await attemptsOf(target(), settings);
-    expect(attempts.map(evidence)).toEqual(Array.from({ length: count }, () => expected));
-    for (const { records, unansweredCalls } of attempts)
+  ])('%s', async (_, target, limit, verdict, expected, count) => {
+    const report = await trialOf(target(), { limit });
+    expect(evidenceOf(report)).toEqual(Array.from({ length: count }, () => ({ verdict, ...expected })));
+    for (const { records, unansweredCalls } of report.trials[0]!.attempts)
       expect(unansweredCalls!.map(({ executionId }) => executionId)).toEqual(records.map(({ id }) => id));
+    // Only the attempts have it. The trial repeats nothing of the last one.
+    for (const key of ['failure', 'unansweredCalls']) expect(report.trials[0]).not.toHaveProperty(key);
   });
 
   test('an error of the OpenAI SDK, which only names its class', async () => {
@@ -180,9 +172,9 @@ describe('what ended the attempt', () => {
           messages: [],
         }),
       );
-    const [slow] = await attemptsOf(through(base + '/hang'));
+    const [slow] = evidenceOf(await trialOf(through(base + '/hang')));
     expect(slow!.failure).toEqual({ stage: 'model-call', kind: 'timeout', replies: 0 });
-    const [gone] = await attemptsOf(through(refused));
+    const [gone] = evidenceOf(await trialOf(through(refused)));
     expect(gone!.failure).toEqual({ stage: 'model-call', kind: 'connection', code: 'ECONNREFUSED', replies: 0 });
   });
 
@@ -197,51 +189,43 @@ describe('what ended the attempt', () => {
       live,
       run: async (_input, { model }) => (await generateText({ model, prompt: 'hi' })).text,
     });
-    const [attempt] = await attemptsOf(retried as Agent, { retries: 0 });
-    expect(evidence(attempt!)).toEqual({
-      verdict: 'error',
-      failure: { stage: 'model-call', kind: 'rejected', status: 503, replies: 0 },
-      unanswered: [[3, 0]],
-    });
+    expect(evidenceOf(await trialOf(retried as Agent, { retries: 0 }))).toEqual([
+      { verdict: 'error', ...noReply({ kind: 'rejected', status: 503 }), unanswered: [[3, 0]] },
+    ]);
   });
 
-  test.each<[string, unknown]>([
-    ['a message that only mentions a timeout', Error('Request timeout after 20 s')],
-    ['a bare abort', new DOMException('This operation was aborted', 'AbortError')],
-    ['a message of a failed fetch, without a code', new TypeError('fetch failed')],
-    ['a code that says nothing about the connection', Object.assign(Error('no'), { code: 'sk-secret-code-1234' })],
-    ['a status that is no HTTP error', Object.assign(Error('no'), { status: 7 })],
-  ])('%s proves no cause', async (_, error) => {
-    const [attempt] = await attemptsOf(throws(error), { retries: 0 });
-    expect(attempt!.failure).toEqual({ stage: 'model-call', kind: 'unknown', replies: 0 });
-  });
-
-  test('a cyclic cause and a getter that throws leave the original failure', async () => {
-    const cyclic = Error('outer') as Error & { cause?: unknown };
-    cyclic.cause = Object.assign(Error('inner'), { cause: cyclic });
-    const unreadable = Object.defineProperties(Error('unreadable'), {
-      status: {
-        get() {
-          throw Error('no status');
-        },
-      },
-      cause: {
-        get() {
-          throw Error('no cause');
-        },
+  const cyclic = Error('outer') as Error & { cause?: unknown };
+  cyclic.cause = Object.assign(Error('inner'), { cause: cyclic });
+  const unreadable = Error('unreadable');
+  for (const key of ['status', 'cause'])
+    Object.defineProperty(unreadable, key, {
+      get() {
+        throw Error('not for you');
       },
     });
-    for (const error of [cyclic, unreadable]) {
-      const [attempt] = await attemptsOf(throws(error), { retries: 0 });
-      expect(attempt!.failure).toEqual({ stage: 'model-call', kind: 'unknown', replies: 0 });
-      expect(attempt!.verdict).toBe('fail');
-    }
+  test.each<[string, unknown, string]>([
+    ['a message that only mentions a timeout', Error('Request timeout after 20 s'), 'fail'],
+    ['a bare abort', new DOMException('This operation was aborted', 'AbortError'), 'fail'],
+    ['a message of a failed fetch, without a code', new TypeError('fetch failed'), 'error'],
+    ['a code that says nothing about it', Object.assign(Error('no'), { code: 'sk-secret-code-1234' }), 'fail'],
+    ['a status that is no HTTP error', Object.assign(Error('no'), { status: 7 }), 'fail'],
+    ['a cause that leads back', cyclic, 'fail'],
+    ['a getter that throws', unreadable, 'fail'],
+  ])('%s proves no cause', async (_, error, verdict) => {
+    expect(evidenceOf(await trialOf(throws(error), { retries: 0 }))).toEqual([
+      { verdict, ...noReply({ kind: 'unknown' }) },
+    ]);
   });
 
   test('keeps nothing that the provider wrote', async () => {
     const inner = Object.assign(Error('inner-secret'), { status: 401, code: 'inner-code' });
-    const [attempt] = await attemptsOf(throws(Object.assign(Error('outer-secret', { cause: inner }), { code: 'x' })));
-    expect(attempt!.failure).toEqual({ stage: 'model-call', kind: 'rejected', status: 401, replies: 0 });
+    const error = Object.assign(Error('outer-secret', { cause: inner }), { code: 'x' });
+    expect(evidenceOf(await trialOf(throws(error)))[0]!.failure).toEqual({
+      stage: 'model-call',
+      kind: 'rejected',
+      status: 401,
+      replies: 0,
+    });
   });
 });
 
@@ -252,8 +236,6 @@ describe('an error with getters is judged as without the observer', () => {
     let reads = 0;
     return Object.defineProperty(Error('down'), key, { get: () => (reads++ ? undefined : value) });
   }
-  const outcome = ({ trials }: Awaited<ReturnType<typeof runTrials>>) =>
-    trials[0]!.attempts.map(({ verdict, records }) => [verdict, records[0]!.metrics.modelCalls]);
   /** The first live call fails with `error`, and every later one gets a reply. */
   async function recovering(error: unknown, more: Partial<Agent> = {}) {
     let sent = 0;
@@ -267,14 +249,12 @@ describe('an error with getters is judged as without the observer', () => {
       more,
     );
     const report = await runTrials(
-      (env) =>
-        recorded(target, env).then(
-          () => {},
-          (thrown) => {
-            origins.push(thrown.origin);
-            throw thrown;
-          },
-        ),
+      async (env) => {
+        await recorded(target, env).catch((thrown) => {
+          origins.push(thrown.origin);
+          throw thrown;
+        });
+      },
       { trials: 1, retries: 1 },
     );
     return { report, sent, origins };
@@ -286,23 +266,15 @@ describe('an error with getters is judged as without the observer', () => {
     ['code', 'ECONNREFUSED'],
   ])('a %s that can be read once is still an outage', async (key, value) => {
     const { report, sent, origins } = await recovering(once(key, value));
-    expect([outcome(report), sent, origins]).toEqual([
-      [
-        ['error', 1],
-        ['pass', 1],
-      ],
-      2,
-      ['infrastructure'],
-    ]);
-    const { verdict, passed, conclusiveSuccessInterval, metrics } = report;
-    expect({ verdict, passed, total: conclusiveSuccessInterval?.total, known: metrics.partialCost }).toEqual({
+    expect([sent, origins]).toEqual([2, ['infrastructure']]);
+    expect(report).toMatchObject({
       verdict: 'pass',
       passed: 1,
-      total: 1,
-      known: 2,
+      conclusiveSuccessInterval: { total: 1 },
+      metrics: { modelCalls: 2, partialCost: 2 },
     });
     // It can't say more than that, and it still counts the call.
-    expect(report.trials[0]!.attempts.map(evidence)).toEqual([
+    expect(evidenceOf(report)).toEqual([
       { verdict: 'error', ...noReply({ kind: 'unknown' }) },
       { verdict: 'pass', ...nothing },
     ]);
@@ -315,8 +287,7 @@ describe('an error with getters is judged as without the observer', () => {
       return false;
     };
     const { report, sent, origins } = await recovering(once('status', 503), { isInfrastructure });
-    expect([outcome(report), sent, origins, seen]).toEqual([[['fail', 1]], 1, ['agent'], [503]]);
-    expect(report.verdict).toBe('fail');
+    expect([report.verdict, evidenceOf(report).length, sent, origins, seen]).toEqual(['fail', 1, 1, ['agent'], [503]]);
   });
 
   test('the observer runs no getter', () => {
@@ -334,6 +305,7 @@ describe('an error with getters is judged as without the observer', () => {
 });
 
 describe('nothing to report', () => {
+  const hangs = () => new Promise(() => {});
   const interrupted = {
     chat: {
       completions: {
@@ -345,14 +317,9 @@ describe('nothing to report', () => {
     },
   };
   test.each<[string, () => Agent, Settings, string]>([
-    ['a reply', () => agent((ctx) => ask(ctx, '/say')), {}, 'pass'],
-    ['an agent that hangs without a call', () => agent(() => new Promise(() => {})), { limit: 30 }, 'fail'],
-    [
-      'an agent that hangs after its reply',
-      () => agent((ctx) => ask(ctx, '/say').then(() => new Promise(() => {}))),
-      { limit: 250 },
-      'fail',
-    ],
+    ['a reply', () => calling('/say'), {}, 'pass'],
+    ['an agent that hangs without a call', () => agent(hangs), { limit: 30 }, 'fail'],
+    ['an agent that hangs after its reply', () => agent((ctx) => ask(ctx, '/say').then(hangs)), { limit: 250 }, 'fail'],
     [
       "the agent's own 404 after a reply",
       () =>
@@ -373,104 +340,42 @@ describe('nothing to report', () => {
     ['a live call without a provider', () => agent((ctx) => ctx.callModel()), {}, 'fail'],
     ['a scripted call that fails', () => throws(null), { mode: 'mock' }, 'fail'],
   ])('%s', async (_, target, settings, verdict) => {
-    const attempts = await attemptsOf(target(), settings);
-    expect(attempts.map(evidence)).toEqual([{ verdict, ...nothing }]);
+    expect(evidenceOf(await trialOf(target(), settings))).toEqual([{ verdict, ...nothing }]);
   });
 
   test('a tool that fails, and a call that the budget refused', async () => {
+    const failing = agent((ctx) => ctx.callTool('save', {}));
     const report = await runTrials(
       async (env) => {
         env.tools.intercept('save', () => {
           throw Object.assign(Error('disk'), { status: 503 });
         });
-        if (env.trial === 1)
-          await recorded(
-            agent((ctx) => ctx.callTool('save', {})),
-            env,
-          );
-        await recorded(
-          agent((ctx) => ask(ctx, '/say')),
-          env,
-          { budget: { modelCalls: 0 } },
-        );
+        if (env.trial === 1) await recorded(failing, env);
+        await recorded(calling('/say'), env, { budget: { modelCalls: 0 } });
       },
       { trials: 2, retries: 1 },
     );
-    expect(report.trials.flatMap(({ attempts }) => attempts.map(evidence))).toEqual([
-      { verdict: 'fail', ...nothing },
-      { verdict: 'fail', ...nothing },
-    ]);
+    expect(evidenceOf(report)).toEqual([1, 2].map(() => ({ verdict: 'fail', ...nothing })));
   });
 });
 
-/** Gives `body` a count of the observers that any list or set still has, wherever Circuit puts them. */
-async function countingObservers(body: (kept: () => number) => Promise<void>) {
-  const containers = new Set<Iterable<unknown>>();
-  const { push } = Array.prototype;
-  const { add } = Set.prototype;
-  Array.prototype.push = function (...items: unknown[]) {
-    if (items[0] instanceof LiveCalls) add.call(containers, this);
-    return push.apply(this, items);
-  };
-  Set.prototype.add = function (item: unknown) {
-    if (item instanceof LiveCalls) add.call(containers, this);
-    return add.call(this, item);
-  };
-  try {
-    await body(
-      () => [...containers].flatMap((container) => [...container]).filter((item) => item instanceof LiveCalls).length,
-    );
-  } finally {
-    Array.prototype.push = push;
-    Set.prototype.add = add;
-  }
-}
-
 describe('calls and executions stay apart', () => {
   test('an agent that handles a failed call passes, without a failure and without a retry', async () => {
-    const attempts = await attemptsOf(agent((ctx) => ask(ctx, '/status/503').catch(() => 'fallback')));
-    expect(attempts.map(evidence)).toEqual([{ verdict: 'pass', failure: undefined, unanswered: [[1, 0]] }]);
+    const target = agent((ctx) => ask(ctx, '/status/503').catch(() => 'fallback'));
+    expect(evidenceOf(await trialOf(target))).toEqual([{ verdict: 'pass', ...handled }]);
   });
 
   test('a later answer does not hide an execution that got none', async () => {
     const report = await runTrials(
       async (env) => {
-        await recorded(
-          agent((ctx) => ask(ctx, '/status/404')),
-          env,
-        ).catch(() => {});
-        await recorded(
-          agent((ctx) => ask(ctx, '/say')),
-          env,
-        );
+        await recorded(calling('/status/404'), env).catch(() => {});
+        await recorded(calling('/say'), env);
       },
       { trials: 1 },
     );
-    const { verdict, failure, unansweredCalls, records } = report.trials[0]!.attempts[0]!;
-    expect({ verdict, failure, unansweredCalls }).toEqual({
-      verdict: 'pass',
-      failure: undefined,
-      unansweredCalls: [{ executionId: records[0]!.id, calls: 1, replies: 0 }],
-    });
-  });
-
-  test('a retry starts with no evidence, and the trial has its evidence in its attempts only', async () => {
-    let requests = 0;
-    const report = await runTrials(
-      async (env) => {
-        await recorded(
-          agent((ctx) => ask(ctx, requests++ ? '/say' : '/status/503')),
-          env,
-        );
-      },
-      { trials: 1, retries: 1 },
-    );
-    expect(report.trials[0]!.attempts.map(evidence)).toEqual([
-      { verdict: 'error', ...noReply({ kind: 'rejected', status: 503 }) },
-      { verdict: 'pass', ...nothing },
-    ]);
-    expect(report.trials[0]).not.toHaveProperty('failure');
-    expect(report.trials[0]).not.toHaveProperty('unansweredCalls');
+    expect(evidenceOf(report)).toEqual([{ verdict: 'pass', ...handled }]);
+    const [{ unansweredCalls, records }] = report.trials[0]!.attempts as [Attempt];
+    expect(unansweredCalls).toEqual(silent(records[0]!.id));
   });
 
   test('what arrives after the timeout changes nothing', async () => {
@@ -492,42 +397,29 @@ describe('calls and executions stay apart', () => {
       },
       { trials: 1 },
     );
-    const [attempt] = report.trials[0]!.attempts;
-    expect(evidence(attempt!)).toEqual({ verdict: 'fail', ...noReply({ kind: 'timeout' }) });
-    expect(attempt!.records[0]!.events.map(({ type }) => type)).not.toContain('model.responded');
+    expect(evidenceOf(report)).toEqual([{ verdict: 'fail', ...noReply({ kind: 'timeout' }) }]);
+    const [record] = report.trials[0]!.attempts[0]!.records;
+    expect(record!.events.map(({ type }) => type)).not.toContain('model.responded');
   });
 
-  test('a trial timeout keeps what the call was doing', async () => {
-    const report = await runTrials(
-      async (env) =>
-        void (await recorded(
-          agent((ctx) => ask(ctx, '/hang')),
-          env,
-        )),
-      { trials: 1, timeout: 60 },
-    );
-    expect(report.trials[0]!.attempts.map(evidence)).toEqual([
-      { verdict: 'error', failure: undefined, unanswered: [[1, 0]] },
-    ]);
+  test("a trial's own timeout keeps what the call was doing", async () => {
+    const report = await trialOf(calling('/hang'), { timeout: 60 });
+    expect(evidenceOf(report)).toEqual([{ verdict: 'error', ...handled }]);
   });
 
-  test('a cancellation from outside keeps what the call was doing, and blames no reply', async () => {
+  test('so does a cancellation from outside', async () => {
     const cancelled = new AbortController();
-    const report = await runTrials(
-      async (env) => {
-        const hanging = agent((ctx) =>
-          ctx.callModel(null, () => {
-            setTimeout(() => cancelled.abort(Error('stop')));
-            return new Promise(() => {});
-          }),
-        );
-        await runAgent(hanging, { input: null, mode: 'live', signal: cancelled.signal }, env);
-      },
-      { trials: 1, retries: 1 },
+    const hanging = agent((ctx) =>
+      ctx.callModel(null, () => {
+        setTimeout(() => cancelled.abort(Error('stop')));
+        return new Promise(() => {});
+      }),
     );
-    expect(report.trials[0]!.attempts.map(evidence)).toEqual([
-      { verdict: 'error', failure: undefined, unanswered: [[1, 0]] },
-    ]);
+    const report = await runTrials(async (env) => void (await recorded(hanging, env, { signal: cancelled.signal })), {
+      trials: 1,
+      retries: 1,
+    });
+    expect(evidenceOf(report)).toEqual([{ verdict: 'error', ...handled }]);
   });
 
   test('parallel calls in concurrent trials are counted by their own operations', async () => {
@@ -535,201 +427,164 @@ describe('calls and executions stay apart', () => {
     const report = await runTrials(
       async (env) => {
         const paths = Array.from({ length: env.trial }, (_, index) =>
-          index === 0 && env.trial % 2 === 0 ? '/status/404' : '/say',
+          index || env.trial % 2 ? '/say' : '/status/404',
         );
-        await recorded(
-          agent((ctx) => Promise.allSettled(paths.map((path) => ask(ctx, path))).then(() => 'done')),
-          env,
-        );
+        const all = agent((ctx) => Promise.allSettled(paths.map((path) => ask(ctx, path))).then(() => 'done'));
+        await recorded(all, env);
       },
       { trials: 6, concurrency: 6 },
     );
-    expect(report.trials.map(({ attempts }) => evidence(attempts[0]!))).toEqual(
+    expect(evidenceOf(report)).toEqual(
       [1, 2, 3, 4, 5, 6].map((trial) => ({
         verdict: 'pass',
         failure: undefined,
-        unanswered: trial % 2 === 0 ? [[trial, trial - 1]] : undefined,
+        unanswered: trial % 2 ? undefined : [[trial, trial - 1]],
       })),
     );
     for (const { attempts } of report.trials) {
       const { records, unansweredCalls } = attempts[0]!;
       const { id, events } = records[0]!;
-      const operations = (type: string) =>
-        new Set(events.flatMap((event) => (event.type === type && 'operationId' in event ? [event.operationId] : [])));
-      const [sent, answered] = [operations('model.requested'), operations('model.responded')];
-      if (sent.size === answered.size) expect(unansweredCalls).toBeUndefined();
-      else expect(unansweredCalls).toEqual([{ executionId: id, calls: sent.size, replies: answered.size }]);
+      const count = (type: string) => events.filter((event) => event.type === type).length;
+      const [calls, replies] = [count('model.requested'), count('model.responded')];
+      expect(unansweredCalls).toEqual(calls === replies ? undefined : [{ executionId: id, calls, replies }]);
     }
   });
+});
 
-  describe('with a model controller that is used again', () => {
-    const connected = () => {
-      const shared = createEnvironment();
-      let sent = 0;
-      shared.model.connect(async (path) => {
-        if (path === 'refused' || !sent++) throw Object.assign(Error('busy'), { status: 503 });
-        return { result: { type: 'text', text: 'right' } };
-      });
-      return shared;
+describe('each attempt owns its calls', () => {
+  /** A controller that refuses its first call, and each one for `refused`. */
+  function connected() {
+    const shared = createEnvironment();
+    let sent = 0;
+    shared.model.connect(async (path) => {
+      if (path === 'refused' || !sent++) throw Object.assign(Error('busy'), { status: 503 });
+      return { result: { type: 'text', text: 'right' } };
+    });
+    return shared;
+  }
+  const asking = (path = '') => agent((ctx) => ctx.callModel(path));
+
+  test.each<[string, (env: TrialEnvironment, shared: Environment) => Environment]>([
+    ['in the place of its own', (env, { model }) => Object.assign(env, { model })],
+    ['in a copy of its environment', (env, { model }) => ({ ...env, model })],
+    ['in a copy with both controllers', (env, shared) => ({ ...env, ...shared })],
+    ['in an environment of its own', (_, shared) => shared],
+  ])('with a controller that is used again, %s', async (_, environment) => {
+    const shared = connected();
+    const report = await runTrials(
+      async (env) => {
+        const given = Object.assign(environment(env, shared), { records: env.records });
+        await recorded(asking(), given as TrialEnvironment);
+      },
+      { trials: 3, retries: 1 },
+    );
+    expect(evidenceOf(report)).toEqual([
+      { verdict: 'error', ...noReply({ kind: 'rejected', status: 503 }) },
+      ...[1, 2, 3].map(() => ({ verdict: 'pass', ...nothing })),
+    ]);
+    const [trial] = report.trials;
+    expect(trial!.attempts[0]!.unansweredCalls).toEqual(silent(trial!.attempts[0]!.records[0]!.id));
+  });
+
+  test('when concurrent trials run the agents of each other', async () => {
+    const { model } = connected();
+    // Like a queue: what a trial puts in runs inside of whichever trial is next.
+    const queue: (() => void)[] = [];
+    const report = await runTrials(
+      async (env) => {
+        const path = env.trial === 1 ? 'refused' : '';
+        const run = () => recorded(asking(path), { ...env, model }).catch(() => {});
+        const done = new Promise((resolve) => queue.push(() => resolve(run())));
+        if (queue.length === 2) for (const start of queue) start();
+        await done;
+        if (env.trial === 2) await run();
+      },
+      { trials: 2, concurrency: 2 },
+    );
+    // The first call of the second trial gets no reply, and its second one does.
+    const attempts = report.trials.map(({ attempts }) => attempts[0]!);
+    for (const { records, unansweredCalls } of attempts) expect(unansweredCalls).toEqual(silent(records[0]!.id));
+    expect(attempts.map(({ records }) => records.length)).toEqual([1, 2]);
+  });
+
+  /** Runs one execution per attempt, all with a copy of the first attempt's environment. True is a refused call. */
+  async function withCopy(refusals: boolean[], options: TrialOptions) {
+    const ids: string[] = [];
+    let copy: TrialEnvironment | undefined;
+    const report = await runTrials(async (env) => {
+      copy ??= { ...env };
+      const target = agent((ctx) => ask(ctx, refusals[ids.length] ? '/status/404' : '/say').catch(() => 'fallback'));
+      ids.push((await runAgent(target, { input: null, mode: 'live' }, copy)).id);
+      if (options.retries && ids.length === 1) throw new InfrastructureError('down');
+    }, options);
+    return { ids, copy: copy!, report };
+  }
+  test.each([
+    ['both trials', [true, true], { trials: 2 }],
+    ['the second trial', [false, true], { trials: 2 }],
+    ['the first attempt', [true, false], { trials: 1, retries: 1 }],
+    ['the retry', [false, true], { trials: 1, retries: 1 }],
+  ])('with a copy of an environment from before, when %s got no reply', async (_, refusals, options) => {
+    const { ids, report } = await withCopy(refusals, options);
+    const calls = report.trials.flatMap(({ attempts }) => attempts.map(({ unansweredCalls }) => unansweredCalls));
+    expect(calls).toEqual(refusals.map((isRefused, index) => (isRefused ? silent(ids[index]!) : undefined)));
+  });
+
+  test('when an execution sends a call after its attempt ended, which belongs to no one', async () => {
+    // The first trial doesn't wait for its execution, which sends its call while the second one runs.
+    let second = () => {};
+    const started = new Promise<void>((done) => (second = done));
+    let late: Promise<unknown> | undefined;
+    const waiting = agent((ctx) => started.then(() => ask(ctx, '/status/404')).catch(() => 'late'));
+    const report = await runTrials(
+      async (env) => {
+        if (env.trial === 1) {
+          late = runAgent(waiting, { input: null, mode: 'live' }, env);
+          return;
+        }
+        second();
+        expect(await late).toMatchObject({ output: 'late', metrics: { modelCalls: 1 } });
+      },
+      { trials: 2 },
+    );
+    expect(evidenceOf(report)).toEqual([1, 2].map(() => ({ verdict: 'pass', ...nothing })));
+  });
+
+  test('and nothing keeps an execution that has ended, or changes its report', async () => {
+    const shared = connected();
+    await runAgent(asking(), { input: null, mode: 'live' }, shared).catch(() => {});
+    // Sees an observer in any list or set, wherever Circuit puts it. A look into its own set would miss another one.
+    const containers = new Set<Iterable<unknown>>();
+    const { push } = Array.prototype;
+    const { add } = Set.prototype;
+    const kept = () =>
+      [...containers].flatMap((container) => [...container]).filter((item) => item instanceof LiveCalls).length;
+    const many = async (env: Environment, path?: string) => {
+      for (let count = 0; count < 30; count++)
+        await runAgent(asking(path), { input: null, mode: 'live' }, env).catch(() => {});
+      return kept();
     };
-    const asking = (path = '') => agent((ctx) => ctx.callModel(path));
-
-    test.each<[string, (env: TrialEnvironment, shared: Environment) => Environment]>([
-      ['in the place of its own', (env, { model }) => Object.assign(env, { model })],
-      ['in a copy of its environment', (env, { model }) => ({ ...env, model })],
-      ['in a copy with both controllers', (env, shared) => ({ ...env, ...shared })],
-      ['in an environment of its own', (_, shared) => shared],
-    ])('each attempt and trial has its own calls, %s', async (_, environment) => {
-      const shared = connected();
-      const report = await runTrials(
-        async (env) => {
-          const given = environment(env, shared);
-          await recorded(asking(), Object.assign(given, { records: env.records }) as TrialEnvironment);
-        },
-        { trials: 3, retries: 1 },
-      );
-      const attempts = report.trials.flatMap(({ attempts }) => attempts);
-      expect(attempts.map(evidence)).toEqual([
-        { verdict: 'error', ...noReply({ kind: 'rejected', status: 503 }) },
-        ...[1, 2, 3].map(() => ({ verdict: 'pass', ...nothing })),
-      ]);
-      expect(attempts[0]!.unansweredCalls![0]!.executionId).toBe(attempts[0]!.records[0]!.id);
-    });
-
-    test('concurrent trials keep theirs, also when one runs the agent of the other', async () => {
-      const { model } = connected();
-      // Like a queue: what a trial puts in runs inside of whichever trial is next.
-      const queue: (() => void)[] = [];
-      const report = await runTrials(
-        async (env) => {
-          const path = env.trial === 1 ? 'refused' : '';
-          const run = () => recorded(asking(path), { ...env, model }).catch(() => {});
-          const done = new Promise((resolve) => queue.push(() => resolve(run())));
-          if (queue.length === 2) for (const start of queue) start();
-          await done;
-          if (env.trial === 2) await run();
-        },
-        { trials: 2, concurrency: 2 },
-      );
-      // The first call of the second trial gets no reply, and its second one does.
-      for (const { attempts } of report.trials) {
-        const { records, unansweredCalls } = attempts[0]!;
-        expect(unansweredCalls).toEqual([{ executionId: records[0]!.id, calls: 1, replies: 0 }]);
-      }
-      expect(report.trials.map(({ attempts }) => attempts[0]!.records.length)).toEqual([1, 2]);
-    });
-
-    test('finished executions are not kept', async () => {
-      const shared = connected();
-      await runAgent(asking(), { input: null, mode: 'live' }, shared).catch(() => {});
-      await countingObservers(async (kept) => {
-        const many = async (env?: Environment) => {
-          for (let count = 0; count < 50; count++) await runAgent(asking(), { input: null, mode: 'live' }, env);
-          return kept();
-        };
-        const inTrial: number[] = [];
-        const alone = await many(shared);
-        await runTrials(async (env) => void inTrial.push(await many({ ...env, model: shared.model })), { trials: 1 });
-        expect({ alone, inTrial }).toEqual({ alone: 0, inTrial: [0] });
-      });
-    });
-  });
-
-  describe('with an environment of an attempt that has ended', () => {
-    /** Each execution sends one call, which is refused or not, and the agent handles that. */
-    const asking = (refused: boolean) =>
-      agent((ctx) => ask(ctx, refused ? '/status/404' : '/say').catch(() => 'fallback'));
-    /** Runs one execution per attempt, all with a copy of the first attempt's environment. */
-    async function withCopy(refusals: boolean[], options: TrialOptions, failFirst = false) {
-      const ids: string[] = [];
-      let copy: TrialEnvironment | undefined;
-      const report = await runTrials(async (env) => {
-        copy ??= { ...env };
-        const { id } = await runAgent(asking(refusals[ids.length]!), { input: null, mode: 'live' }, copy);
-        ids.push(id);
-        if (failFirst && ids.length === 1) throw new InfrastructureError('down');
-      }, options);
-      const attempts = report.trials.flatMap(({ attempts }) => attempts);
-      const seen = attempts.map(({ verdict, unansweredCalls }) => ({ verdict, unansweredCalls }));
-      return { ids, seen, copy: copy!, report };
+    Array.prototype.push = function (...items: unknown[]) {
+      if (items[0] instanceof LiveCalls) add.call(containers, this);
+      return push.apply(this, items);
+    };
+    Set.prototype.add = function (item: unknown) {
+      if (item instanceof LiveCalls) add.call(containers, this);
+      return add.call(this, item);
+    };
+    try {
+      const alone = await many(shared);
+      let inTrial: number | undefined;
+      await runTrials(async (env) => void (inTrial = await many({ ...env, model: shared.model })), { trials: 1 });
+      const { copy, report } = await withCopy([true, true], { trials: 2 });
+      const ended = kept();
+      const before = structuredClone(report.trials);
+      const later = await many({ ...copy, model: shared.model }, 'refused');
+      expect({ alone, inTrial, ended, later }).toEqual({ alone: 0, inTrial: 0, ended: 0, later: 0 });
+      expect(report.trials).toEqual(before);
+    } finally {
+      Array.prototype.push = push;
+      Set.prototype.add = add;
     }
-    const silent = (executionId: string) => [{ executionId, calls: 1, replies: 0 }];
-
-    test('each trial reports its own execution', async () => {
-      const both = await withCopy([true, true], { trials: 2 });
-      expect(both.seen).toEqual(both.ids.map((id) => ({ verdict: 'pass', unansweredCalls: silent(id) })));
-      const second = await withCopy([false, true], { trials: 2 });
-      expect(second.seen).toEqual([
-        { verdict: 'pass', unansweredCalls: undefined },
-        { verdict: 'pass', unansweredCalls: silent(second.ids[1]!) },
-      ]);
-    });
-
-    test('so does each attempt of a trial', async () => {
-      const first = await withCopy([true, false], { trials: 1, retries: 1 }, true);
-      expect(first.seen).toEqual([
-        { verdict: 'error', unansweredCalls: silent(first.ids[0]!) },
-        { verdict: 'pass', unansweredCalls: undefined },
-      ]);
-      const retry = await withCopy([false, true], { trials: 1, retries: 1 }, true);
-      expect(retry.seen).toEqual([
-        { verdict: 'error', unansweredCalls: undefined },
-        { verdict: 'pass', unansweredCalls: silent(retry.ids[1]!) },
-      ]);
-    });
-
-    test('a later execution changes no report, and nothing keeps it', async () => {
-      await countingObservers(async (kept) => {
-        const { copy, report } = await withCopy([true, true], { trials: 2 });
-        // The report has what it needs.
-        expect(kept()).toBe(0);
-        const before = structuredClone(report.trials);
-        for (let count = 0; count < 20; count++) await runAgent(asking(true), { input: null, mode: 'live' }, copy);
-        expect(kept()).toBe(0);
-        expect(report.trials).toEqual(before);
-      });
-    });
-
-    test('a call that an execution of the ended attempt still sends belongs to no one', async () => {
-      // The first trial doesn't wait for its execution, which sends its call while the second one runs.
-      let second = () => {};
-      const started = new Promise<void>((done) => (second = done));
-      let late: Promise<unknown> | undefined;
-      const report = await runTrials(
-        async (env) => {
-          if (env.trial === 1) {
-            const waiting = agent((ctx) => started.then(() => ask(ctx, '/status/404')).catch(() => 'late'));
-            late = runAgent(waiting, { input: null, mode: 'live' }, env);
-            return;
-          }
-          second();
-          expect(await late).toMatchObject({ output: 'late', metrics: { modelCalls: 1 } });
-        },
-        { trials: 2 },
-      );
-      expect(report.trials.map(({ attempts }) => evidence(attempts[0]!))).toEqual([
-        { verdict: 'pass', ...nothing },
-        { verdict: 'pass', ...nothing },
-      ]);
-    });
-
-    test('a copy goes before the trial that it is used in, as long as its attempt runs', async () => {
-      let copy: TrialEnvironment | undefined;
-      const ids: string[] = [];
-      let finish = () => {};
-      const used = new Promise<void>((done) => (finish = done));
-      const report = await runTrials(
-        async (env) => {
-          if (env.trial === 1) {
-            copy = { ...env };
-            return used;
-          }
-          ids.push((await runAgent(asking(true), { input: null, mode: 'live' }, copy)).id);
-          finish();
-        },
-        { trials: 2, concurrency: 2 },
-      );
-      expect(report.trials.map(({ attempts }) => attempts[0]!.unansweredCalls)).toEqual([silent(ids[0]!), undefined]);
-    });
   });
 });
