@@ -70,10 +70,52 @@ const choose = (name: string) => async (input: Choice, signal: AbortSignal) => {
 };
 model.connect(choose('local'));
 model.connect((): ModelReply => ({ result: { type: 'text', text: 'ok' } }));
+// The parameters have their types too when the reply has none.
+declare const opaque: () => Promise<unknown>;
+model.connect(async (input, signal) => {
+  const inferred: AbortSignal = signal;
+  // @ts-expect-error the input is unknown until the provider checks it
+  input.messages;
+  return inferred.aborted ? undefined : opaque();
+});
 // @ts-expect-error a provider is a function
 model.connect('provider');
 // @ts-expect-error a number is no reply
 model.connect(async () => 42);
+// @ts-expect-error neither is an object that can't have a result
+model.connect(async () => ({ text: 'ok' }));
+`,
+    // Each of these compiled with 1.0.0 and works, so it stays without errors.
+    'compatible.ts': `import { createEnvironment, type ModelReply } from '${packageName}';
+const { model } = createEnvironment();
+interface Choice { messages: string[] }
+declare const replies: {
+  opaque(): Promise<unknown>;
+  narrowed(input: Choice, signal?: AbortSignal | null): Promise<unknown>;
+  object(): Promise<object>;
+  record(): Promise<Record<string, unknown>>;
+  perhaps(): Promise<ModelReply | undefined>;
+  optional(): Promise<{ result?: ModelReply['result'] }>;
+  thenable(): PromiseLike<ModelReply>;
+  untyped(): any;
+  throws(): never;
+  // Like the AbortSignal of a package, which isn't the one of the platform.
+  signal(input: unknown, signal: { aborted: boolean; dispatchEvent(event: { own: true }): boolean }): Promise<ModelReply>;
+};
+for (const again of [
+  model.connect(replies.opaque),
+  model.connect(replies.narrowed),
+  model.connect(replies.object),
+  model.connect(replies.record),
+  model.connect(replies.perhaps),
+  model.connect(replies.optional),
+  model.connect(replies.thenable),
+  model.connect(replies.untyped),
+  model.connect(replies.throws),
+  model.connect(replies.signal),
+]) again.respondWithText('ok');
+const stored: Parameters<typeof model.connect>[0] = replies.opaque;
+model.connect(stored);
 `,
   };
   // The example that wraps a client gets its types from another entry point, so it has a check of its own.
@@ -81,7 +123,7 @@ model.connect(async () => 42);
     files[name] = await readFile(join(root, 'examples/model-acceptance', name), 'utf8');
   files['node.d.ts'] = 'declare const process: { env: Record<string, string | undefined> };';
   for (const [name, source] of Object.entries(files)) await writeFile(join(dir, name), source);
-  for (const include of [['guide.ts'], ['providers.ts'], ['roomie.ts', 'node.d.ts']]) {
+  for (const include of [['guide.ts'], ['providers.ts'], ['compatible.ts'], ['roomie.ts', 'node.d.ts']]) {
     await writeFile(join(dir, 'tsconfig.live.json'), JSON.stringify({ extends: './tsconfig.json', include }));
     run(tsc, ['-p', 'tsconfig.live.json'], dir);
   }
@@ -165,6 +207,16 @@ test('deprecated criterion', async ({ run }) => {
   };
   await expect(await run(() => 'yes', { input: null })).toSatisfy('Answers', evaluator);
 });
+test('opaque live provider', { mode: 'live' }, async ({ run, model }) => {
+  const provider = async (): Promise<unknown> => ({ result: { type: 'text', text: 'ok' } });
+  model.connect(provider);
+  const agent = defineAdapter<null, unknown>({
+    name: 'opaque',
+    capabilities: { tools: 'unavailable', models: 'complete', live: true },
+    execute: (_, context) => context.callModel('hi'),
+  });
+  expect((await run(agent, { input: null })).output).toEqual({ type: 'text', text: 'ok' });
+});
 test('installed package fails', () => { expect(1).toBe(2); });
 test('insufficient coverage', async ({run}) => { expect(await run(()=>'yes',{input:null})).not.toHaveCalledTool('missing'); });
 test('application error', async ({run}) => { await run(()=>{throw Error('Bearer hidden-secret')},{input:null}); });
@@ -185,13 +237,19 @@ test('trial override', async ({run}) => {
   const tsc = join(dir, 'node_modules', 'typescript', 'bin', 'tsc');
   run(tsc, ['-p', 'tsconfig.json'], dir);
   await liveProviders(dir, tsc);
-  console.log("The guide's live provider, narrowed ones and the wrapped client compiled, and wrong ones did not.");
+  console.log(
+    "The guide's live provider, the ones that 1.0.0 accepted and the wrapped client compiled, and wrong ones did not.",
+  );
   const passed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package passes'], dir);
   if (!passed.includes('installed package passes') && !passed.includes('1 passed'))
     throw new Error(`Passing test was not reported:\n${passed}`);
   const failed = run(npx, ['--no-install', 'circuit', 'test', '-t', 'installed package fails'], dir, 1);
   if (!failed.includes('installed package fails')) throw new Error(`Failing assertion was not reported:\n${failed}`);
   run(npx, ['--no-install', 'circuit', 'test', '-t', 'deprecated criterion'], dir);
+  assert.match(
+    run(npx, ['--no-install', 'circuit', 'test', '-t', 'opaque live provider'], dir),
+    /PASS opaque live provider/,
+  );
   const cli = join(dir, 'node_modules', packageName, 'dist', 'cli.js');
   const invoke = (args, code = 0) => run(cli, args, dir, code);
   const invokeJson = (args, code = 0) => parseStdout(spawnNode(cli, args, dir, code));

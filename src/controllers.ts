@@ -140,17 +140,36 @@ export interface ModelReply {
 type ModelHandler<T> = (input: unknown, signal: AbortSignal) => MaybePromise<T>;
 /**
  * What `connect` accepts. It's written as a method, because only the parameters of a method can be narrower:
- * a provider may name the input that its own agent sends. The reply is open, as for `respond`, because a
- * function of its own returns `type: string`. It's checked when it arrives.
+ * a provider may name the input that its own agent sends.
  */
-type LiveProvider = {
-  call(input: unknown, signal: AbortSignal): MaybePromise<{ result: unknown; usage?: unknown }>;
-}['call'];
+type LiveProvider<R> = { call(input: unknown, signal: AbortSignal): R }['call'];
+/** The reply is open, as for `respond`, because a function of its own returns `type: string`. It's checked when it arrives. */
+type LiveReply = { result: unknown; usage?: unknown };
+/**
+ * Whether a declared type leaves room for a reply. `unknown`, `object` or `ModelReply | undefined` does, and so
+ * does a provider that always throws. A number or `{ text: string }` doesn't.
+ */
+type CanReply<R> = [R] extends [never]
+  ? true
+  : R extends { result: unknown }
+    ? true
+    : R extends PromiseLike<infer T>
+      ? CanReply<T>
+      : { result: any; usage?: any } extends R
+        ? true
+        : false;
+/** Takes nothing away from a provider that can reply, and leaves nothing of another one. */
+type IfReply<R> = true extends CanReply<R> ? unknown : never;
 export class ModelController {
   private queue: ModelHandler<ModelReply>[] = [];
   private provider?: ModelHandler<ModelReply>;
   // Not the type of the private field: declarations leave that out, which made this parameter `any`.
-  connect(provider: LiveProvider) {
+  connect(provider: LiveProvider<MaybePromise<LiveReply>>): this;
+  /** For a provider whose type says less than what it returns, such as `Promise<unknown>`. */
+  connect<R>(provider: LiveProvider<R> & IfReply<R>): this;
+  /** For one that names parameters of its own, such as the `AbortSignal` of a package. */
+  connect<R>(provider: ((...args: any[]) => R) & IfReply<R>): this;
+  connect(provider: LiveProvider<unknown>) {
     this.provider = provider as ModelHandler<ModelReply>;
     return this;
   }
