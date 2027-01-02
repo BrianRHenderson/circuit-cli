@@ -1,5 +1,5 @@
 import { redactMatcher, redactRecord } from './redaction.js';
-import { noteMismatches, notePartialMatch } from './assertion-mismatch.js';
+import { noteMismatches } from './assertion-mismatch.js';
 import { assertionScope } from './assertion-scope.js';
 import { expect } from 'vitest';
 import { describeExpected, isAsymmetric, type AsymmetricMatcher } from './asymmetric.js';
@@ -170,11 +170,6 @@ function metric(key: keyof Execution['metrics']) {
     );
   };
 }
-/** On a conversation only the latest turn counts, so an earlier turn's value is never mistaken for the current one. */
-function latestState(value: Subject, name: string) {
-  const record = runs(value).at(-1);
-  return { record, entry: record?.state?.find((s) => s.name === name) };
-}
 const builtins = {
   toMatchSchema: matchSchema,
   toHaveCalledTool(value: Subject, name: string) {
@@ -283,7 +278,10 @@ const builtins = {
     );
   },
   toHaveState(value: Subject, name: string, expected: unknown) {
-    const { record, entry } = latestState(value, name);
+    // On a conversation only the latest turn counts, so an earlier turn's value is never mistaken
+    // for the current one.
+    const record = runs(value).at(-1),
+      entry = record?.state?.find((s) => s.name === name);
     if (!record || !entry)
       throw Error(
         'No state named ' +
@@ -426,11 +424,6 @@ const meetCriterion = wrap('toMeetCriterion', builtins.toMeetCriterion, isCritic
 expect.extend({
   ...Object.fromEntries(Object.entries(builtins).map(([name, fn]) => [name, wrap(name, fn)])),
   toMeetCriterion: meetCriterion,
-});
-notePartialMatch('toHaveState', (subject, [name, expected]) => {
-  const { record, entry } = latestState(subject as Subject, name as string);
-  if (!entry || record?.provenance.redacted) return undefined;
-  return { path: [entry.name], actual: entry.value, expected, accepts: subset };
 });
 let warnedToSatisfy = false;
 // Vitest has its own toSatisfy(predicate, message?). Circuit's judge matcher used the same name

@@ -18,8 +18,6 @@ import { hasMask, redact, redactMatcher, type Redaction } from './redaction.js';
 type Matcher = (this: object, ...args: unknown[]) => unknown;
 type Path = Mismatch['path'];
 type Compare = 'toEqual' | 'toStrictEqual' | 'toMatchObject';
-/** Whether a matcher accepts one value, or a part of one. */
-type Accepts = (actual: unknown, expected: unknown) => boolean;
 
 const nothing = Symbol('nothing');
 interface Difference {
@@ -56,25 +54,18 @@ function withProperty(target: object, prototype: object | null, key: string, val
   return Object.create(prototype, properties) as object;
 }
 
-/** One of Vitest's matchers, as a question. */
-const asking =
-  (matcher: Matcher): Accepts =>
-  (actual, expected) => {
-    try {
-      matcher.call(new chai.Assertion(actual), expected);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-/** Looks for the first difference between two values that `accepts` refuses. `method` says what counts as one. */
-function findDifference(method: Compare, accepts: Accepts, actual: unknown, expected: unknown): Difference {
+/** Looks for the first difference between two values that `method` says don't match. */
+function findDifference(method: Compare, matcher: Matcher, actual: unknown, expected: unknown): Difference {
   let left = MAX_COMPARISONS;
   function matches(a: unknown, e: unknown) {
     if (Object.is(a, e)) return true;
     left--;
-    return accepts(a, e);
+    try {
+      matcher.call(new chai.Assertion(a), e);
+      return true;
+    } catch {
+      return false;
+    }
   }
   function look(a: unknown, e: unknown, path: Path): Difference {
     const inside =
@@ -154,7 +145,7 @@ function differenceOf(name: string, matchers: Record<Compare, Matcher>, actual: 
     case 'toEqual':
     case 'toStrictEqual':
     case 'toMatchObject':
-      return findDifference(name, asking(matchers[name]), actual, first);
+      return findDifference(name, matchers[name], actual, first);
     case 'toHaveProperty': {
       if (args.length < 2) return undefined;
       const start = propertyPath(actual, first);
@@ -164,7 +155,7 @@ function differenceOf(name: string, matchers: Record<Compare, Matcher>, actual: 
           return { path: start, expected: second, actual: nothing } satisfies Difference;
         value = (value as Record<string | number, unknown>)[step];
       }
-      const found = findDifference('toEqual', asking(matchers.toEqual), value, second);
+      const found = findDifference('toEqual', matchers.toEqual, value, second);
       return { ...found, path: [...start, ...found.path] };
     }
     case 'toHaveLength':
@@ -264,71 +255,33 @@ const names = ['toEqual', 'toStrictEqual', 'toMatchObject', 'toHaveProperty', 't
 const trials = Symbol.for('circuit-cli.mismatch.trials');
 type FindTrial = () => { redaction?: Redaction } | undefined;
 
-/** Makes one matcher note what `find` says it compared, when it fails in a trial. Nothing else about it changes. */
-function noteOn(
-  prototype: object,
-  name: string,
-  findTrial: FindTrial,
-  find: (actual: unknown, args: unknown[], error: unknown) => Difference | undefined,
-) {
-  chai.util.overwriteMethod(prototype, name, (original: Matcher) => {
-    return function (this: object, ...args: unknown[]) {
-      try {
-        return original.apply(this, args);
-      } catch (error) {
-        const trial = findTrial();
-        // A negated matcher fails because nothing differs.
-        if (trial && !chai.util.flag(this, 'negate'))
-          try {
-            const difference = find(chai.util.flag(this, 'object'), args, error);
-            const mismatch = difference && toMismatch(name, difference, trial.redaction);
-            if (mismatch) noteMismatch(error, mismatch);
-          } catch {
-            // Whatever stops the search, the failure itself is what the test has to see.
-          }
-        throw error;
-      }
-    };
-  });
-}
-const currentTrial: FindTrial = () => trialScope.getStore() && { redaction: assertionScope.getStore()?.redaction };
-
-/** For Vitest's own matchers. */
+/** Makes the matchers note what they compared when they fail. Nothing else about them changes. */
 export function noteMismatches() {
   const prototype = chai.Assertion.prototype as unknown as Record<string | symbol, unknown>;
+  const findTrial: FindTrial = () => trialScope.getStore() && { redaction: assertionScope.getStore()?.redaction };
   const others = prototype[trials] as FindTrial[] | undefined;
-  if (others) return void others.push(currentTrial);
-  const copies = [currentTrial];
+  if (others) return void others.push(findTrial);
+  const copies = [findTrial];
   Object.defineProperty(prototype, trials, { value: copies });
   const matchers = Object.fromEntries(names.map((name) => [name, prototype[name]])) as Record<string, Matcher>;
-  const findTrial = () => copies.map((find) => find()).find((found) => found);
   for (const name of names)
-    noteOn(prototype, name, findTrial, (actual, args) => differenceOf(name, matchers, actual, args));
-}
-
-/** What a partial match of Circuit's own compared, and its rule for a part of it. */
-export interface PartialMatch {
-  /** Where `actual` is, such as the name of a state. */
-  path: Path;
-  actual: unknown;
-  expected: unknown;
-  accepts: Accepts;
-}
-/**
- * For a matcher that `expect.extend` has just added. Each copy of Circuit adds its own, so this doesn't look for
- * another copy. `compared` gives nothing when the failure wasn't about the two values.
- */
-export function notePartialMatch(
-  name: string,
-  compared: (subject: unknown, args: unknown[]) => PartialMatch | undefined,
-) {
-  noteOn(chai.Assertion.prototype, name, currentTrial, (subject, args, error) => {
-    // Any other error is about the check, such as evidence that it can't read.
-    if ((error as Error).constructor.name !== 'JestExtendError') return undefined;
-    const match = compared(subject, args);
-    // A matcher inside the expected value can answer differently the second time.
-    if (!match || match.accepts(match.actual, match.expected)) return undefined;
-    const found = findDifference('toMatchObject', match.accepts, match.actual, match.expected);
-    return { ...found, path: [...match.path, ...found.path] };
-  });
+    chai.util.overwriteMethod(prototype, name, (original: Matcher) => {
+      return function (this: object, ...args: unknown[]) {
+        try {
+          return original.apply(this, args);
+        } catch (error) {
+          const trial = copies.map((find) => find()).find((found) => found);
+          // A negated matcher fails because nothing differs.
+          if (trial && !chai.util.flag(this, 'negate'))
+            try {
+              const difference = differenceOf(name, matchers, chai.util.flag(this, 'object'), args);
+              const mismatch = difference && toMismatch(name, difference, trial.redaction);
+              if (mismatch) noteMismatch(error, mismatch);
+            } catch {
+              // Whatever stops the search, the failure itself is what the test has to see.
+            }
+          throw error;
+        }
+      };
+    });
 }

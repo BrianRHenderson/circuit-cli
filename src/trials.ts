@@ -47,7 +47,7 @@ export interface Attempt {
   critical: boolean;
   error?: string;
   /**
-   * Where a failed Vitest matcher or `toHaveState` saw the first difference at that time, redacted. `error` has the matcher's message,
+   * Where a failed Vitest matcher saw the first difference at that time, redacted. `error` has the matcher's message,
    * which can shorten both values until they look the same. Absent when no part of a value is to blame.
    */
   mismatch?: Mismatch;

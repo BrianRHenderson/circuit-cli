@@ -40,14 +40,6 @@ Twelve trials of the Pantry app ended in the app's own 20-second limit and were 
 - **A generic helper with an open reply type is refused.** `<T>(call: () => Promise<T>) => model.connect(call)` compiled with 1.0.0. TypeScript can't know that such a `T` isn't a number, and a number has to be refused. The maintainer accepted this one break in a patch, because the form is rare and `T extends { result: unknown }` fixes it in the helper. The maintainer accepted the same for `T extends ModelReply | undefined`, as that `T` could be only `undefined`, which has to be refused alone. A provider that isn't generic and returns `ModelReply | undefined` is accepted, because a reply is always possible there. A bound that always leaves room for a `result` works. **Rejected:** a provider type that accepts any reply, which breaks nothing and finds a reply that can't work only when a live run calls it.
 - **The check runs on the package.** The source has the right type without the fix, so only `scripts/packed-consumer.mjs` can see this fault. It compiles the block from the guide itself.
 
-## 2027-01-01: `toHaveState` says where the state differs (1.0.1)
-
-One changed hour in a week of seven blocks was buried in two long JSON values ([#127](https://github.com/BrianRHenderson/circuit-cli/issues/127)). This adds one matcher to [A failed check says what differs](#2026-12-30-a-failed-check-says-what-differs-100-rc5), whose rules hold: the matcher decides what a difference is, redaction comes first, and no difference is better than a wrong one.
-
-- **It uses the same search and the same `mismatch` field,** with the matcher's own rule for a partial match. The place starts with the name of the state, so a rule for that name masks it. **Rejected:** a second search for Circuit's matchers, which could disagree with the matcher.
-- **Only `toHaveState`.** `toHaveToolResult` and `toHaveCalledToolWith` look for one call that fits among several, so no single value differs.
-- **A difference that is cut doesn't keep trials apart here.** The finding next to it has both values in full, and that is what the comparison of trials reads.
-
 ## 2026-12-30: Fewer checks on a pull request (1.0.0-rc.5)
 
 - **The Node versions other than 22 share a job, one after the other.** Each job is a line on the pull request, and nine lines hid which ones matter. Windows takes as long as these versions together, so nobody waits longer. A failed version doesn't stop the next one, and the job names it. **Rejected:** testing fewer versions, and a job that only sums up the others, which adds a line.

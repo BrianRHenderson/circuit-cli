@@ -33,9 +33,7 @@ function failureOf({ verdict, critical, attempts }: TrialOutcome): string | unde
   // A mask can take the place of a part that is read here. The comparison has the field as it is, so it sees the mask.
   const difference = readableMismatch(mismatch);
   const isExplained = !!difference || failed.some(({ explanation }) => error?.includes(explanation));
-  // A finding of the same matcher has the whole values.
-  const isWhole = !isCut(difference) || failed.some(({ matcher }) => matcher === difference?.matcher);
-  if (!isExplained || !isWhole || failed.some(({ evaluation }) => evaluation)) return undefined;
+  if (!isExplained || isCut(difference) || failed.some(({ evaluation }) => evaluation)) return undefined;
   const failure = {
     critical,
     error,

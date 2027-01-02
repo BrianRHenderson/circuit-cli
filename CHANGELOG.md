@@ -5,7 +5,6 @@
 ### Added
 
 - Reports say [when the live model gave no reply](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#when-the-model-doesn-t-reply), so that a timeout or a refused call isn't read as a wrong answer. The terminal and JUnit name the trial, also when the test passes at its `minPassRate` or the agent answered with a fallback. They say whether the call was rejected, couldn't connect or timed out. The JSON report has it as the optional fields `failure` and `unansweredCalls` of attempts. Its version stays 2. Verdicts, retries, budgets and exit codes are the same.
-- A failed `toHaveState` shows [the first difference](https://brianrhenderson.github.io/circuit-cli/guide/assertions#what-a-failed-check-shows), such as `schedule.blocks[3].hour`, as other matchers have since 1.0.0. It's redacted, and it's in the reports as `mismatch`.
 
 ### Changed
 

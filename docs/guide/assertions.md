@@ -126,10 +126,10 @@ Trials 1, 2, 3 fail expected { status: 'available', …(4) } to match object { s
 ```
 
 - The property is counted from the value that you gave to `expect`. "First" is in the order in which your test names the properties. After them come those that only the agent has. In a partial match, those are no difference.
-- `toEqual`, `toStrictEqual`, `toMatchObject`, `toHaveProperty` with a value, `toHaveLength` and `toBe` have it, also inside a script or a mock. With `toBe`, two objects don't. After any other matcher except `toHaveState`, a negated one or your own, you see its message as before.
+- `toEqual`, `toStrictEqual`, `toMatchObject`, `toHaveProperty` with a value, `toHaveLength` and `toBe` have it, also inside a script or a mock. With `toBe`, two objects don't. After any other matcher, a negated one or your own, you see its message as before.
 - The values are those from the moment when the check failed, also when a `finally` or the agent changes them afterwards.
 - Long values are cut. The JSON report has the same difference as [`mismatch`](/guide/ci#reading-a-report-in-a-script), and the evidence file has the whole run.
-- Circuit's own matchers print what they expected and observed in full. `toHaveState` shows the first difference too, because one wrong field is hard to find in a large state. Its place starts with the name of the state, such as `schedule.blocks[3].hour`, and only what your test names can differ. After a count that didn't fit, `toHaveCalledToolTimes` and `toHaveToolCallsAtMost` list the calls that they counted.
+- Circuit's own matchers print what they expected and observed in full. After a count that didn't fit, `toHaveCalledToolTimes` and `toHaveToolCallsAtMost` list the calls that they counted.
 
 Several [trials that failed alike](/guide/trials#trials-that-failed-alike) are shown once.
 

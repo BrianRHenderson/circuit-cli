@@ -326,7 +326,7 @@ They cover every attempt of every trial, retries included. The agent's numbers d
 
 An attempt that failed because a value couldn't be recorded has `evidenceError`, with the `path`, `reason` and `hint` from the [error](/reference/errors#executionerror). It never has the value.
 
-An attempt that ended with a failed Vitest matcher or `toHaveState` can have `mismatch`, the [first difference](/guide/assertions#what-a-failed-check-shows) that the matcher saw:
+An attempt that ended with a failed Vitest matcher can have `mismatch`, the [first difference](/guide/assertions#what-a-failed-check-shows) that the matcher saw:
 
 ```json
 {
