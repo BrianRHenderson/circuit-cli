@@ -443,12 +443,16 @@ const isAnswered = ({ mode, events }) => mode === 'live' && events.some(({ type 
 
 const report = await loadReport('reports/circuit.json');
 const cases = report.cases.filter(({ verdict }) => verdict !== 'skip');
-const unproven = cases.flatMap(({ name, trials, counts }) => [
+const unproven = cases.flatMap(({ id, name, trials, counts }) => [
   ...trials
     .filter(({ attempts }) => {
       // The last attempt decides. Earlier ones were outages that Circuit retried.
-      const { records } = attempts.at(-1);
-      return !records.length || !records.every(isAnswered);
+      const { trialId, records, failure, unansweredCalls = [] } = attempts.at(-1);
+      // A test can add the record of another test, for reference. That one has other IDs.
+      const isOwn = (record) => record.testId === id && record.trialId === trialId;
+      // A run that isn't in the records can still have left a call without any reply.
+      const isSilent = [failure, ...unansweredCalls].some((call) => call?.replies === 0);
+      return isSilent || !records.some(isOwn) || !records.every(isAnswered);
     })
     .map(({ trial }) => `${name}, trial ${trial}`),
   ...(trials.length && !counts.missing ? [] : [`${name}, not every trial ran`]),
@@ -460,7 +464,12 @@ if (unproven.length) {
 }
 ```
 
-It looks for a reply in the [records](/guide/execution-records), and doesn't take a missing `unansweredCalls` for one. That field is also missing when the agent sent no call, when a budget refused it, when your redaction masks the name and in reports from before 1.0.1. A trial needs at least one reply in each of its runs. One that got an error first and then an answer has it.
+It looks for a reply in the [records](/guide/execution-records), and doesn't take a missing `unansweredCalls` for one. That field is also missing when the agent sent no call, when a budget refused it, when your redaction masks the name and in reports from before 1.0.1. What it accepts:
+
+- The last attempt has a run of its own with a reply. A record that the test added, from another test or from `runAgent`, doesn't count as one.
+- Each run in the attempt has at least one reply, also the added ones. A run that got an error first and then an answer has it. One answered run doesn't make up for a silent one.
+
+It can't see a run that left nothing in the report. What you start with `runAgent` in place of `run` isn't in the records, and only `unansweredCalls` and `failure` show that its call got no reply. Without them, such as in a report from before 1.0.1 or when your redaction masks them, or when that run sent no call at all, the check doesn't notice it. Use `run`, or add the record to `records`.
 
 The check is stricter than Circuit's verdict and doesn't change it, so keep the exit code of `circuit test` too. Give it a report of live evaluations only. It also names a test that runs no agent, or runs one in mock mode, and an agent whose calls [don't go through Circuit](/guide/live-mode#when-the-model-doesn-t-reply). It can't tell where the provider function got its text. If yours returns a fallback itself, that counts as a reply.
 
