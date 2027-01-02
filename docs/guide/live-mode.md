@@ -183,12 +183,12 @@ The `NOTE` names each trial with an execution that got no live reply at all. It'
 | `timed out, cause unknown` | The execution's `timeout` ended while a call waited, or the call's error is a timeout by its type or code. The server may be loading a model, busy or stuck. Circuit can't tell which |
 | `failed, cause unknown` | The call's error has none of these. Its message proves nothing, so Circuit doesn't guess from it |
 
-None of this changes a verdict, a retry or an exit code. With `minPassRate: 0.95`, 19 of 20 trials pass the test, whether the last one was wrong or silent. To require a reply in every trial, [check the JSON report](/guide/ci#requiring-a-reply-in-every-trial).
+None of this changes a verdict, a retry or an exit code. With `minPassRate: 0.95`, 19 of 20 trials pass the test, whether the last one was wrong or silent. To require a reply in every trial, [look for one in the records](/guide/ci#requiring-a-reply-in-every-trial). A report without a `NOTE` doesn't prove it, because an agent that sent no call has none.
 
 Two limits:
 
 - Circuit sees the live calls that go through it, as [above](#when-the-provider-is-down). It doesn't see calls that your agent sends itself, and a judge's calls aren't included.
-- A call has its reply once the provider function returns. If that function throws because it can't use what the server sent, the call counts as one without a reply.
+- A call has its reply once the provider function returns. If that function throws because it can't use what the server sent, the call counts as one without a reply. If it returns a text of its own, that counts as a reply.
 
 `--verbose` also shows attempts before a retry, and executions where only some of the calls got a reply.
 

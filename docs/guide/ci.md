@@ -433,23 +433,36 @@ A case has `disagreements` when one of its verdicts contradicts the rest of it, 
 
 ### Requiring a reply in every trial
 
-A trial in which the model never answered counts as failed, and `minPassRate` can [absorb it](/guide/live-mode#when-the-model-doesn-t-reply). If your evaluation is only complete with an answer in every trial, check that after the run:
+A trial in which the model never answered counts as failed, and `minPassRate` can [absorb it](/guide/live-mode#when-the-model-doesn-t-reply). A trial can also pass without the model, with a fallback of your agent. If your evaluation is only complete with an answer in every trial, check that after the run:
 
 ```js [every-trial-answered.mjs]
 import { loadReport } from 'circuit-cli/report';
 
+// A live run has this event only after a model call that returned a reply.
+const isAnswered = ({ mode, events }) => mode === 'live' && events.some(({ type }) => type === 'model.responded');
+
 const report = await loadReport('reports/circuit.json');
-const silent = report.cases.flatMap(({ name, trials }) =>
-  trials
-    // The last attempt decides. Earlier ones were outages that Circuit retried.
-    .filter(({ attempts }) => attempts.at(-1).unansweredCalls?.some(({ replies }) => replies === 0))
+const cases = report.cases.filter(({ verdict }) => verdict !== 'skip');
+const unproven = cases.flatMap(({ name, trials, counts }) => [
+  ...trials
+    .filter(({ attempts }) => {
+      // The last attempt decides. Earlier ones were outages that Circuit retried.
+      const { records } = attempts.at(-1);
+      return !records.length || !records.every(isAnswered);
+    })
     .map(({ trial }) => `${name}, trial ${trial}`),
-);
-if (silent.length) {
-  console.error('No model reply:\n' + silent.join('\n'));
+  ...(trials.length && !counts.missing ? [] : [`${name}, not every trial ran`]),
+]);
+if (!cases.length) unproven.push('no test ran');
+if (unproven.length) {
+  console.error('No proof of a model reply:\n' + unproven.join('\n'));
   process.exitCode = 1;
 }
 ```
+
+It looks for a reply in the [records](/guide/execution-records), and doesn't take a missing `unansweredCalls` for one. That field is also missing when the agent sent no call, when a budget refused it, when your redaction masks the name and in reports from before 1.0.1. A trial needs at least one reply in each of its runs. One that got an error first and then an answer has it.
+
+The check is stricter than Circuit's verdict and doesn't change it, so keep the exit code of `circuit test` too. Give it a report of live evaluations only. It also names a test that runs no agent, or runs one in mock mode, and an agent whose calls [don't go through Circuit](/guide/live-mode#when-the-model-doesn-t-reply). It can't tell where the provider function got its text. If yours returns a fallback itself, that counts as a reply.
 
 ## Comparing two reports
 
