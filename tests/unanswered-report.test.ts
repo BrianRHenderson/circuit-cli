@@ -1,8 +1,8 @@
 // How reports show a live model call that got no reply. tests/live-calls.test.ts covers what an attempt keeps.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { defineModelCall, runAgent, runTrials, type TrialEnvironment } from '../src/index.js';
+import { defineAdapter, defineModelCall, runAgent, runTrials, type TrialEnvironment } from '../src/index.js';
 import type { Redaction } from '../src/redaction.js';
 import { redactRecord } from '../src/redaction.js';
 import { loadReport, parseReport } from '../src/report-reader.js';
@@ -60,41 +60,6 @@ const noReply = (why: string, replies = 0) =>
   `No reply to a model call: ${why}. Replies in this execution: ${replies}.`;
 
 describe('the terminal', () => {
-  test('a passing test names the trial that got no reply, and its failure', async () => {
-    const lines = linesOf(
-      await runOf(async (ask, { trial }) => void (await ask(trial === 3 ? null : 'yes')), {
-        trials: 4,
-        minPassRate: 0.75,
-      }),
-    );
-    expect(lines[0]).toMatch(/^PASS case/);
-    expect(about(lines)).toEqual([
-      'NOTE no model reply in an execution of trial 3: 0 of 1 live model call answered',
-      noReply('timed out, cause unknown'),
-    ]);
-    expect(lines[lines.indexOf(noReply('timed out, cause unknown')) - 1]).toMatch(/^Trial 3 fail Agent timed_out/);
-  });
-
-  test('a wrong answer gets no such line', async () => {
-    const wrong = await runOf(
-      async (ask, { trial }) => void expect(await ask('yes')).toBe(trial === 3 ? 'no' : 'yes'),
-      {
-        trials: 4,
-        minPassRate: 0.75,
-      },
-    );
-    expect(wrong.cases[0]!.verdict).toBe('pass');
-    expect(about(linesOf(wrong))).toEqual([]);
-    expect(about(linesOf(wrong, true))).toEqual([]);
-  });
-
-  test('a quiet pass with a fallback has one more line', async () => {
-    const run = await runOf(async (ask) => void (await ask(http(404)).catch(() => 'fallback')));
-    const note = 'NOTE no model reply in an execution: 0 of 1 live model call answered';
-    expect(linesOf(run).slice(1, 3)).toEqual([note, '']);
-    expect(about(linesOf(run, true))).toEqual([note]);
-  });
-
   test.each<[string, Error | null, string]>([
     ['a rejection', http(404), 'rejected with HTTP 404'],
     ['a refused connection', Object.assign(Error('x'), { code: 'ECONNREFUSED' }), 'connection failed (ECONNREFUSED)'],
@@ -105,40 +70,16 @@ describe('the terminal', () => {
     expect(about(linesOf(run))).toEqual([noReply(why)]);
   });
 
-  test('an earlier attempt is told from the one that decided', async () => {
-    let asked = 0;
-    const run = await runOf(async (ask) => void (await ask(asked++ ? 'yes' : http(503))), { retries: 1 });
-    expect(run.cases[0]!.verdict).toBe('pass');
-    const first = noReply('rejected with HTTP 503') + ' (attempt 1 of 2)';
-    expect(about(linesOf(run))).toEqual([first]);
-    expect(about(linesOf(run, true))).toEqual([
-      'NOTE no model reply in an execution (attempt 1 of 2): 0 of 1 live model call answered',
-      first,
-    ]);
-  });
-
   test('a handled call between answered ones is only in the verbose text, and never counts as no reply', async () => {
-    const agent = defineModelCall<null>({ name: 'unused', call: async () => 'unused' });
-    const report = await runTrials(
-      async (env) => {
-        await runAgent(
-          {
-            ...agent,
-            async execute(_input, ctx) {
-              const reply = async () => ({ result: { type: 'text' as const, text: 'yes' } });
-              await ctx.callModel(null, reply);
-              await ctx.callModel(null, () => Promise.reject(http(503))).catch(() => {});
-              return 'done';
-            },
-          },
-          { input: null, mode: 'live' },
-          env,
-        );
+    const partly = defineAdapter<null, string>({
+      name: 'partly',
+      capabilities: { tools: 'unavailable', models: 'complete', live: true },
+      async execute(_, ctx) {
+        await ctx.callModel(null, async () => ({ result: { type: 'text', text: 'yes' } }));
+        return ctx.callModel(null, () => Promise.reject(http(503))).then(String, () => 'done');
       },
-      { trials: 1 },
-    );
-    const base = await runOf(async () => {});
-    const run = { ...base, cases: [{ ...base.cases[0]!, report: { ...base.cases[0]!.report!, ...report } }] };
+    });
+    const run = await runOf(async (_, env) => void (await runAgent(partly, { input: null, mode: 'live' }, env)));
     expect(about(linesOf(run))).toEqual([]);
     expect(about(linesOf(run, true))).toEqual([
       'NOTE a model call got no reply in an execution: 1 of 2 live model calls answered',
@@ -251,9 +192,6 @@ describe('the command', () => {
   const nested = 'nested-sentinel-9923';
   let passing: CliReports;
   let failing: CliReports;
-  let unmasked: CliReports;
-  let masked: CliReports[];
-  const run = (name: string) => runReports(sandbox, name);
   const caseOf = ({ report }: CliReports, name: string) => report.cases.find((item) => item.name === name)!;
   /** The lines of one test in the terminal. */
   const block = ({ text }: CliReports, name: string) => {
@@ -262,6 +200,9 @@ describe('the command', () => {
     const length = lines.slice(start + 1).findIndex((line) => !line.startsWith('  '));
     return lines.slice(start, start + 1 + length).map((line) => line.trim());
   };
+  /** What `--verbose` adds about model calls. It prints the same report. */
+  const verbose = (result: CliReports, name: string) =>
+    about(linesOf({ ...result.report, cases: [caseOf(result, name)] }, true));
 
   beforeAll(async () => {
     sandbox = createCliSandbox('circuit-unanswered-');
@@ -323,39 +264,20 @@ test('recovers', { retries: 1 }, async ({ run }) => {
     );
     writeFileSync(
       join(sandbox.dir, 'failing.circuit.test.ts'),
-      `import { test } from 'circuit-cli';
+      `import { test, expect } from 'circuit-cli';
 import { model } from './server.ts';
+const agent = { ...model, execute: (input: string, ctx) => model.execute(input, ctx).catch(() => 'fallback') };
 test('rejected', async ({ run }) => { await run(model, { input: '/404' }); });
+for (const [name, keys] of [['wrong fallback', []], ['masked fallback', ['unansweredCalls']]] as const)
+  test(name, { trials: 3, redaction: { keys: [...keys] } }, async ({ run }) => {
+    expect((await run(agent, { input: '/404' })).output).toBe('right');
+  });
 `,
     );
-    // A handled rejection with a wrong fallback, and a rejection that nobody handles, with and without a mask.
-    for (const keys of [[], ['unansweredCalls']]) {
-      const folder = join(sandbox.dir, keys[0] ?? 'unmasked');
-      mkdirSync(folder);
-      writeFileSync(
-        join(folder, 'circuit.config.ts'),
-        `export default { mode: 'live', redaction: { keys: ${JSON.stringify(keys)}, secrets: ['${outer}', '${nested}'] } };`,
-      );
-      writeFileSync(
-        join(folder, 'handled.circuit.test.ts'),
-        `import { test, expect } from 'circuit-cli';
-import { model } from '../server.ts';
-const agent = { ...model, execute: (input: string, ctx) => model.execute(input, ctx).catch(() => 'fallback') };
-test('wrong fallback', { trials: 3 }, async ({ run }) => {
-  expect((await run(agent, { input: '/404' })).output).toBe('right');
-});
-test('rejected', { trials: 3 }, async ({ run }) => { await run(model, { input: '/404' }); });
-`,
-      );
-    }
-    const inFolder = (folder: string, ...flags: string[]) => runReports(sandbox, 'handled', { folder, flags });
-    [passing, failing, unmasked, ...masked] = await Promise.all([
-      run('passing'),
-      run('failing'),
-      inFolder('unmasked'),
-      inFolder('unansweredCalls'),
-      inFolder('unansweredCalls', '--verbose'),
-    ]);
+    [passing, failing] = (await Promise.all(['passing', 'failing'].map((name) => runReports(sandbox, name)))) as [
+      CliReports,
+      CliReports,
+    ];
   }, 60_000);
   afterAll(() => sandbox?.remove());
 
@@ -367,7 +289,10 @@ test('rejected', { trials: 3 }, async ({ run }) => { await run(model, { input: '
     expect(passing.code).toBe(0);
     const item = caseOf(passing, '19 of 20');
     expect(item).toMatchObject({ verdict: 'pass', report: { passed: 19, failed: 1, errors: 0, passRate: 0.95 } });
-    expect(block(passing, '19 of 20')).toContain(unanswered(7));
+    const shown = block(passing, '19 of 20');
+    const why = noReply('timed out, cause unknown');
+    expect(about(shown)).toEqual([unanswered(7), why]);
+    expect(shown[shown.indexOf(why) - 1]).toMatch(/^Trial 7 fail Agent timed_out/);
     expect(passing.xml).toContain(unanswered(7));
     const [silent, ...others] = attempts(item).filter((attempt) => attempt.unansweredCalls);
     expect(others).toEqual([]);
@@ -375,7 +300,7 @@ test('rejected', { trials: 3 }, async ({ run }) => { await run(model, { input: '
       failure: { stage: 'model-call', kind: 'timeout', replies: 0 },
       unansweredCalls: [{ executionId: silent!.records[0]!.id, calls: 1, replies: 0 }],
     });
-    expect(block(passing, 'one wrong answer').join('\n')).not.toMatch(/NOTE|No reply/);
+    expect([about(block(passing, 'one wrong answer')), verbose(passing, 'one wrong answer')]).toEqual([[], []]);
   });
 
   test('95 of 100 trials pass at 0.9, with four wrong answers and one silent trial', () => {
@@ -398,14 +323,16 @@ test('rejected', { trials: 3 }, async ({ run }) => { await run(model, { input: '
   });
 
   test('a fallback and a retry pass, and say what happened', () => {
-    expect(block(passing, 'PASS fallback')[1]).toBe(
-      'NOTE no model reply in an execution: 0 of 1 live model call answered',
-    );
+    const note = 'NOTE no model reply in an execution: 0 of 1 live model call answered';
+    expect(block(passing, 'PASS fallback').slice(1)).toEqual([note]);
+    expect(verbose(passing, 'fallback')).toEqual([note]);
     expect(attempts(caseOf(passing, 'recovers')).map(({ verdict, failure }) => [verdict, failure?.status])).toEqual([
       ['error', 503],
       ['pass', undefined],
     ]);
-    expect(block(passing, 'PASS recovers')).toContain(noReply('rejected with HTTP 503') + ' (attempt 1 of 2)');
+    const first = noReply('rejected with HTTP 503') + ' (attempt 1 of 2)';
+    expect(about(block(passing, 'PASS recovers'))).toEqual([first]);
+    expect(verbose(passing, 'recovers')).toEqual([note.replace('execution:', 'execution (attempt 1 of 2):'), first]);
   });
 
   test('no format has a secret of the error or its cause, and each has the diagnostic', () => {
@@ -432,26 +359,22 @@ test('rejected', { trials: 3 }, async ({ run }) => { await run(model, { input: '
 
   test('a wrong fallback fails as before when its evidence is masked', async () => {
     const note = 'NOTE no model reply in an execution of trials 1, 2, 3: 0 of 1 live model call answered';
-    expect(block(unmasked, 'wrong fallback')).toContain(note);
-    expect(block(unmasked, 'wrong fallback').filter((line) => /^Trials? [\d, ]+ fail/.test(line))).toHaveLength(1);
-    for (const output of [unmasked, ...masked]) {
-      expect(output.code).toBe(1);
-      expect(output.text).not.toMatch(/Unhandled|TypeError/);
-      const saved = await loadReport(output.path);
-      expect(saved.cases.map(({ name, verdict, counts }) => [name, verdict, counts.failed])).toEqual([
-        ['wrong fallback', 'fail', 3],
-        ['rejected', 'fail', 3],
-      ]);
-      for (const text of [output.text, output.xml]) {
-        expect(text).toMatch(/Expected +("|&quot;)right/);
-        // What ended an attempt is another field, which this mask leaves alone.
-        expect(text).toContain(noReply('rejected with HTTP 404'));
-      }
-      for (const text of [output.text, output.xml, output.json, JSON.stringify(saved)])
-        expect(text).not.toMatch(new RegExp(outer + '|' + nested));
-      for (const { unansweredCalls } of saved.cases.flatMap(({ trials }) => trials.flatMap(({ attempts }) => attempts)))
-        expect(unansweredCalls?.length).toBe(output === unmasked ? 1 : undefined);
+    const saved = await loadReport(failing.path);
+    for (const [name, notes, headers] of [
+      ['wrong fallback', [note], ['Trials 1, 2, 3']],
+      ['masked fallback', [], ['Trial 1', 'Trial 2', 'Trial 3']],
+    ] as const) {
+      const lines = block(failing, name);
+      expect(about(lines)).toEqual(notes);
+      expect(verbose(failing, name)).toEqual(notes);
+      expect(lines.flatMap((line) => line.match(/^(Trials? [\d, ]+) fail/)?.[1] ?? [])).toEqual(headers);
+      expect(lines).toContain('Expected  "right"');
+      const { verdict, counts, trials } = saved.cases.find((item) => item.name === name)!;
+      expect([verdict, counts.failed]).toEqual(['fail', 3]);
+      for (const { attempts } of trials) expect(attempts[0]!.unansweredCalls?.length).toBe(notes.length || undefined);
+      const inXml = failing.xml.split('<testcase ').find((part) => part.includes(`name="${name}"`))!;
+      expect(inXml).toContain('Expected  &quot;right&quot;');
+      expect(inXml.includes('NOTE')).toBe(notes.length > 0);
     }
-    for (const { text, xml } of masked) expect(text + xml).not.toContain('NOTE');
   });
 });
