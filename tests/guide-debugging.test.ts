@@ -26,9 +26,14 @@ beforeAll(() => {
 afterAll(() => sandbox?.remove());
 // Each run starts several processes.
 const timeout = 60_000;
+/**
+ * The project's folder, by its full name. Windows can have a short one too, such as `RUNNER~1` in CI. Reports have
+ * the full one, and from a folder with the short one the terminal shows whole paths, as it did in 1.0.0.
+ */
+const home = () => realpathSync.native(sandbox.dir);
 const run = (...args: string[]) => {
   const { status, stdout, stderr } = spawnSync(process.execPath, [sandbox.cli, ...args], {
-    cwd: sandbox.dir,
+    cwd: home(),
     encoding: 'utf8',
     env: { ...process.env, NO_COLOR: '1' },
   });
@@ -71,13 +76,13 @@ test('a report has whole paths where the guide says, and the terminal does not',
   const reports = ['--output', 'json=paths.json', '--output', 'junit=paths.xml', '--reporter', 'terminal'];
   const { stdout } = run('test', '-t', 'fails', ...reports);
   const slashes = (text: string) => text.replaceAll('\\\\', '/').replaceAll('\\', '/');
-  // A report has the name that Vite gives the folder, where Windows can have a short one too, such as `RUNNER~1`.
-  const folder = slashes(realpathSync.native(sandbox.dir));
+  const folder = slashes(home());
   const report = JSON.parse(readFileSync(join(sandbox.dir, 'paths.json'), 'utf8')) as RunReport;
   const item = report.cases.find(({ name }) => name === 'fails')!;
   expect(slashes(item.location)).toContain(folder + '/talk.circuit.test.js:');
   expect(slashes(item.report!.trials[0]!.attempts[0]!.records[0]!.error!.stack!)).toContain(folder);
   expect(slashes(readFileSync(join(sandbox.dir, 'paths.xml'), 'utf8'))).toContain(`classname="${folder}/`);
+  expect(stdout).toContain('FAIL fails (talk.circuit.test.js:');
   for (const name of [folder, slashes(sandbox.dir)]) expect(slashes(stdout)).not.toContain(name);
 });
 
