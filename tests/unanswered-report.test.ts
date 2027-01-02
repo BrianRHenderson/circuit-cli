@@ -274,10 +274,9 @@ for (const [name, keys] of [['wrong fallback', []], ['masked fallback', ['unansw
   });
 `,
     );
-    [passing, failing] = (await Promise.all(['passing', 'failing'].map((name) => runReports(sandbox, name)))) as [
-      CliReports,
-      CliReports,
-    ];
+    // One after the other. A failure would take the folder away from a run that isn't done.
+    passing = await runReports(sandbox, 'passing');
+    failing = await runReports(sandbox, 'failing');
   }, 60_000);
   afterAll(() => sandbox?.remove());
 
