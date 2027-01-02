@@ -63,11 +63,37 @@ function causeOfFailure(error: unknown): Cause {
   return { kind: 'unknown' };
 }
 
-/** The executions of one attempt that sent a live call: those that still run, and those that got no reply to one. */
-export type AttemptCalls = Set<LiveCalls>;
+/**
+ * The executions of one attempt that sent a live call: those that still run, and those that got no reply to one.
+ * It ends with its attempt. What an execution still does then is in no report, as the trial didn't wait for it.
+ */
+export class AttemptCalls {
+  private readonly executions = new Set<LiveCalls>();
+  private ended = false;
+
+  get isOpen() {
+    return !this.ended;
+  }
+  add(execution: LiveCalls) {
+    if (!this.ended) this.executions.add(execution);
+  }
+  delete(execution: LiveCalls) {
+    this.executions.delete(execution);
+  }
+  /** Ends it, and gives the executions with a call that got no reply, or undefined when there is none. */
+  end(): UnansweredCalls | undefined {
+    const found = [...this.executions].flatMap(({ unanswered }) => unanswered ?? []);
+    this.ended = true;
+    this.executions.clear();
+    return found.length ? found : undefined;
+  }
+}
 /** On the environment of an attempt, so that every copy of it has this too, whatever controllers the copy has. */
 const attemptCalls = Symbol('circuit-cli.attempt');
-/** For an execution that wasn't given a copy. What a queue runs can be inside of another trial, so a copy comes first. */
+/**
+ * For an execution without such a copy, or with one from an attempt that has ended. What a queue runs can be inside
+ * of another trial, so the copy of an attempt that still runs comes first.
+ */
 const currentAttempt = new AsyncLocalStorage<AttemptCalls>();
 const failures = new WeakMap<object, CallFailure>();
 
@@ -83,7 +109,8 @@ export class LiveCalls {
     private readonly executionId: string,
     env: Environment & { [attemptCalls]?: AttemptCalls },
   ) {
-    this.attempt = env[attemptCalls] ?? currentAttempt.getStore();
+    // Chosen once. An execution that outlives its attempt doesn't move to the next one.
+    this.attempt = [env[attemptCalls], currentAttempt.getStore()].find((attempt) => attempt?.isOpen);
   }
 
   /** A call is on its way to the provider. */
@@ -142,10 +169,4 @@ export const callFailureOf = (error: unknown) => (error && typeof error === 'obj
 export function observeAttempt<T>(env: Environment, calls: AttemptCalls, run: () => T): T {
   Object.assign(env, { [attemptCalls]: calls });
   return currentAttempt.run(calls, run);
-}
-
-/** The executions of an attempt with a live call that got no reply, or undefined when there is none. */
-export function unansweredCallsOf(calls: AttemptCalls): UnansweredCalls | undefined {
-  const found = [...calls].flatMap(({ unanswered }) => unanswered ?? []);
-  return found.length ? found : undefined;
 }

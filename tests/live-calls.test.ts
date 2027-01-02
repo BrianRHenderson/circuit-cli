@@ -9,6 +9,7 @@ import { wrapAiAgent } from '../src/ai.js';
 import {
   createEnvironment,
   defineAdapter,
+  InfrastructureError,
   runAgent,
   runTrials,
   type Adapter,
@@ -402,6 +403,29 @@ describe('nothing to report', () => {
   });
 });
 
+/** Gives `body` a count of the observers that any list or set still has, wherever Circuit puts them. */
+async function countingObservers(body: (kept: () => number) => Promise<void>) {
+  const containers = new Set<Iterable<unknown>>();
+  const { push } = Array.prototype;
+  const { add } = Set.prototype;
+  Array.prototype.push = function (...items: unknown[]) {
+    if (items[0] instanceof LiveCalls) add.call(containers, this);
+    return push.apply(this, items);
+  };
+  Set.prototype.add = function (item: unknown) {
+    if (item instanceof LiveCalls) add.call(containers, this);
+    return add.call(this, item);
+  };
+  try {
+    await body(
+      () => [...containers].flatMap((container) => [...container]).filter((item) => item instanceof LiveCalls).length,
+    );
+  } finally {
+    Array.prototype.push = push;
+    Set.prototype.add = add;
+  }
+}
+
 describe('calls and executions stay apart', () => {
   test('an agent that handles a failed call passes, without a failure and without a retry', async () => {
     const attempts = await attemptsOf(agent((ctx) => ask(ctx, '/status/503').catch(() => 'fallback')));
@@ -598,32 +622,114 @@ describe('calls and executions stay apart', () => {
     test('finished executions are not kept', async () => {
       const shared = connected();
       await runAgent(asking(), { input: null, mode: 'live' }, shared).catch(() => {});
-      // Whatever list or set the observers go into, this sees it.
-      const kept = new Set<Iterable<unknown>>();
-      const { push } = Array.prototype;
-      const { add } = Set.prototype;
-      const many = async (env?: Environment) => {
-        for (let count = 0; count < 50; count++) await runAgent(asking(), { input: null, mode: 'live' }, env);
-        return [...kept].flatMap((container) => [...container]).filter((item) => item instanceof LiveCalls).length;
-      };
-      Array.prototype.push = function (...items: unknown[]) {
-        if (items[0] instanceof LiveCalls) add.call(kept, this);
-        return push.apply(this, items);
-      };
-      Set.prototype.add = function (item: unknown) {
-        if (item instanceof LiveCalls) add.call(kept, this);
-        return add.call(this, item);
-      };
-      const inTrial: number[] = [];
-      let alone: number;
-      try {
-        alone = await many(shared);
+      await countingObservers(async (kept) => {
+        const many = async (env?: Environment) => {
+          for (let count = 0; count < 50; count++) await runAgent(asking(), { input: null, mode: 'live' }, env);
+          return kept();
+        };
+        const inTrial: number[] = [];
+        const alone = await many(shared);
         await runTrials(async (env) => void inTrial.push(await many({ ...env, model: shared.model })), { trials: 1 });
-      } finally {
-        Array.prototype.push = push;
-        Set.prototype.add = add;
-      }
-      expect({ alone, inTrial }).toEqual({ alone: 0, inTrial: [0] });
+        expect({ alone, inTrial }).toEqual({ alone: 0, inTrial: [0] });
+      });
+    });
+  });
+
+  describe('with an environment of an attempt that has ended', () => {
+    /** Each execution sends one call, which is refused or not, and the agent handles that. */
+    const asking = (refused: boolean) =>
+      agent((ctx) => ask(ctx, refused ? '/status/404' : '/say').catch(() => 'fallback'));
+    /** Runs one execution per attempt, all with a copy of the first attempt's environment. */
+    async function withCopy(refusals: boolean[], options: TrialOptions, failFirst = false) {
+      const ids: string[] = [];
+      let copy: TrialEnvironment | undefined;
+      const report = await runTrials(async (env) => {
+        copy ??= { ...env };
+        const { id } = await runAgent(asking(refusals[ids.length]!), { input: null, mode: 'live' }, copy);
+        ids.push(id);
+        if (failFirst && ids.length === 1) throw new InfrastructureError('down');
+      }, options);
+      const attempts = report.trials.flatMap(({ attempts }) => attempts);
+      const seen = attempts.map(({ verdict, unansweredCalls }) => ({ verdict, unansweredCalls }));
+      return { ids, seen, copy: copy!, report };
+    }
+    const silent = (executionId: string) => [{ executionId, calls: 1, replies: 0 }];
+
+    test('each trial reports its own execution', async () => {
+      const both = await withCopy([true, true], { trials: 2 });
+      expect(both.seen).toEqual(both.ids.map((id) => ({ verdict: 'pass', unansweredCalls: silent(id) })));
+      const second = await withCopy([false, true], { trials: 2 });
+      expect(second.seen).toEqual([
+        { verdict: 'pass', unansweredCalls: undefined },
+        { verdict: 'pass', unansweredCalls: silent(second.ids[1]!) },
+      ]);
+    });
+
+    test('so does each attempt of a trial', async () => {
+      const first = await withCopy([true, false], { trials: 1, retries: 1 }, true);
+      expect(first.seen).toEqual([
+        { verdict: 'error', unansweredCalls: silent(first.ids[0]!) },
+        { verdict: 'pass', unansweredCalls: undefined },
+      ]);
+      const retry = await withCopy([false, true], { trials: 1, retries: 1 }, true);
+      expect(retry.seen).toEqual([
+        { verdict: 'error', unansweredCalls: undefined },
+        { verdict: 'pass', unansweredCalls: silent(retry.ids[1]!) },
+      ]);
+    });
+
+    test('a later execution changes no report, and nothing keeps it', async () => {
+      await countingObservers(async (kept) => {
+        const { copy, report } = await withCopy([true, true], { trials: 2 });
+        // The report has what it needs.
+        expect(kept()).toBe(0);
+        const before = structuredClone(report.trials);
+        for (let count = 0; count < 20; count++) await runAgent(asking(true), { input: null, mode: 'live' }, copy);
+        expect(kept()).toBe(0);
+        expect(report.trials).toEqual(before);
+      });
+    });
+
+    test('a call that an execution of the ended attempt still sends belongs to no one', async () => {
+      // The first trial doesn't wait for its execution, which sends its call while the second one runs.
+      let second = () => {};
+      const started = new Promise<void>((done) => (second = done));
+      let late: Promise<unknown> | undefined;
+      const report = await runTrials(
+        async (env) => {
+          if (env.trial === 1) {
+            const waiting = agent((ctx) => started.then(() => ask(ctx, '/status/404')).catch(() => 'late'));
+            late = runAgent(waiting, { input: null, mode: 'live' }, env);
+            return;
+          }
+          second();
+          expect(await late).toMatchObject({ output: 'late', metrics: { modelCalls: 1 } });
+        },
+        { trials: 2 },
+      );
+      expect(report.trials.map(({ attempts }) => evidence(attempts[0]!))).toEqual([
+        { verdict: 'pass', ...nothing },
+        { verdict: 'pass', ...nothing },
+      ]);
+    });
+
+    test('a copy goes before the trial that it is used in, as long as its attempt runs', async () => {
+      let copy: TrialEnvironment | undefined;
+      const ids: string[] = [];
+      let finish = () => {};
+      const used = new Promise<void>((done) => (finish = done));
+      const report = await runTrials(
+        async (env) => {
+          if (env.trial === 1) {
+            copy = { ...env };
+            return used;
+          }
+          ids.push((await runAgent(asking(true), { input: null, mode: 'live' }, copy)).id);
+          finish();
+        },
+        { trials: 2, concurrency: 2 },
+      );
+      expect(report.trials.map(({ attempts }) => attempts[0]!.unansweredCalls)).toEqual([silent(ids[0]!), undefined]);
     });
   });
 });

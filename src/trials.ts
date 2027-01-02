@@ -4,7 +4,7 @@ import { createEnvironment, type Environment, type MaybePromise } from './contro
 import { modelUsage, evidenceErrorOf, serializeError, type EvidenceError, type Execution } from './records.js';
 import { mismatchOf, trialScope, type Mismatch } from './mismatch.js';
 import { InfrastructureError, hasDeclaredOutage } from './outages.js';
-import { callFailureOf, observeAttempt, unansweredCallsOf, type AttemptCalls } from './execution/live-calls.js';
+import { AttemptCalls, callFailureOf, observeAttempt } from './execution/live-calls.js';
 import type { CallFailure, UnansweredCalls } from './unanswered.js';
 import type { Finding, Verdict } from './matchers.js';
 import type { EvaluationFinding } from './evaluation.js';
@@ -323,7 +323,7 @@ export async function runTrials(
         findings: [],
         artifacts: [],
       };
-      const liveCalls: AttemptCalls = new Set();
+      const liveCalls = new AttemptCalls();
       let pendingCritical = 0;
       // First fault of this attempt, even when the callback catches it.
       let fault: unknown;
@@ -424,7 +424,7 @@ export async function runTrials(
         retryable = isInfrastructureError(error) && !result.critical && !forbidden;
       } finally {
         clearTimeout(timer);
-        const unanswered = unansweredCallsOf(liveCalls);
+        const unanswered = liveCalls.end();
         if (unanswered) result.unansweredCalls = unanswered;
         abort.abort();
         for (const cleanup of cleanups.reverse())
