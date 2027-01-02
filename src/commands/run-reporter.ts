@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import type { openBaselines } from '../baseline-files.js';
 import { errorMessage } from '../records.js';
 import { redact, type Redaction } from '../redaction.js';
-import { collectReport, junit, terminal, type CaseReport, type RunReport } from '../run-report.js';
+import { collectReport, junit, terminal, type RunReport } from '../run-report.js';
 import type { serveRunBudget } from '../run-budget-ipc.js';
 import type { ReportOutput } from './report-outputs.js';
 import type { RunListener, RunnerResult, TestRunner } from '../runner/types.js';
@@ -64,7 +64,7 @@ export class RunReporter implements RunListener {
 
   async onRunEnd(result: RunnerResult, interrupted: boolean) {
     const { baselines } = this.options;
-    const { report, leftOut } = this.report(result);
+    const report = this.report(result);
     if (interrupted) report.exitCode = 2;
     baselines?.compare(report);
     // A baseline can predate the project's current secrets. Keep its IDs intact for matching.
@@ -73,7 +73,7 @@ export class RunReporter implements RunListener {
       if (before) entry.before = { ...before, name: String(redact(before.name, this.options.redaction)) };
     }
     const pending = baselines?.prepare(report, interrupted);
-    const written = await this.write(report, leftOut);
+    const written = await this.write(report);
     this.exitCode = written ? report.exitCode : 2;
     if (baselines && pending) {
       const { message, failed } = await baselines.write(pending);
@@ -87,7 +87,7 @@ export class RunReporter implements RunListener {
     process.exitCode = this.exitCode;
   }
 
-  private report(result: RunnerResult) {
+  private report(result: RunnerResult): RunReport {
     const { redaction, runBudget, runner } = this.options;
     const report: RunReport = {
       ...collectReport(result, redaction),
@@ -97,22 +97,20 @@ export class RunReporter implements RunListener {
     if (runBudget) report.runBudget = runBudget.snapshot();
     if (this.selection) Object.assign(report, { rerun: this.selection });
     const pattern = runner.namePattern;
-    // By the runner's own names, because redaction can change the ones in the report.
-    const unmatched = result.cases.map((test) => !!pattern && !new RegExp(pattern).test(test.fullName));
-    if (report.cases.length && report.cases.every((c) => c.verdict === 'skip'))
-      report.errors.push(unmatched.every(Boolean) ? 'No tests selected.' : 'All selected tests were skipped.');
-    // The report has the runner's cases in the same order.
-    const leftOut = report.cases.filter(
-      (c, index) => c.verdict === 'skip' && unmatched[index] && result.cases[index]!.registration?.runnable,
-    );
-    return { report, leftOut: new Set(leftOut) };
+    if (report.cases.length && report.cases.every((c) => c.verdict === 'skip')) {
+      // By the runner's own names, because redaction can change the ones in the report.
+      const selected = pattern && new RegExp(pattern);
+      const unmatched = selected && !result.cases.some((test) => selected.test(test.fullName));
+      report.errors.push(unmatched ? 'No tests selected.' : 'All selected tests were skipped.');
+    }
+    return report;
   }
 
   /** True when every report was written. */
-  private async write(report: RunReport, leftOut: ReadonlySet<CaseReport>) {
+  private async write(report: RunReport) {
     const { outputs, verbose, redaction } = this.options;
     const render = {
-      terminal: () => terminal(report, { verbose, durationMs: report.durationMs, leftOut }),
+      terminal: () => terminal(report, { verbose, durationMs: report.durationMs }),
       json: () => JSON.stringify(report),
       junit: () => junit(report),
     };

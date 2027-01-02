@@ -11,7 +11,6 @@
 
 - The live guide explains [how to run several projects against one model server](https://brianrhenderson.github.io/circuit-cli/guide/live-mode#several-projects-on-one-server). `fileConcurrency` covers one Circuit process, so two terminals still send requests at the same time. A PowerShell script runs the projects one after another and keeps each exit code.
 - The redaction guide explains [what to use in place of `console.log`](https://brianrhenderson.github.io/circuit-cli/guide/redaction#looking-into-a-run), which a run never shows, and [which paths a report has](https://brianrhenderson.github.io/circuit-cli/guide/redaction#sharing-a-report) before you send it to someone. The records guide shows how to record a JSON Schema from Zod.
-- With `-t`, the terminal counts the tests that the name left out on one line. Tests that are skipped for another reason are still listed, and `--verbose`, JSON and JUnit have them all. `circuit test --help` shows [how to run only the failures again](https://brianrhenderson.github.io/circuit-cli/guide/ci#rerunning-failures).
 - Trials that failed with the same text are shown separately when the model replied in one and not in the other.
 
 ### Fixed

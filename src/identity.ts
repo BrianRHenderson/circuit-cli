@@ -11,8 +11,6 @@ export interface Registration {
   fixtureHash: string | null;
   /** Missing evidence must stop a selected rerun even when the old report has no hash. */
   judgeRecordUnavailable?: boolean;
-  /** Nothing in the file skips it. Vitest gives a test that `-t` left out the same state as a skipped one. */
-  runnable?: boolean;
 }
 
 /** Where a test sits, independent of the engine that runs it. */

@@ -145,6 +145,12 @@ test('a run without a test says why, in four different ways', { timeout: 60000 }
   expect(errors('no-such-file')).toEqual({ status: 2, errors: [expect.stringMatching(/^No tests discovered\. /)] });
   expect(errors('valid.test.js', '-t', 'nothing')).toEqual({ status: 2, errors: ['No tests selected.'] });
   expect(errors('skipped.test.js')).toEqual({ status: 2, errors: ['All selected tests were skipped.'] });
+  // The report has another name for this one, and the pattern still matches it.
+  write('secret.test.js', withTest("test.skip('keeps sk-hush-12345678', () => {});"));
+  expect(errors('secret.test.js', '-t', 'sk-hush-12345678')).toEqual({
+    status: 2,
+    errors: ['All selected tests were skipped.'],
+  });
 });
 
 test('a check that nobody awaits is an error, whatever its result would be', { timeout: 60000 }, () => {

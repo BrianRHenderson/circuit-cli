@@ -40,13 +40,6 @@ Twelve trials of the Pantry app ended in the app's own 20-second limit and were 
 - **A generic helper with an open reply type is refused.** `<T>(call: () => Promise<T>) => model.connect(call)` compiled with 1.0.0. TypeScript can't know that such a `T` isn't a number, and a number has to be refused. The maintainer accepted this one break in a patch, because the form is rare and `T extends { result: unknown }` fixes it in the helper. The maintainer accepted the same for `T extends ModelReply | undefined`, as that `T` could be only `undefined`, which has to be refused alone. A provider that isn't generic and returns `ModelReply | undefined` is accepted, because a reply is always possible there. A bound that always leaves room for a `result` works. **Rejected:** a provider type that accepts any reply, which breaks nothing and finds a reply that can't work only when a live run calls it.
 - **The check runs on the package.** The source has the right type without the fix, so only `scripts/packed-consumer.mjs` can see this fault. It compiles the block from the guide itself.
 
-## 2027-01-01: Tests that `-t` left out are counted, not listed (1.0.1)
-
-A run of two tests among 41 printed 39 `SKIP` lines ([#126](https://github.com/BrianRHenderson/circuit-cli/issues/126)).
-
-- **Only what is certainly left out by name is counted.** Vitest gives a test that `-t` left out the same state and mode as one with `skip`. So Circuit notes at registration whether anything in the file skips the test, and compares the name itself, before redaction. Skipped tests, unreviewed judge cases and plain Vitest tests keep their lines, because hiding one that nobody meant to skip is worse than a long list.
-- **The reports don't change.** `--verbose`, JSON and JUnit have every test, and exit codes, baselines and reruns read the same cases as before. **Rejected:** a field for it in the JSON report, which nothing needs yet.
-
 ## 2027-01-01: `toHaveState` says where the state differs (1.0.1)
 
 One changed hour in a week of seven blocks was buried in two long JSON values ([#127](https://github.com/BrianRHenderson/circuit-cli/issues/127)). This adds one matcher to [A failed check says what differs](#2026-12-30-a-failed-check-says-what-differs-100-rc5), whose rules hold: the matcher decides what a difference is, redaction comes first, and no difference is better than a wrong one.
