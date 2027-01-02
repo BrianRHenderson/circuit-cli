@@ -84,6 +84,10 @@ model.connect('provider');
 model.connect(async () => 42);
 // @ts-expect-error neither is an object that can't have a result
 model.connect(async () => ({ text: 'ok' }));
+// A helper has to say that its reply has a result, because an open type could be a number.
+// @ts-expect-error
+export const open = <T,>(call: () => Promise<T>) => model.connect(call);
+export const bounded = <T extends { result: unknown }>(call: () => Promise<T>) => model.connect(call);
 `,
     // Each of these compiled with 1.0.0 and works, so it stays without errors.
     'compatible.ts': `import { createEnvironment, type ModelReply } from '${packageName}';
