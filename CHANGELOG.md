@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [1.0.1](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.1) - Unreleased
 
 ### Added
 
@@ -17,9 +17,12 @@
 - A name in `redaction.keys` that a report uses for a failure's first difference, such as `path`, `expected` or `mismatch`, hides the difference and nothing else. Such a run has its own exit code again. After a failed `toEqual` or another matcher that shows one, the run ended with exit code 2 and a `TypeError` in place of its reports.
 - A run in which every matching test is skipped says so, also when the name has a redacted secret. It said `No tests selected.`
 - When a file can't be loaded, such as for a `baselineChecks` in a test's options, the report no longer adds advice about file patterns. The error names the file, and for a setting that belongs to the project it names `circuit.config.ts`.
-- The callback of `model.connect` has its types again in an installed package. With `strict`, TypeScript reported `Parameter 'input' implicitly has an 'any' type` for the guide's example, and accepted a provider that isn't a function. A provider can still name a narrower input, and return a type that doesn't show its `result`, such as `Promise<unknown>`, or that calls it optional. A type that can't have a `result`, such as a number or `{ text: string }`, is an error now. So is a provider whose reply is a type parameter that could be such a type, such as `() => Promise<T>` in a generic helper of your own: write `T extends { result: unknown }` there.
+- The callback of `model.connect` has its types again in an installed package. With `strict`, TypeScript reported `Parameter 'input' implicitly has an 'any' type` for the guide's example, and accepted a provider that isn't a function. A provider can still name a narrower input, and return a type that doesn't show its `result`, such as `Promise<unknown>`, or that calls it optional.
+  Two kinds of code compiled before and don't now:
+  - A provider whose type can't have a `result`, such as a number or `{ text: string }`. Return `{ result }`, or correct the type.
+  - A generic helper of your own that passes on `() => Promise<T>`, when `T` has no bound or allows `undefined`. Write `T extends { result: unknown }`.
 
-## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - Unreleased
+## [1.0.0](https://github.com/BrianRHenderson/circuit-cli/releases/tag/1.0.0) - 2026-12-31
 
 Circuit 1.0 has the same runtime as `1.0.0-rc.5`. See [Compatibility and upgrades](https://brianrhenderson.github.io/circuit-cli/guide/compatibility) for the 1.x guarantees and how to upgrade from 0.x.
 
