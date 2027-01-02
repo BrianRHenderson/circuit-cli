@@ -63,8 +63,8 @@ test.skip('skipped', () => {});`,
     body: `test('asks', async ({ run }) => { await run(handles, { input: 'refused' }); await run(model, { input: 'ask' }); });`,
   },
   '19 of 20': {
-    body: `test('asks', { trials: 20, minPassRate: 0.95, concurrency: 20, timeout: 1000 }, async ({ run, trial }) => {
-  expect((await run(model, { input: trial === 7 ? 'silent' : 'ask' })).output).toBe('right');
+    body: `test('asks', { trials: 20, minPassRate: 0.95, concurrency: 20 }, async ({ run, trial }) => {
+  expect((await run(model, trial === 7 ? { input: 'silent', timeout: 1000 } : { input: 'ask' })).output).toBe('right');
 });`,
   },
   'an answer of another test': {

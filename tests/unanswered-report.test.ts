@@ -296,21 +296,23 @@ export const model = defineModelCall<string>({
     );
     writeFileSync(
       join(sandbox.dir, 'circuit.config.ts'),
-      `export default { mode: 'live', timeout: 1500, redaction: { secrets: ['${outer}', '${nested}'] } };`,
+      `export default { mode: 'live', redaction: { secrets: ['${outer}', '${nested}'] } };`,
     );
     writeFileSync(
       join(sandbox.dir, 'passing.circuit.test.ts'),
       `import { test, expect } from 'circuit-cli';
 import { model } from './server.ts';
+// Only this one is meant to run out of time. On a busy computer, an answer can take longer than that.
+const silent = { input: '/hang', timeout: 1500 };
 test('19 of 20', { trials: 20, minPassRate: 0.95, concurrency: 20 }, async ({ run, trial }) => {
-  expect((await run(model, { input: trial === 7 ? '/hang' : '/right' })).output).toBe('right');
+  expect((await run(model, trial === 7 ? silent : { input: '/right' })).output).toBe('right');
 });
 test('one wrong answer', { trials: 20, minPassRate: 0.95, concurrency: 20 }, async ({ run, trial }) => {
   expect((await run(model, { input: trial === 7 ? '/wrong' : '/right' })).output).toBe('right');
 });
 test('95 of 100', { trials: 100, minPassRate: 0.9, retries: 0, concurrency: 20 }, async ({ run, trial }) => {
-  const path = trial === 42 ? '/hang' : [10, 20, 30, 50].includes(trial) ? '/wrong' : '/right';
-  expect((await run(model, { input: path })).output).toBe('right');
+  const path = [10, 20, 30, 50].includes(trial) ? '/wrong' : '/right';
+  expect((await run(model, trial === 42 ? silent : { input: path })).output).toBe('right');
 });
 test('fallback', async ({ run }) => {
   await run({ ...model, execute: (input: string, ctx) => model.execute(input, ctx).catch(() => 'fallback') }, { input: '/404' });
